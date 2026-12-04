@@ -1,0 +1,102 @@
+package com.qalam.app.core
+
+import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+object Eraser {
+    private fun distance(px: Float, py: Float, a: Point, b: Point): Float {
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val len = dx * dx + dy * dy
+        val t = if (len == 0f) 0f else (((px - a.x) * dx + (py - a.y) * dy) / len).coerceIn(0f, 1f)
+        return hypot(px - a.x - t * dx, py - a.y - t * dy)
+    }
+
+    fun hits(s: Stroke, x: Float, y: Float, radius: Float): Boolean {
+        val r = radius + s.width / 2
+        val p = s.points
+        if (p.size == 1) return distance(x, y, p[0], p[0]) <= r
+        for (i in 1 until p.size) {
+            val a = p[i - 1]
+            val b = p[i]
+            // cheap bounding-box rejection first
+            if (x < min(a.x, b.x) - r || x > max(a.x, b.x) + r || y < min(a.y, b.y) - r || y > max(a.y, b.y) + r) continue
+            if (distance(x, y, a, b) <= r) return true
+        }
+        return false
+    }
+
+    /** Removes only the part under the eraser. Returns the surviving pieces as point lists. */
+    fun split(s: Stroke, x: Float, y: Float, radius: Float): List<List<Point>> {
+        val step = max(radius / 4, 0.5f)
+        val dense = ArrayList<Point>()
+        dense.add(s.points.first())
+        for (i in 1 until s.points.size) {
+            val a = s.points[i - 1]
+            val b = s.points[i]
+            // only add detail to segments that pass under the eraser
+            if (distance(x, y, a, b) <= radius) {
+                val n = ceil(hypot(b.x - a.x, b.y - a.y) / step).toInt()
+                for (k in 1 until n) {
+                    val t = k.toFloat() / n
+                    dense.add(
+                        Point(
+                            a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
+                            a.pressure + (b.pressure - a.pressure) * t, a.tilt + (b.tilt - a.tilt) * t,
+                        )
+                    )
+                }
+            }
+            dense.add(b)
+        }
+        val pieces = ArrayList<List<Point>>()
+        var run = ArrayList<Point>()
+        for (p in dense) {
+            if (hypot(p.x - x, p.y - y) <= radius) {
+                if (run.size > 1) pieces.add(run)
+                run = ArrayList()
+            } else run.add(p)
+        }
+        // a single leftover sample is kept only if the stroke was a dot to begin with
+        if (run.size > 1 || (run.size == 1 && s.points.size == 1)) pieces.add(run)
+        return pieces
+    }
+}
+
+/** Accumulates a whole eraser drag so that one undo restores it. */
+class EraseSession(
+    private val page: Page,
+    private val partial: Boolean,
+    private val highlighterOnly: Boolean,
+) {
+    private val removed = LinkedHashMap<Long, Stroke>()
+    private val added = LinkedHashMap<Long, Stroke>()
+    private val live = LinkedHashMap<Long, Stroke>().apply { page.strokes().forEach { put(it.id, it) } }
+
+    /** Returns true if something changed. */
+    fun erase(x: Float, y: Float, radius: Float): Boolean {
+        val hit = live.values.filter {
+            (!highlighterOnly || it.tool == Tool.HIGHLIGHTER) && Eraser.hits(it, x, y, radius)
+        }
+        var changed = false
+        for (s in hit) {
+            val pieces = if (partial) Eraser.split(s, x, y, radius) else emptyList()
+            if (pieces.size == 1 && pieces[0] == s.points) continue
+            changed = true
+            live.remove(s.id)
+            if (added.remove(s.id) == null) removed[s.id] = s
+            for (points in pieces) {
+                val piece = s.copy(id = page.newId(), points = points)
+                added[piece.id] = piece
+                live[piece.id] = piece
+            }
+        }
+        return changed
+    }
+
+    fun visible(): List<Stroke> = live.values.sortedWith(compareBy<Stroke>({ it.order }, { it.id }))
+
+    fun result() = Change(removed.values.toList(), added.values.toList())
+}

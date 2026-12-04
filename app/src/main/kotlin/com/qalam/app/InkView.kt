@@ -1,0 +1,469 @@
+package com.qalam.app
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.widget.Toast
+import com.qalam.app.core.*
+import java.util.concurrent.Executors
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+// one writer thread for the whole process, so appends never overlap
+enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK }
+
+private class Fading(val points: List<Point>, val color: Int, val width: Float, val laser: Boolean, val born: Long)
+
+internal val io = Executors.newSingleThreadExecutor()
+
+@SuppressLint("ViewConstructor")
+class InkView(
+    context: Context,
+    library: Library,
+    notebook: String,
+    private val info: PageInfo,
+    private val onHistory: (Boolean, Boolean) -> Unit,
+) : View(context) {
+
+    private val pageH = PAGE_W * info.aspect
+    private val renderer = Renderer()
+    private var backdrop: Bitmap? = null
+
+    var tool = Tool.INK
+    var color = Color.BLACK
+    var penWidth = 4f
+    var smoothing = 0.3f
+    var erasing = false
+    var partialErase = false
+    var highlighterOnly = false
+    var fingerDraws = false
+    var special = Special.NONE
+        set(value) { if (field != value) { field = value; clearSelection() } }
+    var shape = Shape.AUTO
+    /** Part of the page covered from the bottom: 0 = none, 1 = all. */
+    var curtain = 0f
+        set(value) { if (field != value) { field = value; invalidate() } }
+    var onSelection: (Boolean) -> Unit = {}
+
+    private var selected: List<Stroke> = emptyList()
+    private val gesturePoints = ArrayList<Point>() // lasso, shape, laser or temporary ink
+    private var gestureSpecial = Special.NONE
+    private var moving = false
+    private var moveX = 0f
+    private var moveY = 0f
+    private var spot: Point? = null
+    private val fading = ArrayList<Fading>()
+    private val overlay = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun clearSelection() {
+        selected = emptyList()
+        spot = null
+        onSelection(false)
+        invalidate()
+    }
+
+    private fun applySelection(change: Change, keep: Boolean) {
+        val current = page ?: return
+        if (change.isEmpty) return
+        current.commit(change)
+        save(Op.Commit(change))
+        selected = if (keep) change.added else emptyList()
+        onSelection(selected.isNotEmpty())
+        refresh()
+    }
+
+    fun scaleSelection(factor: Float) { page?.let { applySelection(Selection.scale(it, selected, factor), true) } }
+    fun recolorSelection(value: Int) { page?.let { applySelection(Selection.recolor(it, selected, value), true) } }
+    fun duplicateSelection() { page?.let { applySelection(Selection.duplicate(it, selected), true) } }
+    fun deleteSelection() = applySelection(Change(selected, emptyList()), false)
+
+    private val journal = Journal(library.journalFile(notebook, info.id))
+    private var page: Page? = null
+
+    // view transform: screen = page * scale + offset
+    private var fit = 1f
+    private var zoom = 1f
+    private var offX = 0f
+    private var offY = 0f
+    private val scale get() = fit * zoom
+
+    private var cache: Bitmap? = null
+    private var cacheDirty = true
+    private val cacheMatrix = Matrix() // transform the cache was rendered with
+
+    private var penId = -1
+    private var penIsFinger = false
+    private val livePoints = ArrayList<Point>()
+    private var liveTool = Tool.INK
+    private var smoother = Smoother(0f)
+    private var predicted: Point? = null
+    private var lastRaw: Point? = null
+    private var lastTime = 0L
+    private var eraseSession: EraseSession? = null
+
+    private var gesture = false
+    private var gestureStart = 0L
+    private var maxFingers = 0
+    private var travelled = 0f
+    private var focusX = 0f
+    private var focusY = 0f
+    private var span = 0f
+    private var fingers = 0
+
+    init {
+        io.execute {
+            val result = runCatching { journal.load() }
+            val image = runCatching { Pdf.background(library, notebook, info) }
+            post {
+                image.onSuccess { backdrop = it }.onFailure { toast("تعذر عرض صفحة PDF: ${it.message}") }
+                result.onSuccess { page = it; refresh() }
+                    .onFailure { toast("تعذر فتح الصفحة: ${it.message}") }
+            }
+        }
+    }
+
+    private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+
+    private fun save(op: Op) {
+        io.execute {
+            runCatching { journal.append(op) }.onFailure { post { toast("تعذر الحفظ: ${it.message}") } }
+        }
+    }
+
+    private fun refresh() {
+        cacheDirty = true
+        page?.let { onHistory(it.canUndo, it.canRedo) }
+        invalidate()
+    }
+
+    private val busy get() = penId != -1
+
+    fun undo() {
+        if (busy) return
+        if (page?.undo() == true) { save(Op.Undo); clearSelection(); refresh() }
+    }
+
+    fun redo() {
+        if (busy) return
+        if (page?.redo() == true) { save(Op.Redo); clearSelection(); refresh() }
+    }
+
+    fun resetZoom() {
+        zoom = 1f; offX = 0f; offY = 0f
+        refresh()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        if (w <= 0 || h <= 0) return
+        fit = w / PAGE_W
+        cache?.recycle()
+        cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        resetZoom()
+    }
+
+    private fun currentMatrix() = Matrix().apply { setScale(scale, scale); postTranslate(offX, offY) }
+
+    private fun renderCache() {
+        val bitmap = cache ?: return
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(224, 224, 224))
+        cacheMatrix.set(currentMatrix())
+        canvas.concat(cacheMatrix)
+        val strokes = eraseSession?.visible() ?: page?.strokes() ?: emptyList()
+        renderer.page(canvas, info, backdrop, strokes)
+        cacheDirty = false
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val bitmap = cache ?: return
+        if (cacheDirty && !gesture) renderCache()
+        if (gesture) {
+            // during pan/zoom move the old picture; it is re-rendered sharp on release
+            canvas.drawColor(Color.rgb(224, 224, 224))
+            val delta = Matrix()
+            cacheMatrix.invert(delta)
+            delta.postConcat(currentMatrix())
+            canvas.drawBitmap(bitmap, delta, null)
+            return
+        }
+        canvas.drawBitmap(bitmap, 0f, 0f, null)
+        if (livePoints.isNotEmpty() && eraseSession == null) {
+            canvas.save()
+            canvas.concat(currentMatrix())
+            val shown = predicted?.let { livePoints + it } ?: livePoints
+            renderer.stroke(canvas, liveTool, color, penWidth, shown)
+            canvas.restore()
+        }
+        drawOverlay(canvas)
+    }
+
+    private fun drawOverlay(canvas: Canvas) {
+        val density = resources.displayMetrics.density
+        canvas.save()
+        canvas.concat(currentMatrix())
+        val now = SystemClock.uptimeMillis()
+        fading.removeAll { now - it.born > if (it.laser) 800 else 4000 }
+        fading.forEach { renderer.stroke(canvas, Tool.BALLPOINT, it.color, it.width, it.points) }
+        if (busy && gesturePoints.isNotEmpty()) {
+            when (gestureSpecial) {
+                Special.SHAPE -> {
+                    val lines = if (shape == Shape.AUTO) listOf(gesturePoints) else Shapes.build(shape, gesturePoints)
+                    lines.forEach { renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, it) }
+                }
+                Special.LASER -> renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.RED, 6f / zoom, gesturePoints)
+                Special.TEMP_INK -> renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
+                Special.LASSO -> { if (!moving) renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.GRAY, 1.5f / zoom, gesturePoints) }
+                else -> {}
+            }
+        }
+        Selection.bounds(selected)?.let { box ->
+            overlay.style = Paint.Style.STROKE
+            overlay.strokeWidth = density / scale
+            overlay.color = android.graphics.Color.rgb(21, 101, 192)
+            canvas.drawRect(box.left + moveX, box.top + moveY, box.right + moveX, box.bottom + moveY, overlay)
+        }
+        if (curtain > 0f) {
+            overlay.style = Paint.Style.FILL
+            overlay.color = android.graphics.Color.rgb(55, 65, 81)
+            canvas.drawRect(0f, pageH * (1 - curtain), PAGE_W, pageH, overlay)
+        }
+        canvas.restore()
+        spot?.let {
+            val x = it.x * scale + offX
+            val y = it.y * scale + offY
+            val r = 110f * density
+            // a very wide ring leaves a clear circle in the middle
+            val ring = (width + height).toFloat()
+            overlay.style = Paint.Style.STROKE
+            overlay.strokeWidth = ring * 2
+            overlay.color = android.graphics.Color.argb(190, 0, 0, 0)
+            canvas.drawCircle(x, y, r + ring, overlay)
+        }
+        if (fading.isNotEmpty()) postInvalidateDelayed(100)
+    }
+
+    private fun point(e: MotionEvent, index: Int, history: Int = -1): Point {
+        val x = if (history < 0) e.getX(index) else e.getHistoricalX(index, history)
+        val y = if (history < 0) e.getY(index) else e.getHistoricalY(index, history)
+        val pressure = if (history < 0) e.getPressure(index) else e.getHistoricalPressure(index, history)
+        val tilt = e.getAxisValue(MotionEvent.AXIS_TILT, index) / (PI.toFloat() / 2)
+        return Point(
+            (x - offX) / scale, (y - offY) / scale,
+            if (penIsFinger) 0.5f else pressure.coerceIn(0f, 1f), tilt.coerceIn(0f, 1f),
+        )
+    }
+
+    private fun startPen(e: MotionEvent, index: Int) {
+        val current = page ?: return
+        penId = e.getPointerId(index)
+        val type = e.getToolType(index)
+        penIsFinger = type == MotionEvent.TOOL_TYPE_FINGER
+        gesture = false
+        if (cacheDirty) invalidate()
+        livePoints.clear()
+        predicted = null
+        lastRaw = null
+        gesturePoints.clear()
+        gestureSpecial = Special.NONE
+        val buttonErase = type == MotionEvent.TOOL_TYPE_ERASER ||
+            e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
+        if (erasing || buttonErase) {
+            eraseSession = EraseSession(current, partialErase, highlighterOnly)
+        } else if (special != Special.NONE) {
+            gestureSpecial = special
+            val p = point(e, index)
+            moving = special == Special.LASSO && Selection.bounds(selected)?.contains(p.x, p.y) == true
+            if (special == Special.LASSO && !moving) clearSelection()
+        } else {
+            liveTool = tool
+            smoother = Smoother(smoothing)
+        }
+        addSample(point(e, index), e.eventTime)
+    }
+
+    private fun addSample(p: Point, time: Long) {
+        val session = eraseSession
+        if (session != null) {
+            // step along the drag so a fast movement does not jump over strokes
+            val radius = 14f * resources.displayMetrics.density / scale
+            val from = lastRaw ?: p
+            val steps = (hypot(p.x - from.x, p.y - from.y) / radius).toInt() + 1
+            for (i in 1..steps) {
+                val t = i.toFloat() / steps
+                if (session.erase(from.x + (p.x - from.x) * t, from.y + (p.y - from.y) * t, radius)) cacheDirty = true
+            }
+        } else if (gestureSpecial != Special.NONE) {
+            gesturePoints.add(p)
+            if (gestureSpecial == Special.SPOTLIGHT) spot = p
+            if (moving) { moveX = p.x - gesturePoints[0].x; moveY = p.y - gesturePoints[0].y }
+        } else {
+            val smooth = smoother.add(p)
+            livePoints.add(smooth)
+            predicted = lastRaw?.let { Predictor.predict(it, lastTime, p, time, maxDistance = 20f / zoom) }
+        }
+        lastRaw = p
+        lastTime = time
+    }
+
+    private fun finishPen(cancelled: Boolean) {
+        val current = page
+        val session = eraseSession
+        if (!cancelled && current != null && gestureSpecial != Special.NONE) finishSpecial(current)
+        if (!cancelled && current != null && gestureSpecial == Special.NONE) {
+            val change = if (session != null) {
+                session.result()
+            } else if (livePoints.isNotEmpty()) {
+                // end exactly where the pen lifted
+                lastRaw?.let { if (it != livePoints.last()) livePoints.add(it) }
+                val id = current.newId()
+                Change(emptyList(), listOf(Stroke(id, id, liveTool, color, penWidth, livePoints.toList())))
+            } else null
+            if (change != null && !change.isEmpty) {
+                current.commit(change)
+                save(Op.Commit(change))
+                if (session != null) clearSelection()
+            }
+        }
+        penId = -1
+        gestureSpecial = Special.NONE
+        gesturePoints.clear()
+        moving = false
+        moveX = 0f
+        moveY = 0f
+        spot = null
+        eraseSession = null
+        livePoints.clear()
+        predicted = null
+        refresh()
+    }
+
+    private fun finishSpecial(current: Page) {
+        val points = gesturePoints.toList()
+        if (points.isEmpty()) return
+        when (gestureSpecial) {
+            Special.LASSO -> if (moving) {
+                if (moveX != 0f || moveY != 0f) applySelection(Selection.move(current, selected, moveX, moveY), true)
+            } else {
+                selected = Selection.lasso(current.strokes(), points)
+                onSelection(selected.isNotEmpty())
+            }
+            Special.SHAPE -> {
+                val added = Shapes.build(shape, points).map {
+                    val id = current.newId()
+                    Stroke(id, id, Tool.BALLPOINT, color, penWidth, it)
+                }
+                val change = Change(emptyList(), added)
+                if (!change.isEmpty) { current.commit(change); save(Op.Commit(change)) }
+            }
+            Special.LASER -> fading.add(Fading(points, android.graphics.Color.RED, 6f / zoom, true, SystemClock.uptimeMillis()))
+            Special.TEMP_INK -> fading.add(Fading(points, color, penWidth, false, SystemClock.uptimeMillis()))
+            else -> {}
+        }
+    }
+
+    private fun trackFingers(e: MotionEvent, skip: Int) {
+        var n = 0
+        var x = 0f
+        var y = 0f
+        for (i in 0 until e.pointerCount) if (i != skip) { x += e.getX(i); y += e.getY(i); n++ }
+        if (n == 0) return
+        x /= n; y /= n
+        var s = 0f
+        for (i in 0 until e.pointerCount) if (i != skip) s += hypot(e.getX(i) - x, e.getY(i) - y)
+        s /= n
+        // only move when the finger count is unchanged, to avoid jumps
+        if (n == fingers) {
+            travelled += hypot(x - focusX, y - focusY) + kotlin.math.abs(s - span)
+            val newZoom = if (n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(1f, 8f) else zoom
+            val k = newZoom / zoom
+            offX = x - (focusX - offX) * k
+            offY = y - (focusY - offY) * k
+            zoom = newZoom
+            clampOffset()
+        }
+        fingers = n
+        maxFingers = maxOf(maxFingers, n)
+        focusX = x; focusY = y; span = s
+        invalidate()
+    }
+
+    private fun clampOffset() {
+        offX = offX.coerceIn(minOf(0f, width - PAGE_W * scale), 0f)
+        offY = offY.coerceIn(minOf(0f, height - pageH * scale), 0f)
+    }
+
+    private fun isStylus(e: MotionEvent, i: Int) =
+        e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (page == null) return true
+        val index = e.actionIndex
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                    if (busy) finishPen(cancelled = true)
+                    gesture = false
+                    fingers = 0
+                    maxFingers = 0
+                    travelled = 0f
+                    gestureStart = e.eventTime
+                }
+                if (isStylus(e, index)) {
+                    // the pen always wins over a resting palm
+                    if (busy) finishPen(cancelled = true)
+                    requestUnbufferedDispatch(e)
+                    startPen(e, index)
+                } else if (!busy && fingerDraws && e.pointerCount == 1) {
+                    startPen(e, index)
+                } else if (!busy || penIsFinger) {
+                    if (busy) finishPen(cancelled = true)
+                    if (!gesture) { if (cacheDirty) renderCache(); gesture = true }
+                    trackFingers(e, -1)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (busy) {
+                    val i = e.findPointerIndex(penId)
+                    if (i >= 0) {
+                        for (h in 0 until e.historySize) addSample(point(e, i, h), e.getHistoricalEventTime(h))
+                        addSample(point(e, i), e.eventTime)
+                        invalidate()
+                    }
+                } else if (gesture) {
+                    trackFingers(e, -1)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (busy && e.getPointerId(index) == penId) {
+                    // FLAG_CANCELED: the system decided this touch was a palm
+                    finishPen(cancelled = e.flags and MotionEvent.FLAG_CANCELED != 0)
+                } else if (gesture && e.actionMasked == MotionEvent.ACTION_POINTER_UP) {
+                    trackFingers(e, index)
+                }
+                if (e.actionMasked == MotionEvent.ACTION_UP && gesture) {
+                    gesture = false
+                    val tap = e.eventTime - gestureStart < 300 &&
+                        travelled < 12f * resources.displayMetrics.density
+                    refresh()
+                    if (tap && maxFingers == 2) undo()
+                    if (tap && maxFingers == 3) redo()
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                gesture = false
+                if (busy) finishPen(cancelled = true) else refresh()
+            }
+        }
+        return true
+    }
+}

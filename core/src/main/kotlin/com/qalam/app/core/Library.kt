@@ -1,0 +1,81 @@
+package com.qalam.app.core
+
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+enum class Paper { WHITE, LINED, GRID, CALLIGRAPHY, BLACKBOARD, GREENBOARD }
+
+/** [aspect] is height / width. [pdfPage] is -1 when the page has no PDF behind it. */
+data class PageInfo(val id: Long, val paper: Paper, val pdfPage: Int = -1, val aspect: Float = 1.414f)
+
+data class Notebook(val id: String, val title: String, val folder: String, val pages: List<PageInfo>)
+
+/** One directory per notebook: a "meta" index, one journal per page, and an optional source.pdf. */
+class Library(private val root: File) {
+    fun dir(id: String) = File(root, id).apply { mkdirs() }
+    fun journalFile(notebook: String, page: Long) = File(dir(notebook), "p$page.qlm")
+    fun pdfFile(notebook: String) = File(dir(notebook), "source.pdf")
+
+    fun list(): List<Notebook> = (root.listFiles() ?: emptyArray())
+        .mapNotNull { runCatching { read(File(it, "meta"), it.name) }.getOrNull() }
+        .sortedWith(compareBy<Notebook>({ it.folder }, { it.title }))
+
+    fun search(query: String) = list().filter { query.isBlank() || query.trim() in it.title || query.trim() in it.folder }
+
+    fun create(title: String, folder: String, paper: Paper, id: String = newNotebookId()): Notebook =
+        Notebook(id, title, folder, listOf(PageInfo(1, paper))).also(::save)
+
+    fun newNotebookId() = "n" + System.currentTimeMillis().toString(36) + (0..999).random()
+
+    fun addPage(n: Notebook, afterIndex: Int, paper: Paper): Notebook {
+        val id = (n.pages.maxOfOrNull { it.id } ?: 0) + 1
+        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper)) }
+        return n.copy(pages = pages).also(::save)
+    }
+
+    /** A notebook always keeps at least one page. */
+    fun deletePage(n: Notebook, index: Int): Notebook {
+        if (n.pages.size <= 1 || index !in n.pages.indices) return n
+        val result = n.copy(pages = n.pages.filterIndexed { i, _ -> i != index })
+        save(result)
+        journalFile(n.id, n.pages[index].id).delete()
+        return result
+    }
+
+    fun delete(id: String) {
+        File(root, id).deleteRecursively()
+    }
+
+    /** Written to a temporary file first, so a crash leaves the old index intact. */
+    fun save(n: Notebook) {
+        val tmp = File(dir(n.id), "meta.tmp")
+        FileOutputStream(tmp).use { stream ->
+            val out = DataOutputStream(stream)
+            out.writeInt(1)
+            out.writeUTF(n.title)
+            out.writeUTF(n.folder)
+            out.writeInt(n.pages.size)
+            for (p in n.pages) {
+                out.writeLong(p.id); out.writeByte(p.paper.ordinal); out.writeInt(p.pdfPage); out.writeFloat(p.aspect)
+            }
+            out.flush()
+            stream.fd.sync()
+        }
+        Files.move(tmp.toPath(), File(dir(n.id), "meta").toPath(),
+            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    private fun read(file: File, id: String): Notebook = DataInputStream(file.inputStream().buffered()).use { i ->
+        require(i.readInt() == 1)
+        val title = i.readUTF()
+        val folder = i.readUTF()
+        val pages = List(i.readInt()) {
+            PageInfo(i.readLong(), Paper.entries[i.readByte().toInt()], i.readInt(), i.readFloat())
+        }
+        Notebook(id, title, folder, pages)
+    }
+}

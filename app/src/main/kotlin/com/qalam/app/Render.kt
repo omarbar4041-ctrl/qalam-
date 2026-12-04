@@ -1,0 +1,184 @@
+package com.qalam.app
+
+import android.graphics.*
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import com.qalam.app.core.*
+import com.qalam.app.core.Point
+import java.io.File
+import java.io.OutputStream
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+const val PAGE_W = 1000f
+
+/** Draws in page coordinates. Not thread safe: use one instance per thread. */
+class Renderer {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    fun page(canvas: Canvas, info: PageInfo, background: Bitmap?, strokes: List<Stroke>) {
+        paper(canvas, info, background)
+        // highlighter first, so it sits behind the writing
+        strokes.forEach { if (it.tool == Tool.HIGHLIGHTER) stroke(canvas, it.tool, it.color, it.width, it.points) }
+        strokes.forEach { if (it.tool != Tool.HIGHLIGHTER) stroke(canvas, it.tool, it.color, it.width, it.points) }
+    }
+
+    private fun paper(canvas: Canvas, info: PageInfo, background: Bitmap?) {
+        val h = PAGE_W * info.aspect
+        paint.style = Paint.Style.FILL
+        paint.color = when (info.paper) {
+            Paper.BLACKBOARD -> Color.rgb(28, 28, 30)
+            Paper.GREENBOARD -> Color.rgb(35, 78, 58)
+            else -> Color.WHITE
+        }
+        canvas.drawRect(0f, 0f, PAGE_W, h, paint)
+        if (background != null) {
+            paint.color = Color.BLACK
+            canvas.drawBitmap(background, null, RectF(0f, 0f, PAGE_W, h), paint)
+            return
+        }
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f
+        paint.color = Color.rgb(190, 205, 225)
+        fun rows(gap: Float) {
+            var y = gap * 2
+            while (y < h) { canvas.drawLine(0f, y, PAGE_W, y, paint); y += gap }
+        }
+        when (info.paper) {
+            Paper.LINED -> rows(50f)
+            Paper.CALLIGRAPHY -> { rows(80f); paint.color = Color.rgb(235, 200, 200); var y = 130f
+                while (y < h) { canvas.drawLine(0f, y, PAGE_W, y, paint); y += 80f } }
+            Paper.GRID -> {
+                rows(40f)
+                var x = 40f
+                while (x < PAGE_W) { canvas.drawLine(x, 0f, x, h, paint); x += 40f }
+            }
+            else -> {}
+        }
+    }
+
+    fun stroke(canvas: Canvas, tool: Tool, color: Int, width: Float, points: List<Point>) {
+        if (points.isEmpty()) return
+        paint.color = color
+        if (tool == Tool.HIGHLIGHTER) {
+            paint.alpha = 90
+            val w = width * 5
+            if (points.size == 1) {
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(points[0].x, points[0].y, w / 2, paint)
+            } else {
+                val path = Path().apply {
+                    moveTo(points[0].x, points[0].y)
+                    for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
+                }
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = w
+                canvas.drawPath(path, paint)
+            }
+            return
+        }
+        if (tool == Tool.PENCIL) {
+            paint.color = Color.rgb(
+                (Color.red(color) * 2 + 255) / 3,
+                (Color.green(color) * 2 + 255) / 3,
+                (Color.blue(color) * 2 + 255) / 3,
+            )
+        }
+        fun widthAt(p: Point) = when (tool) {
+            Tool.BALLPOINT -> width
+            Tool.PENCIL -> width * (0.5f + p.pressure * 0.5f + p.tilt)
+            else -> width * (0.35f + p.pressure * 1.3f)
+        }
+        if (points.size == 1) {
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(points[0].x, points[0].y, widthAt(points[0]) / 2, paint)
+            return
+        }
+        if (tool == Tool.CALLIGRAPHY) {
+            val angle = -PI / 4
+            for (i in 1 until points.size) {
+                val a = points[i - 1]
+                val b = points[i]
+                val h = width * (0.8f + b.pressure)
+                val dx = (cos(angle) * h).toFloat()
+                val dy = (sin(angle) * h).toFloat()
+                val quad = Path().apply {
+                    moveTo(a.x - dx, a.y - dy); lineTo(a.x + dx, a.y + dy)
+                    lineTo(b.x + dx, b.y + dy); lineTo(b.x - dx, b.y - dy); close()
+                }
+                paint.style = Paint.Style.FILL_AND_STROKE
+                paint.strokeWidth = width * 0.3f
+                canvas.drawPath(quad, paint)
+            }
+            return
+        }
+        paint.style = Paint.Style.STROKE
+        for (i in 1 until points.size) {
+            val a = points[i - 1]
+            val b = points[i]
+            paint.strokeWidth = (widthAt(a) + widthAt(b)) / 2
+            canvas.drawLine(a.x, a.y, b.x, b.y, paint)
+        }
+    }
+}
+
+object Pdf {
+    private fun <T> open(file: File, block: (PdfRenderer) -> T): T =
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use(block)
+        }
+
+    fun pages(file: File): List<PageInfo> = open(file) { pdf ->
+        List(pdf.pageCount) { i ->
+            pdf.openPage(i).use { PageInfo(i + 1L, Paper.WHITE, i, it.height.toFloat() / it.width) }
+        }
+    }
+
+    fun background(library: Library, notebook: String, info: PageInfo, width: Int = 1600): Bitmap? {
+        if (info.pdfPage < 0) return null
+        return open(library.pdfFile(notebook)) { pdf ->
+            pdf.openPage(info.pdfPage).use { page ->
+                val bitmap = Bitmap.createBitmap(width, (width * info.aspect).toInt(), Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                bitmap
+            }
+        }
+    }
+
+    /** Writing stays vector; imported PDF pages are embedded as images. */
+    fun export(library: Library, notebook: Notebook, out: OutputStream) {
+        val document = PdfDocument()
+        try {
+            val renderer = Renderer()
+            notebook.pages.forEachIndexed { i, info ->
+                val w = 595
+                val size = PdfDocument.PageInfo.Builder(w, (w * info.aspect).toInt(), i + 1).create()
+                val page = document.startPage(size)
+                page.canvas.scale(w / PAGE_W, w / PAGE_W)
+                val strokes = Journal(library.journalFile(notebook.id, info.id)).load().strokes()
+                renderer.page(page.canvas, info, background(library, notebook.id, info, 1200), strokes)
+                document.finishPage(page)
+            }
+            document.writeTo(out)
+        } finally {
+            document.close()
+        }
+    }
+
+    fun exportImage(library: Library, notebook: String, info: PageInfo, out: OutputStream) {
+        val w = 2000
+        val bitmap = Bitmap.createBitmap(w, (w * info.aspect).toInt(), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(w / PAGE_W, w / PAGE_W)
+        val strokes = Journal(library.journalFile(notebook, info.id)).load().strokes()
+        Renderer().page(canvas, info, background(library, notebook, info), strokes)
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.recycle()
+    }
+}
