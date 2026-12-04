@@ -42,7 +42,7 @@ private val colors = listOf(
 )
 
 @Composable
-private fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
+fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var notebook by remember { mutableStateOf(start) }
     var index by remember { mutableIntStateOf(0) }
     val info = notebook.pages[index]
@@ -141,8 +141,8 @@ private fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             DisposableEffect(Unit) { hasSelection = false; curtain = 0f; onDispose {} }
             AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
-                factory = { _ ->
-                    InkView(context, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also { view = it }
+                factory = { viewContext ->
+                    InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also { view = it }
                 },
                 update = {
                     it.tool = tool
