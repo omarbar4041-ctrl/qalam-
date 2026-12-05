@@ -63,6 +63,92 @@ class InkView(
     private var spot: Point? = null
     private val fading = ArrayList<Fading>()
     private val overlay = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val revealed = HashSet<Long>()
+    private var replay: List<Stroke>? = null
+    private var replayCount = 0
+    private val replayStep = object : Runnable {
+        override fun run() {
+            val all = replay ?: return
+            replayCount += 3
+            if (replayCount > all.sumOf { if (it.isBox) 3 else it.points.size } + 60) { stopReplay(); return }
+            invalidate()
+            postDelayed(this, 16)
+        }
+    }
+
+    /** Shows the page being written again, in the order it was written. */
+    fun startReplay() {
+        if (busy) return
+        clearSelection()
+        replay = page?.strokes()?.sortedBy { it.id }
+        replayCount = 0
+        removeCallbacks(replayStep)
+        post(replayStep)
+    }
+
+    fun stopReplay() {
+        replay = null
+        removeCallbacks(replayStep)
+        invalidate()
+    }
+
+    /** The middle of what is visible, in page coordinates. */
+    private fun centerX() = (width / 2f - offX) / scale
+    private fun centerY() = (height / 2f - offY) / scale
+
+    private fun insert(change: Change) {
+        val current = page ?: return
+        if (busy || change.isEmpty) return
+        current.commit(change)
+        save(Op.Commit(change))
+        refresh()
+    }
+
+    fun insertText(text: String, textColor: Int, size: Float, dy: Float = 0f) {
+        val current = page ?: return
+        if (text.isBlank()) return
+        val measure = Paint().apply { textSize = size }
+        val lines = text.trim().split('\n')
+        val w = lines.maxOf { measure.measureText(it) } + 20f
+        val h = lines.size * size * 1.4f
+        val x = centerX()
+        val y = centerY() + dy
+        val id = current.newId()
+        insert(Change(emptyList(), listOf(Stroke(
+            id, id, Tool.TEXT, textColor, size,
+            listOf(Point(x - w / 2, y - h / 2), Point(x + w / 2, y + h / 2)), text.trim(),
+        ))))
+    }
+
+    fun insertLegend() = Arabic.functions.forEachIndexed { i, g ->
+        insertText("● " + g.name, g.color, 28f, (i - Arabic.functions.size / 2) * 42f)
+    }
+
+    fun insertTemplate(template: Template) {
+        page?.let { insert(Templates.build(it, template, (centerY() - 200f).coerceAtLeast(20f))) }
+    }
+
+    fun saveSnippet(snippets: Snippets, name: String) {
+        val strokes = selected
+        if (strokes.isEmpty() || name.isBlank()) return
+        io.execute { runCatching { snippets.save(name.trim(), strokes) }.onFailure { post { toast("تعذر الحفظ") } } }
+    }
+
+    fun insertSnippet(snippets: Snippets, name: String) {
+        val current = page ?: return
+        runCatching { snippets.insert(name, current, centerX(), centerY()) }
+            .onSuccess(::insert).onFailure { toast("تعذر الإدراج") }
+    }
+
+    /** A tap on a cover shows or hides what is under it. */
+    private fun toggleCover(x: Float, y: Float, hideAgain: Boolean): Boolean {
+        val cover = page?.strokes()?.lastOrNull { it.tool == Tool.COVER && it.boxContains(x, y) } ?: return false
+        if (cover.id !in revealed) revealed.add(cover.id)
+        else if (hideAgain) revealed.remove(cover.id)
+        else return false
+        refresh()
+        return true
+    }
 
     private fun clearSelection() {
         selected = emptyList()
@@ -183,12 +269,16 @@ class InkView(
         cacheMatrix.set(currentMatrix())
         canvas.concat(cacheMatrix)
         val strokes = eraseSession?.visible() ?: page?.strokes() ?: emptyList()
-        renderer.page(canvas, info, backdrop, strokes)
+        renderer.page(canvas, info, backdrop, strokes, revealed)
         cacheDirty = false
     }
 
     override fun onDraw(canvas: Canvas) {
         val bitmap = cache ?: return
+        replay?.let {
+            drawReplay(canvas, it)
+            return
+        }
         if (cacheDirty && !gesture) renderCache()
         if (gesture) {
             // during pan/zoom move the old picture; it is re-rendered sharp on release
@@ -225,7 +315,7 @@ class InkView(
         if (audienceVersion != version) {
             val c = Canvas(bitmap)
             c.scale(k, k)
-            renderer.page(c, info, backdrop, eraseSession?.visible() ?: page?.strokes() ?: emptyList())
+            renderer.page(c, info, backdrop, eraseSession?.visible() ?: page?.strokes() ?: emptyList(), revealed)
             audienceVersion = version
         }
         canvas.save()
@@ -252,6 +342,22 @@ class InkView(
             overlay.color = android.graphics.Color.argb(190, 0, 0, 0)
             canvas.drawCircle(it.x, it.y, 160f + PAGE_W + pageH, overlay)
         }
+        canvas.restore()
+    }
+
+    private fun drawReplay(canvas: Canvas, all: List<Stroke>) {
+        canvas.drawColor(android.graphics.Color.rgb(224, 224, 224))
+        canvas.save()
+        canvas.concat(currentMatrix())
+        var left = replayCount
+        val shown = ArrayList<Stroke>()
+        for (s in all) {
+            if (left <= 0) break
+            val cost = if (s.isBox) 3 else s.points.size
+            shown.add(if (cost <= left || s.isBox) s else s.copy(points = s.points.take(left)))
+            left -= cost
+        }
+        renderer.page(canvas, info, backdrop, shown, revealed)
         canvas.restore()
     }
 
@@ -369,6 +475,12 @@ class InkView(
     private fun finishPen(cancelled: Boolean) {
         val current = page
         val session = eraseSession
+        // a short pen tap on a hidden answer reveals it instead of leaving a dot
+        val start = livePoints.firstOrNull()
+        if (!cancelled && session == null && gestureSpecial == Special.NONE && start != null &&
+            livePoints.all { hypot(it.x - start.x, it.y - start.y) < 6f } &&
+            toggleCover(start.x, start.y, hideAgain = false)
+        ) livePoints.clear()
         if (!cancelled && current != null && gestureSpecial != Special.NONE) finishSpecial(current)
         if (!cancelled && current != null && gestureSpecial == Special.NONE) {
             val change = if (session != null) {
@@ -411,7 +523,7 @@ class InkView(
             Special.SHAPE -> {
                 val added = Shapes.build(shape, points).map {
                     val id = current.newId()
-                    Stroke(id, id, Tool.BALLPOINT, color, penWidth, it)
+                    Stroke(id, id, if (shape == Shape.COVER) Tool.COVER else Tool.BALLPOINT, color, penWidth, it)
                 }
                 val change = Change(emptyList(), added)
                 if (!change.isEmpty) { current.commit(change); save(Op.Commit(change)) }
@@ -460,6 +572,10 @@ class InkView(
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (page == null) return true
         val index = e.actionIndex
+        if (replay != null) {
+            if (e.actionMasked == MotionEvent.ACTION_UP) stopReplay()
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -507,6 +623,9 @@ class InkView(
                     val tap = e.eventTime - gestureStart < 300 &&
                         travelled < 12f * resources.displayMetrics.density
                     refresh()
+                    if (tap && maxFingers == 1) {
+                        toggleCover((e.x - offX) / scale, (e.y - offY) / scale, hideAgain = true)
+                    }
                     if (tap && maxFingers == 2) undo()
                     if (tap && maxFingers == 3) redo()
                 }

@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import com.qalam.app.core.Chapters
 import kotlin.math.max
 import kotlin.math.min
 
@@ -44,8 +45,8 @@ class RecordService : Service() {
                 toast("تعذر بدء التسجيل: ${it.message}")
                 finish(keep = false)
             }
-            PAUSE -> if (state == RecordState.RECORDING) { recorder?.pause(); state = RecordState.PAUSED }
-            RESUME -> if (state == RecordState.PAUSED) { recorder?.resume(); state = RecordState.RECORDING }
+            PAUSE -> if (state == RecordState.RECORDING) { recorder?.pause(); chapters?.pause(now()); state = RecordState.PAUSED }
+            RESUME -> if (state == RecordState.PAUSED) { recorder?.resume(); chapters?.resume(now()); state = RecordState.RECORDING }
             else -> finish(keep = true)
         }
         return START_NOT_STICKY
@@ -118,6 +119,7 @@ class RecordService : Service() {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, null,
         )
         r.start()
+        chapters = Chapters(now()).also { it.mark(now(), title) }
         state = RecordState.RECORDING
     }
 
@@ -134,12 +136,28 @@ class RecordService : Service() {
             if (saved) {
                 contentResolver.update(target, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
                 toast("تم حفظ الفيديو في Movies/Qalam")
+                saveChapters()
             } else contentResolver.delete(target, null, null)
         }
         projection?.let { projection = null; it.stop() }
+        chapters = null
         state = RecordState.IDLE
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun saveChapters() {
+        val text = chapters?.text().orEmpty()
+        if (text.isEmpty()) return
+        runCatching {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, "qalam-chapters-${System.currentTimeMillis()}.txt")
+                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                put(MediaStore.Downloads.RELATIVE_PATH, "Download/Qalam")
+            }
+            val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+            contentResolver.openOutputStream(target)!!.use { it.write(text.toByteArray()) }
+        }.onFailure { toast("تعذر حفظ فهرس الفيديو") }
     }
 
     override fun onDestroy() {
@@ -156,6 +174,15 @@ class RecordService : Service() {
         const val RESUME = "resume"
         var state by mutableStateOf(RecordState.IDLE)
             private set
+        private var chapters: Chapters? = null
+        private var title = ""
+        private fun now() = SystemClock.elapsedRealtime()
+
+        /** Called when the teacher moves to another page. */
+        fun chapter(name: String) {
+            title = name
+            chapters?.mark(now(), name)
+        }
     }
 }
 

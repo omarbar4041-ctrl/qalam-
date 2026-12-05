@@ -21,11 +21,45 @@ class Renderer {
         strokeJoin = Paint.Join.ROUND
     }
 
-    fun page(canvas: Canvas, info: PageInfo, background: Bitmap?, strokes: List<Stroke>) {
+    fun page(
+        canvas: Canvas, info: PageInfo, background: Bitmap?, strokes: List<Stroke>,
+        revealed: Set<Long> = emptySet(), covers: Boolean = true,
+    ) {
         paper(canvas, info, background)
         // highlighter first, so it sits behind the writing
         strokes.forEach { if (it.tool == Tool.HIGHLIGHTER) stroke(canvas, it.tool, it.color, it.width, it.points) }
-        strokes.forEach { if (it.tool != Tool.HIGHLIGHTER) stroke(canvas, it.tool, it.color, it.width, it.points) }
+        strokes.forEach {
+            if (it.tool == Tool.TEXT) text(canvas, it)
+            else if (it.tool != Tool.HIGHLIGHTER && it.tool != Tool.COVER) stroke(canvas, it.tool, it.color, it.width, it.points)
+        }
+        // covers go on top of everything they hide
+        if (covers) strokes.forEach { if (it.tool == Tool.COVER) cover(canvas, it, it.id in revealed) }
+    }
+
+    private fun bounds(s: Stroke) = RectF(
+        s.points.minOf { it.x }, s.points.minOf { it.y }, s.points.maxOf { it.x }, s.points.maxOf { it.y },
+    )
+
+    private fun text(canvas: Canvas, s: Stroke) {
+        val box = bounds(s)
+        paint.style = Paint.Style.FILL
+        paint.color = s.color
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = s.width
+        val lines = s.text.split('\n')
+        val height = s.width * 1.4f
+        var y = box.centerY() - height * (lines.size - 1) / 2 + s.width * 0.35f
+        for (line in lines) {
+            canvas.drawText(line, box.centerX(), y, paint)
+            y += height
+        }
+    }
+
+    private fun cover(canvas: Canvas, s: Stroke, revealed: Boolean) {
+        paint.color = Color.rgb(120, 130, 150)
+        paint.style = if (revealed) Paint.Style.STROKE else Paint.Style.FILL
+        paint.strokeWidth = 2f
+        canvas.drawRoundRect(bounds(s), 8f, 8f, paint)
     }
 
     private fun paper(canvas: Canvas, info: PageInfo, background: Bitmap?) {
@@ -152,7 +186,7 @@ object Pdf {
     }
 
     /** Writing stays vector; imported PDF pages are embedded as images. */
-    fun export(library: Library, notebook: Notebook, out: OutputStream) {
+    fun export(library: Library, notebook: Notebook, out: OutputStream, watermark: String = "") {
         val document = PdfDocument()
         try {
             val renderer = Renderer()
@@ -162,13 +196,28 @@ object Pdf {
                 val page = document.startPage(size)
                 page.canvas.scale(w / PAGE_W, w / PAGE_W)
                 val strokes = Journal(library.journalFile(notebook.id, info.id)).load().strokes()
-                renderer.page(page.canvas, info, background(library, notebook.id, info, 1200), strokes)
+                // the student's summary shows the answers, so it leaves the covers out
+                renderer.page(page.canvas, info, background(library, notebook.id, info, 1200), strokes,
+                    covers = watermark.isEmpty())
+                if (watermark.isNotEmpty()) mark(page.canvas, watermark, PAGE_W * info.aspect)
                 document.finishPage(page)
             }
             document.writeTo(out)
         } finally {
             document.close()
         }
+    }
+
+    private fun mark(canvas: Canvas, name: String, height: Float) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(45, 120, 120, 120)
+            textAlign = Paint.Align.CENTER
+            textSize = 80f
+        }
+        canvas.save()
+        canvas.rotate(-35f, PAGE_W / 2, height / 2)
+        canvas.drawText(name, PAGE_W / 2, height / 2, paint)
+        canvas.restore()
     }
 
     fun exportImage(library: Library, notebook: String, info: PageInfo, out: OutputStream) {

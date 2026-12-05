@@ -74,6 +74,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val toggleCamera = rememberCameraToggle(cameraOn) { cameraOn = it }
     Immersive(presenting)
     ExternalScreen { view }
+    LaunchedEffect(notebook.id, index) { RecordService.chapter("${notebook.title} - صفحة ${index + 1}") }
     BackHandler(enabled = presenting) { presenting = false; special = Special.NONE; curtain = 0f; cameraOn = false }
 
     Surface {
@@ -88,6 +89,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     Choice("تلقائي", shape == Shape.AUTO) { shape = Shape.AUTO }
                     Choice("سهم", shape == Shape.ARROW) { shape = Shape.ARROW }
                     Choice("جدول 3×3", shape == Shape.TABLE) { shape = Shape.TABLE }
+                    Choice("قوس", shape == Shape.BRACKET) { shape = Shape.BRACKET }
+                    Choice("سهم ربط", shape == Shape.LINK) { shape = Shape.LINK }
+                    Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
                 }
                 if (hasSelection) {
                     TextButton(onClick = { view?.scaleSelection(1.25f) }) { Text("تكبير") }
@@ -117,6 +121,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 TextButton(onClick = { exportPdf("${notebook.title}.pdf") }) { Text("تصدير PDF") }
                 TextButton(onClick = { exportPng("${notebook.title}-${index + 1}.png") }) { Text("تصدير صورة") }
             }
+            ArabicBar(library, notebook, color.toArgb(), hasSelection) { view }
             ToolRow {
                 TextButton(onClick = { view?.undo() }, enabled = canUndo) { Text("تراجع") }
                 TextButton(onClick = { view?.redo() }, enabled = canRedo) { Text("إعادة") }
@@ -168,6 +173,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         if (presenting) FloatingBar {
             RecordButtons()
             Choice("كاميرا", cameraOn) { toggleCamera() }
+            Choice("إخفاء الإجابة", special == Special.SHAPE && shape == Shape.COVER) {
+                special = if (special == Special.SHAPE) Special.NONE else Special.SHAPE
+                shape = Shape.COVER; erasing = false
+            }
+            QuestionTimer()
             // three favourite pens, one tap each
             listOf(
                 Triple("قلم أسود", Tool.INK, Color.Black),

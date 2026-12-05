@@ -2,7 +2,7 @@ package com.qalam.app.core
 
 import kotlin.math.*
 
-enum class Shape { AUTO, ARROW, TABLE }
+enum class Shape { AUTO, ARROW, TABLE, BRACKET, LINK, COVER }
 
 object Shapes {
     private fun p(x: Float, y: Float) = Point(x, y)
@@ -16,6 +16,10 @@ object Shapes {
             Shape.ARROW -> arrow(a, b)
             Shape.TABLE -> table(a, b)
             Shape.AUTO -> listOf(recognize(raw))
+            // a bracket under a group of words
+            Shape.BRACKET -> listOf(listOf(p(a.x, a.y - 14), p(a.x, a.y), p(b.x, a.y), p(b.x, a.y - 14)))
+            Shape.LINK -> link(a, b)
+            Shape.COVER -> listOf(listOf(p(a.x, a.y), p(b.x, b.y)))
         }
     }
 
@@ -24,6 +28,19 @@ object Shapes {
         val size = min(24f, hypot(b.x - a.x, b.y - a.y) / 3)
         fun head(turn: Float) = p(b.x - size * cos(angle + turn), b.y - size * sin(angle + turn))
         return listOf(listOf(p(a.x, a.y), p(b.x, b.y)), listOf(head(0.5f), p(b.x, b.y), head(-0.5f)))
+    }
+
+    /** An arc joining two words, ending in an arrow head. */
+    private fun link(a: Point, b: Point): List<List<Point>> {
+        val rise = min(90f, abs(b.x - a.x) / 3 + 20f)
+        val cx = (a.x + b.x) / 2
+        val cy = min(a.y, b.y) - rise
+        val arc = (0..24).map {
+            val t = it / 24f
+            val u = 1 - t
+            p(u * u * a.x + 2 * u * t * cx + t * t * b.x, u * u * a.y + 2 * u * t * cy + t * t * b.y)
+        }
+        return listOf(arc) + arrow(p(cx, cy), b).drop(1)
     }
 
     private fun table(a: Point, b: Point, rows: Int = 3, columns: Int = 3): List<List<Point>> =

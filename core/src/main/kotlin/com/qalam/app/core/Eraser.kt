@@ -15,6 +15,7 @@ object Eraser {
     }
 
     fun hits(s: Stroke, x: Float, y: Float, radius: Float): Boolean {
+        if (s.isBox) return s.boxContains(x, y, radius)
         val r = radius + s.width / 2
         val p = s.points
         if (p.size == 1) return distance(x, y, p[0], p[0]) <= r
@@ -30,6 +31,7 @@ object Eraser {
 
     /** Removes only the part under the eraser. Returns the surviving pieces as point lists. */
     fun split(s: Stroke, x: Float, y: Float, radius: Float): List<List<Point>> {
+        if (s.isBox) return emptyList() // boxes are erased whole
         val step = max(radius / 4, 0.5f)
         val dense = ArrayList<Point>()
         dense.add(s.points.first())
