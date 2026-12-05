@@ -25,6 +25,7 @@ object Icons {
     val shapes = icon("shapes", "M3 13 L11 13 L11 21 L3 21 Z M17 13 C19 13 21 15 21 17 C21 19 19 21 17 21 C15 21 13 19 13 17 C13 15 15 13 17 13 Z M12 3 L16 10 L8 10 Z")
     val undo = icon("undo", "M9 5 L4 10 L9 15 M4 10 L15 10 C22 10 22 20 15 20 L11 20")
     val redo = icon("redo", "M15 5 L20 10 L15 15 M20 10 L9 10 C2 10 2 20 9 20 L13 20")
+    val laser = icon("laser", "M4 20 L13 11 M16 8 L16.1 8 M16 2 L16 4 M22 8 L20 8 M20.5 3.5 L19 5 M20.5 12.5 L19 11 M11.5 3.5 L13 5")
     val back = icon("back", "M9 5 L16 12 L9 19")
     val previous = icon("previous", "M9 5 L16 12 L9 19")
     val next = icon("next", "M15 5 L8 12 L15 19")

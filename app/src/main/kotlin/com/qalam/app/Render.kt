@@ -24,6 +24,9 @@ class Renderer {
 
     private var darkPaper = false
 
+    /** Distance between curve points; the stroke being written uses a coarser one to keep up. */
+    var step = 1.5f
+
     fun page(
         canvas: Canvas, info: PageInfo, background: Bitmap?, strokes: List<Stroke>,
         revealed: Set<Long> = emptySet(), covers: Boolean = true,
@@ -192,12 +195,12 @@ class Renderer {
         }
         paint.style = Paint.Style.STROKE
         if (tool == Tool.INK) {
-            fountain(canvas, width, Curve.smooth(points))
+            fountain(canvas, width, Curve.smooth(points, step))
             return
         }
         if (tool == Tool.BALLPOINT) {
             // one path of constant width: no joints and no pressure, like a real ballpoint
-            val smooth = Curve.smooth(points)
+            val smooth = Curve.smooth(points, step)
             val path = Path().apply {
                 moveTo(smooth[0].x, smooth[0].y)
                 for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)

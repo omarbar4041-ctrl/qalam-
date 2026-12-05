@@ -8,7 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +80,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var highlighterOnly by remember { mutableStateOf(false) }
     var finger by remember { mutableStateOf(false) }
     var lock by remember { mutableIntStateOf(0) }
+    val paletteContext = LocalContext.current
     val myColors = rememberMyColors()
     var picking by remember { mutableStateOf(false) }
     var density by remember { mutableFloatStateOf(0.35f) }
@@ -85,9 +88,22 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         color = it
         erasing = false
     }
-    var scribble by remember { mutableStateOf(true) }
-    var hand by remember { mutableStateOf(true) }
-    var handSize by remember { mutableFloatStateOf(48f) }
+    // these settings are remembered between launches
+    val prefs = remember { paletteSettings(paletteContext) }
+    var scribble by remember { mutableStateOf(prefs.getBoolean("scribble", true)) }
+    var hand by remember { mutableStateOf(prefs.getBoolean("hand", true)) }
+    var handSize by remember { mutableFloatStateOf(prefs.getFloat("handSize", 36f)) }
+    var scribbleLevel by remember { mutableIntStateOf(prefs.getInt("scribbleLevel", 1)) }
+    var laserColor by remember { mutableIntStateOf(prefs.getInt("laserColor", 0xFFFF1744.toInt())) }
+    var laserSize by remember { mutableFloatStateOf(prefs.getFloat("laserSize", 7f)) }
+    var laserTrail by remember { mutableStateOf(prefs.getBoolean("laserTrail", true)) }
+    var laserSeconds by remember { mutableFloatStateOf(prefs.getFloat("laserSeconds", 1.2f)) }
+    var deletingColor by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(scribble, hand, handSize, scribbleLevel, laserColor, laserSize, laserTrail, laserSeconds) {
+        prefs.edit().putBoolean("scribble", scribble).putBoolean("hand", hand).putFloat("handSize", handSize)
+            .putInt("scribbleLevel", scribbleLevel).putInt("laserColor", laserColor).putFloat("laserSize", laserSize)
+            .putBoolean("laserTrail", laserTrail).putFloat("laserSeconds", laserSeconds).apply()
+    }
     var canUndo by remember { mutableStateOf(false) }
     var canRedo by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<InkView?>(null) }
@@ -152,13 +168,14 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         }
                         ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO) { special = toggle(special, Special.LASSO); erasing = false }
                         ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE) { special = toggle(special, Special.SHAPE); erasing = false }
+                        ToolIcon(Icons.laser, "ليزر", special == Special.LASER) { special = toggle(special, Special.LASER); erasing = false }
                         TextButton(onClick = { arabic = !arabic }) {
                             Text("ع", style = MaterialTheme.typography.headlineSmall, color = if (arabic) Accent else BarContent)
                         }
                         Separator()
                         myColors.list.forEachIndexed { i, value ->
                             val c = Color(value)
-                            Swatch("لون ${i + 1}", c, color.toArgb() == value) { color = c }
+                            Swatch("لون ${i + 1}", c, color.toArgb() == value, { deletingColor = value }) { color = c }
                         }
                         ToolIcon(Icons.plus, "ألوان أكثر") { picking = true }
                         Separator()
@@ -185,8 +202,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 DropdownMenuItem({ Text(if (scribble) "✓ المسح بالشخبطة" else "المسح بالشخبطة") }, pick { scribble = !scribble })
                                 DropdownMenuItem({ Text(if (hand) "✓ المسح بظهر اليد" else "المسح بظهر اليد") }, pick { hand = !hand })
                                 DropdownMenuItem(
-                                    { Text("حساسية اليد: " + when (handSize) { 32f -> "عالية"; 48f -> "متوسطة"; else -> "قليلة" }) },
-                                    { handSize = when (handSize) { 32f -> 48f; 48f -> 70f; else -> 32f } },
+                                    { Text("حساسية الشخبطة: " + listOf("قليلة", "متوسطة", "عالية")[scribbleLevel]) },
+                                    { scribbleLevel = (scribbleLevel + 1) % 3 },
+                                    enabled = scribble,
+                                )
+                                DropdownMenuItem(
+                                    { Text("حساسية اليد: " + when (handSize) { 26f -> "عالية جداً"; 36f -> "عالية"; 48f -> "متوسطة"; else -> "قليلة" }) },
+                                    { handSize = when (handSize) { 26f -> 65f; 36f -> 26f; 48f -> 36f; else -> 48f } },
                                     enabled = hand,
                                 )
                                 DropdownMenuItem({ Text("تصدير PDF") }, pick { exportPdf("${notebook.title}.pdf") })
@@ -195,6 +217,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             }
                         }
                     }
+                }
+                deletingColor?.let { gone ->
+                    Confirm("حذف هذا اللون من الشريط؟", { deletingColor = null }) { myColors.remove(gone) }
                 }
                 if (confirm) Confirm("حذف هذه الصفحة نهائياً؟", { confirm = false }) {
                     val gone = index
@@ -227,6 +252,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.scribbleErases = scribble
                     it.handErases = hand
                     it.handSize = handSize
+                    it.scribbleLevel = scribbleLevel
+                    it.laserColor = laserColor
+                    it.laserSize = laserSize
+                    it.laserTrail = laserTrail
+                    it.laserSeconds = laserSeconds
                     it.onSelection = { value -> hasSelection = value }
                     it.special = special
                     it.shape = shape
@@ -234,7 +264,22 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 },
             )
             }
-            if (!presenting) Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) {
+            Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) {
+                // laser controls stay available while presenting
+                if (special == Special.LASER) Dock {
+                    Choice("خط", laserTrail) { laserTrail = true }
+                    Choice("نقطة", !laserTrail) { laserTrail = false }
+                    listOf(0xFFFF1744, 0xFF00E676, 0xFF2979FF, 0xFFD500F9, 0xFFFF9100).forEachIndexed { i, v ->
+                        Swatch("ليزر ${i + 1}", Color(v), laserColor == v.toInt()) { laserColor = v.toInt() }
+                    }
+                    Text("الحجم")
+                    Slider(laserSize, { laserSize = it }, valueRange = 3f..18f, modifier = Modifier.width(110.dp))
+                    if (laserTrail) {
+                        Text("يختفي بعد %.1f ث".format(laserSeconds))
+                        Slider(laserSeconds, { laserSeconds = it }, valueRange = 0.3f..5f, modifier = Modifier.width(110.dp))
+                    }
+                }
+                if (!presenting) {
                 if (special == Special.SHAPE) Dock {
                     Choice("تلقائي", shape == Shape.AUTO) { shape = Shape.AUTO }
                     Choice("سهم", shape == Shape.ARROW) { shape = Shape.ARROW }
@@ -251,6 +296,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     TextButton(onClick = { view?.deleteSelection() }) { Text("حذف المحدد") }
                 }
                 if (arabic) Dock { ArabicBar(library, notebook, color.toArgb(), hasSelection) { view } }
+                }
             }
             }
         }
@@ -288,6 +334,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     }
 }
 
+private fun paletteSettings(context: android.content.Context) =
+    context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE)
+
 private fun toggle(current: Special, value: Special) = if (current == value) Special.NONE else value
 
 /** A floating strip of options. */
@@ -321,12 +370,16 @@ private fun ToolIcon(
 @Composable
 private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(1.dp, 24.dp).background(BarContent.copy(alpha = 0.25f)))
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Swatch(name: String, color: Color, selected: Boolean, onClick: () -> Unit) = Box(
-    Modifier.size(40.dp).clickable(onClick = onClick).semantics { contentDescription = name },
+private fun Swatch(
+    name: String, color: Color, selected: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+) = Box(
+    Modifier.size(40.dp).combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        .semantics { contentDescription = name },
     contentAlignment = Alignment.Center,
 ) {
-    val ring = if (selected) Accent else BarContent.copy(alpha = 0.4f)
+    val ring = if (selected) Accent else Color.Gray.copy(alpha = 0.6f)
     Box(
         Modifier.size(if (selected) 32.dp else 24.dp)
             .border(if (selected) 3.dp else 1.dp, ring, CircleShape)

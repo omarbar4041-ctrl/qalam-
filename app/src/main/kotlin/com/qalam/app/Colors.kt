@@ -17,8 +17,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-private val defaults = listOf(0xFF000000, 0xFF1565C0, 0xFFC62828, 0xFF2E7D32, 0xFFFBC02D, 0xFFFFFFFF)
-    .map { it.toInt() }
+private val defaults = listOf(
+    0xFF000000, 0xFF0066FF, 0xFFFF1744, 0xFF00C853, 0xFFFFD600, 0xFFFF6D00, 0xFFAA00FF, 0xFFFFFFFF,
+).map { it.toInt() }
 
 /** The colours shown in the toolbar, kept between launches. */
 class MyColors(context: Context) {
@@ -33,6 +34,7 @@ class MyColors(context: Context) {
         prefs.edit().putString("colors", value.joinToString(",")).apply()
     }
 
+    fun reset() = store(defaults)
     fun add(color: Int) { if (color !in list) store(list + color) }
     fun remove(color: Int) { if (list.size > 1) store(list - color) }
 }
@@ -43,13 +45,13 @@ fun rememberMyColors(): MyColors {
     return remember { MyColors(context) }
 }
 
-// twelve hues in four strengths, then greys and browns
+// twelve clean hues: full, deep, bright and soft, then neutrals
 private val palette: List<List<Color>> =
-    listOf(1f to 0.55f, 1f to 0.8f, 0.85f to 0.95f, 0.4f to 1f).map { (saturation, value) ->
+    listOf(1f to 1f, 1f to 0.8f, 0.7f to 1f, 0.35f to 1f).map { (saturation, value) ->
         (0 until 12).map { Color.hsv(it * 30f, saturation, value) }
     } + listOf(
-        listOf(0xFF000000, 0xFF263238, 0xFF424242, 0xFF616161, 0xFF9E9E9E, 0xFFE0E0E0, 0xFFFFFFFF,
-            0xFF3E2723, 0xFF5D4037, 0xFF8D6E63, 0xFF1A237E, 0xFF004D40).map { Color(it) }
+        listOf(0xFF000000, 0xFF212121, 0xFF424242, 0xFF757575, 0xFFBDBDBD, 0xFFEEEEEE, 0xFFFFFFFF,
+            0xFF795548, 0xFF0D47A1, 0xFF1B5E20, 0xFFB71C1C, 0xFF4A148C).map { Color(it) }
     )
 
 @Composable
@@ -97,12 +99,34 @@ fun ColorDialog(colors: MyColors, current: Color, close: () -> Unit, choose: (Co
                     Dot(picked, 56, false) {}
                     Text("اخلط لونك", Modifier.padding(start = 8.dp))
                 }
+                Text("RGB")
+                var hex by remember(picked) { mutableStateOf("%06X".format(picked.toArgb() and 0xFFFFFF)) }
+                OutlinedTextField(
+                    hex,
+                    { typed ->
+                        hex = typed.uppercase().filter { it in "0123456789ABCDEF" }.take(6)
+                        if (hex.length == 6) select(Color(0xFF000000.toInt() or hex.toInt(16)))
+                    },
+                    label = { Text("كود اللون #") }, singleLine = true,
+                )
+                listOf("أحمر R" to picked.red, "أخضر G" to picked.green, "أزرق B" to picked.blue)
+                    .forEachIndexed { channel, (name, amount) ->
+                        Text("$name: ${(amount * 255).toInt()}")
+                        Slider(amount, { v ->
+                            select(when (channel) {
+                                0 -> picked.copy(red = v)
+                                1 -> picked.copy(green = v)
+                                else -> picked.copy(blue = v)
+                            })
+                        })
+                    }
                 Text("اللون")
                 Slider(hue, { hue = it; mix() }, valueRange = 0f..360f)
                 Text("التشبع")
                 Slider(saturation, { saturation = it; mix() })
                 Text("الإضاءة")
                 Slider(value, { value = it; mix() })
+                TextButton(onClick = { colors.reset() }) { Text("رجّع الألوان الزاهية الأساسية") }
                 Text("ألواني (المس لوناً لاختياره)")
                 colors.list.chunked(6).forEach { row ->
                     Row { row.forEach { c -> Dot(Color(c), 44, picked.toArgb() == c) { select(Color(c)) } } }

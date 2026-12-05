@@ -21,7 +21,7 @@ import kotlin.math.sin
 // one writer thread for the whole process, so appends never overlap
 enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK }
 
-private class Fading(val points: List<Point>, val color: Int, val width: Float, val laser: Boolean, val born: Long)
+private class Fading(val points: List<Point>, val color: Int, val width: Float, val laser: Boolean, val born: Long, val life: Long)
 
 private val DESK = android.graphics.Color.rgb(226, 228, 236)
 
@@ -51,7 +51,13 @@ class InkView(
     var scribbleErases = true
     var handErases = true
     /** Contact size (dp) above which a touch counts as the back of the hand. */
-    var handSize = 48f
+    var handSize = 36f
+    var scribbleLevel = 1
+    var laserColor = android.graphics.Color.RED
+    var laserSize = 7f // dp on screen
+    var laserTrail = true
+    var laserSeconds = 1.2f
+    private var hover: Point? = null // laser dot while the pen is above the screen
     /** 0: free, 1: zoom locked (fingers only move), 2: page fixed. */
     var lock = 0
 
@@ -64,7 +70,7 @@ class InkView(
     private fun isHand(e: MotionEvent, i: Int) =
         handErases && e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER &&
             // a palm resting between two words must not wipe them
-            e.eventTime - penLiftedAt > 800 &&
+            e.eventTime - penLiftedAt > 500 &&
             e.getTouchMajor(i) / resources.displayMetrics.density >= handSize
 
     private fun startHand(e: MotionEvent, i: Int) {
@@ -85,7 +91,7 @@ class InkView(
         invalidate()
     }
     var special = Special.NONE
-        set(value) { if (field != value) { field = value; clearSelection() } }
+        set(value) { if (field != value) { field = value; hover = null; clearSelection() } }
     var shape = Shape.AUTO
     /** Part of the page covered from the bottom: 0 = none, 1 = all. */
     var curtain = 0f
@@ -337,7 +343,9 @@ class InkView(
             canvas.save()
             canvas.concat(currentMatrix())
             val shown = predicted?.let { livePoints + it } ?: livePoints
+            renderer.step = 3f
             renderer.stroke(canvas, liveTool, color, penWidth, shown)
+            renderer.step = 1.5f
             canvas.restore()
         }
         drawOverlay(canvas)
@@ -367,10 +375,8 @@ class InkView(
         canvas.drawBitmap(bitmap, 0f, 0f, null)
         canvas.scale(k, k)
         if (livePoints.isNotEmpty() && eraseSession == null) renderer.stroke(canvas, liveTool, color, penWidth, livePoints)
-        fading.forEach { renderer.stroke(canvas, Tool.BALLPOINT, it.color, it.width, it.points) }
-        if (busy && gestureSpecial == Special.LASER) {
-            renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.RED, 6f, gesturePoints)
-        }
+        drawFading(canvas)
+        drawLiveLaser(canvas)
         if (busy && gestureSpecial == Special.TEMP_INK) {
             renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
         }
@@ -449,21 +455,73 @@ class InkView(
         canvas.restore()
     }
 
+    private fun laserWidth() = laserSize * resources.displayMetrics.density / scale
+
+    /** A laser looks like light: a wide faint halo, a strong colour and a white-hot centre. */
+    private fun laser(canvas: Canvas, points: List<Point>, color: Int, width: Float, strength: Float) {
+        fun layer(size: Float, alpha: Int, tint: Int) = renderer.stroke(
+            canvas, Tool.BALLPOINT,
+            (tint and 0x00FFFFFF) or ((alpha * strength).toInt().coerceIn(0, 255) shl 24),
+            width * size, points,
+        )
+        layer(3.2f, 40, color)
+        layer(2f, 90, color)
+        layer(1.1f, 255, color)
+        layer(0.4f, 235, android.graphics.Color.WHITE)
+    }
+
+    private fun drawFading(canvas: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        fading.forEach {
+            if (!it.laser) renderer.stroke(canvas, Tool.BALLPOINT, it.color, it.width, it.points)
+            else {
+                // full strength for the first half of its life, then it fades out
+                val left = 1f - (now - it.born).toFloat() / it.life.coerceAtLeast(1)
+                laser(canvas, it.points, it.color, it.width, (left * 2).coerceIn(0f, 1f))
+            }
+        }
+    }
+
+    private fun drawLiveLaser(canvas: Canvas) {
+        if (special != Special.LASER) return
+        val drawing = busy && gestureSpecial == Special.LASER && gesturePoints.isNotEmpty()
+        if (drawing && laserTrail) laser(canvas, gesturePoints, laserColor, laserWidth(), 1f)
+        val tip = if (drawing) gesturePoints.last() else hover
+        if (tip != null) laser(canvas, listOf(tip), laserColor, laserWidth() * 1.5f, 1f)
+    }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (special != Special.LASER) {
+            hover = null
+            return super.onHoverEvent(event)
+        }
+        hover = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null
+        else Point((event.x - offX) / scale, (event.y - offY) / scale)
+        invalidate()
+        return true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // Android 15 and later: keep the screen at its high refresh rate while this view draws
+        if (android.os.Build.VERSION.SDK_INT >= 35) requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+    }
+
     private fun drawOverlay(canvas: Canvas) {
         val density = resources.displayMetrics.density
         canvas.save()
         canvas.concat(currentMatrix())
         val now = SystemClock.uptimeMillis()
-        fading.removeAll { now - it.born > if (it.laser) 800 else 4000 }
-        fading.forEach { renderer.stroke(canvas, Tool.BALLPOINT, it.color, it.width, it.points) }
+        fading.removeAll { now - it.born > it.life }
+        drawFading(canvas)
+        drawLiveLaser(canvas)
         if (busy && gesturePoints.isNotEmpty()) {
             when (gestureSpecial) {
                 Special.SHAPE -> {
                     val lines = if (shape == Shape.AUTO) listOf(gesturePoints) else Shapes.build(shape, gesturePoints)
                     lines.forEach { renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, it) }
                 }
-                Special.LASER -> renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.RED, 6f / zoom, gesturePoints)
-                Special.TEMP_INK -> renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
+                                Special.TEMP_INK -> renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
                 Special.LASSO -> { if (!moving) renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.GRAY, 1.5f / zoom, gesturePoints) }
                 else -> {}
             }
@@ -498,7 +556,7 @@ class InkView(
             overlay.color = android.graphics.Color.argb(190, 0, 0, 0)
             canvas.drawCircle(x, y, r + ring, overlay)
         }
-        if (fading.isNotEmpty()) postInvalidateDelayed(100)
+        if (fading.isNotEmpty()) postInvalidateOnAnimation()
     }
 
     private fun point(e: MotionEvent, index: Int, history: Int = -1): Point {
@@ -586,7 +644,7 @@ class InkView(
             } else if (livePoints.isNotEmpty()) {
                 // end exactly where the pen lifted
                 lastRaw?.let { if (it != livePoints.last()) livePoints.add(it) }
-                val scratched = if (scribbleErases && Scribble.isScribble(livePoints, minSize = 16f / zoom)) {
+                val scratched = if (scribbleErases && Scribble.isScribble(livePoints, minSize = 16f / zoom, level = scribbleLevel)) {
                     Scribble.covered(current.strokes(), livePoints, liveTool)
                 } else emptyList()
                 if (scratched.isNotEmpty()) Change(scratched, emptyList())
@@ -653,8 +711,10 @@ class InkView(
                 val change = Change(emptyList(), added)
                 if (!change.isEmpty) { current.commit(change); save(Op.Commit(change)) }
             }
-            Special.LASER -> fading.add(Fading(points, android.graphics.Color.RED, 6f / zoom, true, SystemClock.uptimeMillis()))
-            Special.TEMP_INK -> fading.add(Fading(points, color, penWidth, false, SystemClock.uptimeMillis()))
+            Special.LASER -> if (laserTrail) fading.add(Fading(
+                points, laserColor, laserWidth(), true, SystemClock.uptimeMillis(), (laserSeconds * 1000).toLong(),
+            ))
+            Special.TEMP_INK -> fading.add(Fading(points, color, penWidth, false, SystemClock.uptimeMillis(), 4000))
             else -> {}
         }
     }

@@ -8,7 +8,10 @@ object Scribble {
      * Only that side is checked, so the teeth of س and ش (which go up and down
      * while moving steadily sideways) are not mistaken for scratching out.
      */
-    fun isScribble(points: List<Point>, minSize: Float = 16f, minTurns: Int = 3): Boolean {
+    fun isScribble(points: List<Point>, minSize: Float = 16f, level: Int = 1): Boolean {
+        // level 0: only a clear scratch; 1: normal; 2: very eager
+        val minTurns = when (level) { 0 -> 4; 1 -> 3; else -> 2 }
+        val minLength = when (level) { 0 -> 3.5f; 1 -> 2.8f; else -> 2.1f }
         if (points.size < 8) return false
         val width = points.maxOf { it.x } - points.minOf { it.x }
         val height = points.maxOf { it.y } - points.minOf { it.y }
@@ -16,7 +19,7 @@ object Scribble {
         if (size < minSize) return false
         val horizontal = width >= height
         // a turn counts only after travelling back a good part of the whole size
-        val swing = size * 0.3f
+        val swing = size * (if (level == 0) 0.4f else 0.3f)
         var direction = 0
         var extreme = if (horizontal) points[0].x else points[0].y
         var turns = 0
@@ -38,7 +41,7 @@ object Scribble {
         val length = (1 until points.size).sumOf {
             hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
         }
-        return turns >= minTurns && length > size * 2.8
+        return turns >= minTurns && length > size * minLength
     }
 
     /** What a scribble scratches out: highlighter removes highlighter, a pen removes writing. */

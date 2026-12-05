@@ -18,6 +18,13 @@ class ScribbleTest {
         assertTrue(Scribble.isScribble(path(0f to 0f, 60f to 3f, 5f to 6f, 55f to 9f, 8f to 12f)))
     }
 
+    @Test fun levelChangesHowEagerItIs() {
+        val short = path(0f to 0f, 60f to 3f, 5f to 6f, 55f to 9f)
+        assertTrue(Scribble.isScribble(short, level = 2))
+        assertFalse(Scribble.isScribble(short, level = 1))
+        assertFalse(Scribble.isScribble(short, level = 0))
+    }
+
     @Test fun writingIsNot() {
         // teeth like سـ moving leftwards, a straight line, and a circle-like loop
         assertFalse(Scribble.isScribble(path(100f to 20f, 90f to 0f, 80f to 20f, 70f to 0f, 60f to 20f, 50f to 0f, 40f to 20f, 0f to 20f)))
