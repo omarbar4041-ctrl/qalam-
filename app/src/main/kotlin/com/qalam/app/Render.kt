@@ -10,6 +10,7 @@ import java.io.File
 import java.io.OutputStream
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 const val PAGE_W = 1000f
@@ -103,6 +104,23 @@ class Renderer {
         }
     }
 
+    /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
+    private fun fountain(canvas: Canvas, width: Float, points: List<Point>) {
+        var smooth = 0f
+        for (i in 1 until points.size) {
+            val a = points[i - 1]
+            val b = points[i]
+            val speed = (hypot(b.x - a.x, b.y - a.y) / 18f).coerceAtMost(1f)
+            val wanted = width * (0.3f + b.pressure * 1.9f) * (1.3f - 0.7f * speed)
+            // average with the previous width so the line swells gradually
+            smooth = if (i == 1) wanted else smooth * 0.7f + wanted * 0.3f
+            val fromEnd = minOf(i, points.size - i)
+            val taper = (0.4f + 0.6f * fromEnd / 7f).coerceAtMost(1f)
+            paint.strokeWidth = smooth * taper
+            canvas.drawLine(a.x, a.y, b.x, b.y, paint)
+        }
+    }
+
     fun stroke(canvas: Canvas, tool: Tool, color: Int, width: Float, points: List<Point>) {
         if (points.isEmpty()) return
         paint.color = color
@@ -161,6 +179,10 @@ class Renderer {
             return
         }
         paint.style = Paint.Style.STROKE
+        if (tool == Tool.INK) {
+            fountain(canvas, width, points)
+            return
+        }
         for (i in 1 until points.size) {
             val a = points[i - 1]
             val b = points[i]
