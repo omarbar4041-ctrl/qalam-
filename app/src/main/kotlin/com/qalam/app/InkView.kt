@@ -48,6 +48,40 @@ class InkView(
     var partialErase = false
     var highlighterOnly = false
     var fingerDraws = false
+    var scribbleErases = true
+    var handErases = true
+    /** Contact size (dp) above which a touch counts as the back of the hand. */
+    var handSize = 48f
+
+    private var handRadius = 0f // greater than zero while the hand is wiping
+    private var handMoved = false
+    private var handX = 0f
+    private var handY = 0f
+    private var penLiftedAt = -10_000L
+
+    private fun isHand(e: MotionEvent, i: Int) =
+        handErases && e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER &&
+            // a palm resting between two words must not wipe them
+            e.eventTime - penLiftedAt > 800 &&
+            e.getTouchMajor(i) / resources.displayMetrics.density >= handSize
+
+    private fun startHand(e: MotionEvent, i: Int) {
+        val current = page ?: return
+        if (cacheDirty) renderCache()
+        gesture = false
+        penId = e.getPointerId(i)
+        penIsFinger = true
+        gestureSpecial = Special.NONE
+        livePoints.clear()
+        predicted = null
+        lastRaw = null
+        handX = e.getX(i)
+        handY = e.getY(i)
+        handMoved = false
+        handRadius = (e.getTouchMajor(i) / 2).coerceAtLeast(24f * resources.displayMetrics.density)
+        eraseSession = EraseSession(current, partial = true, highlighterOnly = false)
+        invalidate()
+    }
     var special = Special.NONE
         set(value) { if (field != value) { field = value; clearSelection() } }
     var shape = Shape.AUTO
@@ -444,6 +478,13 @@ class InkView(
             canvas.drawRect(0f, pageH * (1 - curtain), PAGE_W, pageH, overlay)
         }
         canvas.restore()
+        val wiping = lastRaw
+        if (handRadius > 0f && handMoved && wiping != null) {
+            overlay.style = Paint.Style.STROKE
+            overlay.strokeWidth = 2f * density
+            overlay.color = android.graphics.Color.GRAY
+            canvas.drawCircle(wiping.x * scale + offX, wiping.y * scale + offY, handRadius, overlay)
+        }
         spot?.let {
             val x = it.x * scale + offX
             val y = it.y * scale + offY
@@ -503,7 +544,7 @@ class InkView(
         val session = eraseSession
         if (session != null) {
             // step along the drag so a fast movement does not jump over strokes
-            val radius = 14f * resources.displayMetrics.density / scale
+            val radius = (if (handRadius > 0f) handRadius else 14f * resources.displayMetrics.density) / scale
             val from = lastRaw ?: p
             val steps = (hypot(p.x - from.x, p.y - from.y) / radius).toInt() + 1
             for (i in 1..steps) {
@@ -543,8 +584,14 @@ class InkView(
             } else if (livePoints.isNotEmpty()) {
                 // end exactly where the pen lifted
                 lastRaw?.let { if (it != livePoints.last()) livePoints.add(it) }
-                val id = current.newId()
-                Change(emptyList(), listOf(Stroke(id, id, liveTool, color, penWidth, livePoints.toList())))
+                val scratched = if (scribbleErases && Scribble.isScribble(livePoints, minSize = 24f / zoom)) {
+                    Scribble.covered(current.strokes(), livePoints, liveTool)
+                } else emptyList()
+                if (scratched.isNotEmpty()) Change(scratched, emptyList())
+                else {
+                    val id = current.newId()
+                    Change(emptyList(), listOf(Stroke(id, id, liveTool, color, penWidth, livePoints.toList())))
+                }
             } else null
             if (change != null && !change.isEmpty) {
                 current.commit(change)
@@ -554,6 +601,7 @@ class InkView(
             }
         }
         penId = -1
+        handRadius = 0f
         gestureSpecial = Special.NONE
         gesturePoints.clear()
         moving = false
@@ -664,7 +712,11 @@ class InkView(
                     travelled = 0f
                     gestureStart = e.eventTime
                 }
-                if (isStylus(e, index)) {
+                if (handRadius > 0f && !isStylus(e, index)) {
+                    // more knuckles touching: keep wiping with the first one
+                } else if (isHand(e, index) && !busy) {
+                    startHand(e, index)
+                } else if (isStylus(e, index)) {
                     // the pen always wins over a resting palm
                     if (busy) finishPen(cancelled = true)
                     requestUnbufferedDispatch(e)
@@ -680,11 +732,18 @@ class InkView(
             MotionEvent.ACTION_MOVE -> {
                 if (busy) {
                     val i = e.findPointerIndex(penId)
-                    if (i >= 0) {
+                    if (i >= 0 && handRadius > 0f && !handMoved) {
+                        // nothing is erased until the hand really wipes
+                        handMoved = hypot(e.getX(i) - handX, e.getY(i) - handY) > 20f * resources.displayMetrics.density
+                    }
+                    if (i >= 0 && (handRadius == 0f || handMoved)) {
                         for (h in 0 until e.historySize) addSample(point(e, i, h), e.getHistoricalEventTime(h))
                         addSample(point(e, i), e.eventTime)
                         invalidate()
                     }
+                } else if (gesture && e.pointerCount == 1 && maxFingers == 1 && isHand(e, 0)) {
+                    // the contact grows after the first touch
+                    startHand(e, 0)
                 } else if (gesture) {
                     trackFingers(e, -1)
                 }
@@ -692,6 +751,7 @@ class InkView(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 if (busy && e.getPointerId(index) == penId) {
                     // FLAG_CANCELED: the system decided this touch was a palm
+                    if (isStylus(e, index)) penLiftedAt = e.eventTime
                     finishPen(cancelled = e.flags and MotionEvent.FLAG_CANCELED != 0)
                 } else if (gesture && e.actionMasked == MotionEvent.ACTION_POINTER_UP) {
                     trackFingers(e, index)

@@ -31,12 +31,24 @@ import androidx.compose.ui.viewinterop.AndroidView
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useFastestRefreshRate()
         setContent {
             QalamTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { App() }
             }
         }
     }
+}
+
+/** Asks for the screen's highest refresh rate (120 Hz where it exists) at the same resolution. */
+@Suppress("DEPRECATION")
+private fun ComponentActivity.useFastestRefreshRate() {
+    val display = windowManager.defaultDisplay
+    val now = display.mode
+    val best = display.supportedModes
+        .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+        .maxByOrNull { it.refreshRate } ?: return
+    window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
 }
 
 private val toolIcons = listOf(
@@ -69,6 +81,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var partial by remember { mutableStateOf(false) }
     var highlighterOnly by remember { mutableStateOf(false) }
     var finger by remember { mutableStateOf(false) }
+    var scribble by remember { mutableStateOf(true) }
+    var hand by remember { mutableStateOf(true) }
+    var handSize by remember { mutableFloatStateOf(48f) }
     var canUndo by remember { mutableStateOf(false) }
     var canRedo by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<InkView?>(null) }
@@ -152,6 +167,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 fun pick(action: () -> Unit): () -> Unit = { menu = false; action() }
                                 DropdownMenuItem({ Text("ملء العرض") }, pick { view?.resetZoom() })
                                 DropdownMenuItem({ Text(if (finger) "✓ الكتابة بالإصبع" else "الكتابة بالإصبع") }, pick { finger = !finger })
+                                DropdownMenuItem({ Text(if (scribble) "✓ المسح بالشخبطة" else "المسح بالشخبطة") }, pick { scribble = !scribble })
+                                DropdownMenuItem({ Text(if (hand) "✓ المسح بظهر اليد" else "المسح بظهر اليد") }, pick { hand = !hand })
+                                DropdownMenuItem(
+                                    { Text("حساسية اليد: " + when (handSize) { 32f -> "عالية"; 48f -> "متوسطة"; else -> "قليلة" }) },
+                                    { handSize = when (handSize) { 32f -> 48f; 48f -> 70f; else -> 32f } },
+                                    enabled = hand,
+                                )
                                 DropdownMenuItem({ Text("تصدير PDF") }, pick { exportPdf("${notebook.title}.pdf") })
                                 DropdownMenuItem({ Text("تصدير الصفحة صورة") }, pick { exportPng("${notebook.title}-${index + 1}.png") })
                                 DropdownMenuItem({ Text("حذف الصفحة") }, pick { confirm = true }, enabled = notebook.pages.size > 1)
@@ -183,6 +205,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.partialErase = partial
                     it.highlighterOnly = highlighterOnly
                     it.fingerDraws = finger
+                    it.scribbleErases = scribble
+                    it.handErases = hand
+                    it.handSize = handSize
                     it.onSelection = { value -> hasSelection = value }
                     it.special = special
                     it.shape = shape
