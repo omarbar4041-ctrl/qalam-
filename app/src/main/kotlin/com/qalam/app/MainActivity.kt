@@ -56,10 +56,6 @@ private val toolIcons = listOf(
     Triple(Tool.PENCIL, Icons.pencil, "رصاص"), Triple(Tool.CALLIGRAPHY, Icons.calligraphy, "خط عربي"),
     Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر"),
 )
-private val colors = listOf(
-    "أسود" to Color.Black, "أزرق" to Color(0xFF1565C0), "أحمر" to Color(0xFFC62828),
-    "أخضر" to Color(0xFF2E7D32), "أصفر" to Color(0xFFFBC02D), "أبيض" to Color.White,
-)
 
 @Composable
 fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
@@ -81,6 +77,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var partial by remember { mutableStateOf(false) }
     var highlighterOnly by remember { mutableStateOf(false) }
     var finger by remember { mutableStateOf(false) }
+    val myColors = rememberMyColors()
+    var picking by remember { mutableStateOf(false) }
+    if (picking) ColorDialog(myColors, color, { picking = false }) {
+        color = it
+        erasing = false
+    }
     var scribble by remember { mutableStateOf(true) }
     var hand by remember { mutableStateOf(true) }
     var handSize by remember { mutableFloatStateOf(48f) }
@@ -148,7 +150,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             Text("ع", style = MaterialTheme.typography.headlineSmall, color = if (arabic) Accent else BarContent)
                         }
                         Separator()
-                        colors.forEach { (name, c) -> Swatch(name, c, color == c) { color = c } }
+                        myColors.list.forEachIndexed { i, value ->
+                            val c = Color(value)
+                            Swatch("لون ${i + 1}", c, color.toArgb() == value) { color = c }
+                        }
+                        ToolIcon(Icons.plus, "ألوان أكثر") { picking = true }
                         Separator()
                         ToolIcon(Icons.undo, "تراجع", enabled = canUndo) { view?.undo() }
                         ToolIcon(Icons.redo, "إعادة", enabled = canRedo) { view?.redo() }
