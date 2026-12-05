@@ -72,13 +72,19 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     fun go(to: Int) {
         index = to.coerceIn(0, notebook.pages.lastIndex)
     }
-    var tool by remember { mutableStateOf(Tool.INK) }
+    var tool by remember { mutableStateOf(Tool.TEACHER) }
     var color by remember { mutableStateOf(Color.Black) }
     var width by remember { mutableFloatStateOf(3f) }
     var smoothing by remember { mutableFloatStateOf(0.3f) }
     var erasing by remember { mutableStateOf(false) }
     var partial by remember { mutableStateOf(false) }
-    var highlighterOnly by remember { mutableStateOf(false) }
+    var eraseFilter by remember { mutableStateOf(EraseFilter.ALL) }
+    var eraseArea by remember { mutableStateOf(false) }
+    var eraserSize by remember { mutableFloatStateOf(14f) }
+    var eraseReturns by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    var teacherInk by remember { mutableStateOf(true) }
+    val appContext = LocalContext.current.applicationContext
     var finger by remember { mutableStateOf(false) }
     var lock by remember { mutableIntStateOf(0) }
     val paletteContext = LocalContext.current
@@ -143,10 +149,20 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         Separator()
                         Box {
                             Row {
-                                toolIcons.forEach { (t, icon, name) -> ToolIcon(icon, name, drawing && tool == t) { pen(t) } }
+                                toolIcons.forEach { (t, icon, name) ->
+                                    // the ink button has two looks
+                                    val real = if (t == Tool.INK && teacherInk) Tool.TEACHER else t
+                                    ToolIcon(icon, name, drawing && tool == real) { pen(real) }
+                                }
                             }
                             DropdownMenu(options && !erasing, { options = false }) {
                                 Column(Modifier.width(280.dp).padding(horizontal = 16.dp)) {
+                                    if (tool == Tool.INK || tool == Tool.TEACHER) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Choice("حبر المنصات", teacherInk) { teacherInk = true; tool = Tool.TEACHER }
+                                            Choice("حبر سائل", !teacherInk) { teacherInk = false; tool = Tool.INK }
+                                        }
+                                    }
                                     Text("السمك")
                                     Slider(width, { width = it }, valueRange = 1f..12f)
                                     Text("التنعيم")
@@ -163,10 +179,28 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 if (erasing) options = true else { erasing = true; special = Special.NONE }
                             }
                             DropdownMenu(options && erasing, { options = false }) {
-                                DropdownMenuItem({ Text(if (partial) "✓ جزء من الخط" else "جزء من الخط") }, { partial = !partial })
-                                DropdownMenuItem({ Text(if (highlighterOnly) "✓ هايلايتر فقط" else "هايلايتر فقط") }, { highlighterOnly = !highlighterOnly })
+                                Column(Modifier.width(300.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(4.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Choice("خط كامل", !eraseArea && !partial) { eraseArea = false; partial = false }
+                                        Choice("جزء", !eraseArea && partial) { eraseArea = false; partial = true }
+                                        Choice("بالتحويط", eraseArea) { eraseArea = true }
+                                    }
+                                    Text("يمسح")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Choice("الكل", eraseFilter == EraseFilter.ALL) { eraseFilter = EraseFilter.ALL }
+                                        Choice("القلم", eraseFilter == EraseFilter.PEN) { eraseFilter = EraseFilter.PEN }
+                                        Choice("الهايلايتر", eraseFilter == EraseFilter.HIGHLIGHTER) { eraseFilter = EraseFilter.HIGHLIGHTER }
+                                    }
+                                    if (!eraseArea) {
+                                        Text("حجم الممحاة")
+                                        Slider(eraserSize, { eraserSize = it }, valueRange = 5f..60f)
+                                    }
+                                    Choice("ارجع للقلم بعد المسح", eraseReturns) { eraseReturns = !eraseReturns }
+                                    TextButton(onClick = { options = false; clearing = true }) { Text("امسح الصفحة كلها") }
+                                }
                             }
                         }
+                        ToolIcon(Icons.snip, "قص لصفحة جديدة", special == Special.SNIP) { special = toggle(special, Special.SNIP); erasing = false }
                         ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO) { special = toggle(special, Special.LASSO); erasing = false }
                         ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE) { special = toggle(special, Special.SHAPE); erasing = false }
                         ToolIcon(Icons.laser, "ليزر", special == Special.LASER) { special = toggle(special, Special.LASER); erasing = false }
@@ -222,6 +256,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 deletingColor?.let { gone ->
                     Confirm("حذف هذا اللون من الشريط؟", { deletingColor = null }) { myColors.remove(gone) }
                 }
+                if (clearing) Confirm("مسح كل الكتابة في هذه الصفحة؟ (التراجع يرجّعها)", { clearing = false }) { view?.clearPage() }
                 if (confirm) Confirm("حذف هذه الصفحة نهائياً؟", { confirm = false }) {
                     val gone = index
                     go(if (gone == notebook.pages.lastIndex) gone - 1 else gone)
@@ -247,7 +282,26 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.smoothing = smoothing
                     it.erasing = erasing
                     it.partialErase = partial
-                    it.highlighterOnly = highlighterOnly
+                    it.eraseFilter = eraseFilter
+                    it.eraseArea = eraseArea
+                    it.eraserSize = eraserSize
+                    it.onErased = { if (eraseReturns) erasing = false }
+                    it.onSnip = { picture ->
+                        val from = notebook
+                        val at = index
+                        special = Special.NONE
+                        io.execute {
+                            val result = runCatching { pasteOnNewPage(library, from, at, picture) }
+                            appContext.mainExecutor.execute {
+                                result.onSuccess { notebook = it; index = at + 1 }
+                                android.widget.Toast.makeText(
+                                    appContext,
+                                    if (result.isSuccess) "تم النسخ في صفحة جديدة" else "تعذر النسخ",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    }
                     it.fingerDraws = finger
                     it.lock = lock
                     it.scribbleErases = scribble

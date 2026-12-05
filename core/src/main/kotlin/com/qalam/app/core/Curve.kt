@@ -4,6 +4,17 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 
 object Curve {
+    /** Averages out hand shake; long shape edges and both ends stay where they are. */
+    fun steady(points: List<Point>, longest: Float = 14f): List<Point> {
+        if (points.size < 5) return points
+        return points.mapIndexed { i, p ->
+            val a = points.getOrNull(i - 1)
+            val b = points.getOrNull(i + 1)
+            if (a == null || b == null || hypot(p.x - a.x, p.y - a.y) > longest || hypot(p.x - b.x, p.y - b.y) > longest) p
+            else p.copy(x = (a.x + 2 * p.x + b.x) / 4, y = (a.y + 2 * p.y + b.y) / 4)
+        }
+    }
+
     /**
      * Catmull-Rom curve through the samples, so handwriting has no visible corners.
      * Long segments (shapes, tables) stay perfectly straight.

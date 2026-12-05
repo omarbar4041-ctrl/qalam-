@@ -1,0 +1,20 @@
+package com.qalam.app
+
+import android.graphics.Bitmap
+import com.qalam.app.core.*
+import java.io.File
+
+/** Adds a blank page after [index] holding the copied picture. Run on the IO thread. */
+fun pasteOnNewPage(library: Library, notebook: Notebook, index: Int, picture: Bitmap): Notebook {
+    val name = "img-${System.currentTimeMillis()}.png"
+    File(library.dir(notebook.id), name).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    val result = library.addPage(notebook, index, Paper.WHITE)
+    val page = result.pages[index + 1]
+    val ratio = picture.height.toFloat() / picture.width
+    val width = minOf(920f, (PAGE_W * page.aspect - 120f) / ratio)
+    val left = (PAGE_W - width) / 2
+    val image = Stroke(1, 1, Tool.IMAGE, 0, 1f,
+        listOf(Point(left, 60f), Point(left + width, 60f + width * ratio)), name)
+    Journal(library.journalFile(notebook.id, page.id)).append(Op.Commit(Change(emptyList(), listOf(image))))
+    return result
+}

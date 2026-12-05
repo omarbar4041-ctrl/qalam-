@@ -68,10 +68,20 @@ object Eraser {
 }
 
 /** Accumulates a whole eraser drag so that one undo restores it. */
+enum class EraseFilter { ALL, HIGHLIGHTER, PEN }
+
+/** Pasted pictures are never erased by rubbing; they are removed with the selection tool. */
+fun EraseFilter.allows(s: Stroke) = s.tool != Tool.IMAGE && when (this) {
+    EraseFilter.ALL -> true
+    EraseFilter.HIGHLIGHTER -> s.tool == Tool.HIGHLIGHTER
+    EraseFilter.PEN -> s.tool != Tool.HIGHLIGHTER
+}
+
 class EraseSession(
     private val page: Page,
     private val partial: Boolean,
     private val highlighterOnly: Boolean,
+    private val filter: EraseFilter = if (highlighterOnly) EraseFilter.HIGHLIGHTER else EraseFilter.ALL,
 ) {
     private val removed = LinkedHashMap<Long, Stroke>()
     private val added = LinkedHashMap<Long, Stroke>()
@@ -80,7 +90,7 @@ class EraseSession(
     /** Returns true if something changed. */
     fun erase(x: Float, y: Float, radius: Float): Boolean {
         val hit = live.values.filter {
-            (!highlighterOnly || it.tool == Tool.HIGHLIGHTER) && Eraser.hits(it, x, y, radius)
+            filter.allows(it) && Eraser.hits(it, x, y, radius)
         }
         var changed = false
         for (s in hit) {

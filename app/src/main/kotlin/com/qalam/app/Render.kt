@@ -24,6 +24,9 @@ class Renderer {
 
     private var darkPaper = false
 
+    /** Finds a pasted picture by its file name. */
+    var images: (String) -> Bitmap? = { null }
+
     /** Distance between curve points; the stroke being written uses a coarser one to keep up. */
     var step = 1.5f
 
@@ -40,11 +43,16 @@ class Renderer {
             detailMatrix.invert(back)
             canvas.drawBitmap(detail, back, null)
         }
+        // pictures lie on the paper, under any writing
+        strokes.forEach { if (it.tool == Tool.IMAGE) images(it.text)?.let { picture ->
+            paint.color = Color.BLACK
+            canvas.drawBitmap(picture, null, bounds(it), paint)
+        } }
         // highlighter first, so it sits behind the writing
         strokes.forEach { if (it.tool == Tool.HIGHLIGHTER) stroke(canvas, it.tool, it.color, it.width, it.points) }
         strokes.forEach {
             if (it.tool == Tool.TEXT) text(canvas, it)
-            else if (it.tool != Tool.HIGHLIGHTER && it.tool != Tool.COVER) stroke(canvas, it.tool, it.color, it.width, it.points)
+            else if (it.tool != Tool.HIGHLIGHTER && !it.isBox) stroke(canvas, it.tool, it.color, it.width, it.points)
         }
         // covers go on top of everything they hide
         if (covers) strokes.forEach { if (it.tool == Tool.COVER) cover(canvas, it, it.id in revealed) }
@@ -111,6 +119,16 @@ class Renderer {
     }
 
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
+    private fun teacher(canvas: Canvas, width: Float, points: List<Point>) {
+        var smooth = 0f
+        for (i in 1 until points.size) {
+            val wanted = width * 1.35f * (0.85f + points[i].pressure * 0.35f)
+            smooth = if (i == 1) wanted else smooth * 0.9f + wanted * 0.1f
+            paint.strokeWidth = smooth
+            canvas.drawLine(points[i - 1].x, points[i - 1].y, points[i].x, points[i].y, paint)
+        }
+    }
+
     private fun fountain(canvas: Canvas, width: Float, points: List<Point>) {
         val total = (1 until points.size).sumOf {
             hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
@@ -194,6 +212,10 @@ class Renderer {
             return
         }
         paint.style = Paint.Style.STROKE
+        if (tool == Tool.TEACHER) {
+            teacher(canvas, width, Curve.smooth(Curve.steady(points), step))
+            return
+        }
         if (tool == Tool.INK) {
             fountain(canvas, width, Curve.smooth(points, step))
             return
@@ -219,6 +241,11 @@ class Renderer {
 }
 
 object Pdf {
+    fun images(library: Library, notebook: String): (String) -> Bitmap? {
+        val cache = HashMap<String, Bitmap?>()
+        return { name -> cache.getOrPut(name) { BitmapFactory.decodeFile(File(library.dir(notebook), name).path) } }
+    }
+
     private fun <T> open(file: File, block: (PdfRenderer) -> T): T =
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             PdfRenderer(fd).use(block)
@@ -267,7 +294,7 @@ object Pdf {
     fun export(library: Library, notebook: Notebook, out: OutputStream, watermark: String = "") {
         val document = PdfDocument()
         try {
-            val renderer = Renderer()
+            val renderer = Renderer().apply { images = images(library, notebook.id) }
             notebook.pages.forEachIndexed { i, info ->
                 val w = 595
                 val size = PdfDocument.PageInfo.Builder(w, (w * info.aspect).toInt(), i + 1).create()
@@ -304,7 +331,7 @@ object Pdf {
         val canvas = Canvas(bitmap)
         canvas.scale(w / PAGE_W, w / PAGE_W)
         val strokes = Journal(library.journalFile(notebook, info.id)).load().strokes()
-        Renderer().page(canvas, info, background(library, notebook, info), strokes)
+        Renderer().apply { images = images(library, notebook) }.page(canvas, info, background(library, notebook, info), strokes)
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         bitmap.recycle()
     }

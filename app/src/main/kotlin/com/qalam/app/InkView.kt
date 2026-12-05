@@ -19,7 +19,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 // one writer thread for the whole process, so appends never overlap
-enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK }
+enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK, SNIP, ERASE_AREA }
 
 private class Fading(val points: List<Point>, val color: Int, val width: Float, val laser: Boolean, val born: Long, val life: Long)
 
@@ -37,7 +37,7 @@ class InkView(
 ) : View(context) {
 
     private val pageH = PAGE_W * info.aspect
-    private val renderer = Renderer()
+    private val renderer = Renderer().apply { images = Pdf.images(library, notebook) }
     private var backdrop: Bitmap? = null
 
     var tool = Tool.INK
@@ -46,7 +46,11 @@ class InkView(
     var smoothing = 0.3f
     var erasing = false
     var partialErase = false
-    var highlighterOnly = false
+    var eraseFilter = EraseFilter.ALL
+    var eraseArea = false
+    var eraserSize = 14f // radius in dp
+    var onErased: () -> Unit = {}
+    var onSnip: (Bitmap) -> Unit = {}
     var fingerDraws = false
     var scribbleErases = true
     var handErases = true
@@ -173,7 +177,7 @@ class InkView(
     }
 
     fun saveSnippet(snippets: Snippets, name: String) {
-        val strokes = selected
+        val strokes = selected.filter { it.tool != Tool.IMAGE } // pictures belong to their notebook
         if (strokes.isEmpty() || name.isBlank()) return
         io.execute { runCatching { snippets.save(name.trim(), strokes) }.onFailure { post { toast("تعذر الحفظ") } } }
     }
@@ -523,6 +527,15 @@ class InkView(
                 }
                                 Special.TEMP_INK -> renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
                 Special.LASSO -> { if (!moving) renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.GRAY, 1.5f / zoom, gesturePoints) }
+                Special.ERASE_AREA -> renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.RED, 1.5f / zoom, gesturePoints)
+                Special.SNIP -> {
+                    val a = gesturePoints.first()
+                    val b = gesturePoints.last()
+                    overlay.style = Paint.Style.STROKE
+                    overlay.strokeWidth = 2f * density / scale
+                    overlay.color = android.graphics.Color.rgb(0, 102, 255)
+                    canvas.drawRect(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y), overlay)
+                }
                 else -> {}
             }
         }
@@ -539,6 +552,12 @@ class InkView(
         }
         canvas.restore()
         val wiping = lastRaw
+        if (eraseSession != null && handRadius == 0f && wiping != null) {
+            overlay.style = Paint.Style.STROKE
+            overlay.strokeWidth = 1.5f * density
+            overlay.color = android.graphics.Color.GRAY
+            canvas.drawCircle(wiping.x * scale + offX, wiping.y * scale + offY, eraserSize * density, overlay)
+        }
         if (handRadius > 0f && handMoved && wiping != null) {
             overlay.style = Paint.Style.STROKE
             overlay.strokeWidth = 2f * density
@@ -586,8 +605,10 @@ class InkView(
         gestureSpecial = Special.NONE
         val buttonErase = type == MotionEvent.TOOL_TYPE_ERASER ||
             e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
-        if (erasing || buttonErase) {
-            eraseSession = EraseSession(current, partialErase, highlighterOnly)
+        if (erasing && eraseArea && !buttonErase) {
+            gestureSpecial = Special.ERASE_AREA
+        } else if (erasing || buttonErase) {
+            eraseSession = EraseSession(current, partialErase, false, eraseFilter)
         } else if (special != Special.NONE) {
             gestureSpecial = special
             val p = point(e, index)
@@ -604,7 +625,7 @@ class InkView(
         val session = eraseSession
         if (session != null) {
             // step along the drag so a fast movement does not jump over strokes
-            val radius = (if (handRadius > 0f) handRadius else 14f * resources.displayMetrics.density) / scale
+            val radius = (if (handRadius > 0f) handRadius else eraserSize * resources.displayMetrics.density) / scale
             val from = lastRaw ?: p
             val steps = (hypot(p.x - from.x, p.y - from.y) / radius).toInt() + 1
             for (i in 1..steps) {
@@ -631,6 +652,8 @@ class InkView(
         val current = page
         val session = eraseSession
         var appended: Stroke? = null
+        val erased = !cancelled && handRadius == 0f &&
+            (session != null && !session.result().isEmpty || gestureSpecial == Special.ERASE_AREA)
         // a short pen tap on a hidden answer reveals it instead of leaving a dot
         val start = livePoints.firstOrNull()
         if (!cancelled && session == null && gestureSpecial == Special.NONE && start != null &&
@@ -672,6 +695,7 @@ class InkView(
         livePoints.clear()
         predicted = null
         val added = appended
+        if (erased) onErased()
         if (added != null && drawOnCache(added)) {
             version++
             page?.let { onHistory(it.canUndo, it.canRedo) }
@@ -691,6 +715,41 @@ class InkView(
         canvas.concat(cacheMatrix)
         renderer.stroke(canvas, s.tool, s.color, s.width, s.points)
         return true
+    }
+
+    /** Removes everything on the page except pasted pictures; one undo brings it back. */
+    fun clearPage() {
+        val current = page ?: return
+        clearSelection()
+        insert(Change(current.strokes().filter { it.tool != Tool.IMAGE }, emptyList()))
+    }
+
+    /** Copies the rectangle (PDF, pictures and writing) into an image. The page is not changed. */
+    private fun snip(a: Point, b: Point) {
+        val left = minOf(a.x, b.x).coerceIn(0f, PAGE_W)
+        val right = maxOf(a.x, b.x).coerceIn(0f, PAGE_W)
+        val top = minOf(a.y, b.y).coerceIn(0f, pageH)
+        val bottom = maxOf(a.y, b.y).coerceIn(0f, pageH)
+        if (right - left < 20f || bottom - top < 20f) return
+        val k = minOf(3f, 2400f / maxOf(right - left, bottom - top))
+        val w = ((right - left) * k).toInt()
+        val h = ((bottom - top) * k).toInt()
+        val strokes = page?.strokes() ?: return
+        val shown = HashSet(revealed)
+        io.execute {
+            val result = runCatching {
+                // render the PDF part again at full sharpness instead of enlarging pixels
+                val pdf = if (info.pdfPage >= 0) Pdf.region(library, notebook, info, w, h, k, -left * k, -top * k) else null
+                val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                val matrix = Matrix().apply { setScale(k, k); postTranslate(-left * k, -top * k) }
+                canvas.concat(matrix)
+                Renderer().apply { images = Pdf.images(library, notebook) }
+                    .page(canvas, info, null, strokes, shown, detail = pdf, detailMatrix = matrix)
+                bitmap
+            }
+            post { result.onSuccess { onSnip(it) }.onFailure { toast("تعذر القص: ${it.message}") } }
+        }
     }
 
     private fun finishSpecial(current: Page) {
@@ -715,6 +774,12 @@ class InkView(
                 points, laserColor, laserWidth(), true, SystemClock.uptimeMillis(), (laserSeconds * 1000).toLong(),
             ))
             Special.TEMP_INK -> fading.add(Fading(points, color, penWidth, false, SystemClock.uptimeMillis(), 4000))
+            Special.ERASE_AREA -> {
+                val gone = Selection.lasso(current.strokes().filter { eraseFilter.allows(it) }, points)
+                val change = Change(gone, emptyList())
+                if (!change.isEmpty) { current.commit(change); save(Op.Commit(change)) }
+            }
+            Special.SNIP -> snip(points.first(), points.last())
             else -> {}
         }
     }

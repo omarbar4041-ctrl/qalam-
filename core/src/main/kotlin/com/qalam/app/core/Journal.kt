@@ -100,7 +100,7 @@ class Journal(private val file: File) {
             for (p in s.points) {
                 out.writeFloat(p.x); out.writeFloat(p.y); out.writeFloat(p.pressure); out.writeFloat(p.tilt)
             }
-            if (s.tool == Tool.TEXT) out.writeUTF(s.text)
+            if (s.hasText) out.writeUTF(s.text)
         }
     }
 
@@ -113,6 +113,6 @@ class Journal(private val file: File) {
         val points = List(input.readInt()) {
             Point(input.readFloat(), input.readFloat(), input.readFloat(), input.readFloat())
         }
-        Stroke(id, order, tool, color, width, points, if (tool == Tool.TEXT) input.readUTF() else "")
+        Stroke(id, order, tool, color, width, points, if (tool == Tool.TEXT || tool == Tool.IMAGE) input.readUTF() else "")
     }
 }
