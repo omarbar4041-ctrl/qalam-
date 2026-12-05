@@ -45,7 +45,10 @@ object Selection {
         }
     }
 
-    fun recolor(page: Page, strokes: List<Stroke>, color: Int) = replace(page, strokes) { it.copy(color = color) }
+    /** Highlighter strokes keep their own density (the alpha byte). */
+    fun recolor(page: Page, strokes: List<Stroke>, color: Int) = replace(page, strokes) {
+        it.copy(color = if (it.tool == Tool.HIGHLIGHTER) (it.color and 0xFF000000.toInt()) or (color and 0x00FFFFFF) else color)
+    }
 
     fun duplicate(page: Page, strokes: List<Stroke>, offset: Float = 30f) = Change(
         emptyList(),

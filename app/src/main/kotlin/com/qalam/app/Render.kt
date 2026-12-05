@@ -107,7 +107,9 @@ class Renderer {
         if (points.isEmpty()) return
         paint.color = color
         if (tool == Tool.HIGHLIGHTER) {
-            paint.alpha = 90
+            // the chosen density travels in the colour's alpha; old strokes are opaque
+            val density = Color.alpha(color)
+            paint.alpha = if (density == 255) 90 else density
             val w = width * 5
             if (points.size == 1) {
                 paint.style = Paint.Style.FILL

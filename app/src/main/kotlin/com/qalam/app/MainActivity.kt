@@ -79,6 +79,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var finger by remember { mutableStateOf(false) }
     val myColors = rememberMyColors()
     var picking by remember { mutableStateOf(false) }
+    var density by remember { mutableFloatStateOf(0.35f) }
     if (picking) ColorDialog(myColors, color, { picking = false }) {
         color = it
         erasing = false
@@ -132,6 +133,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     Slider(width, { width = it }, valueRange = 1f..12f)
                                     Text("التنعيم")
                                     Slider(smoothing, { smoothing = it })
+                                    if (tool == Tool.HIGHLIGHTER) {
+                                        Text("كثافة الهايلايتر: ${(density * 100).toInt()}%")
+                                        Slider(density, { density = it }, valueRange = 0.1f..0.85f)
+                                    }
                                 }
                             }
                         }
@@ -204,7 +209,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 },
                 update = {
                     it.tool = tool
-                    it.color = color.toArgb()
+                    // the highlighter's density is stored in each stroke's alpha
+                    it.color = if (tool == Tool.HIGHLIGHTER && special == Special.NONE) {
+                        color.copy(alpha = density).toArgb()
+                    } else color.toArgb()
                     it.penWidth = width
                     it.smoothing = smoothing
                     it.erasing = erasing
