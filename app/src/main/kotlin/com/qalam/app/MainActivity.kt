@@ -6,7 +6,12 @@ import androidx.activity.compose.BackHandler
 import com.qalam.app.core.*
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -25,7 +30,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            QalamTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { App() }
             }
         }
@@ -81,69 +86,79 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (!presenting) {
-            ToolRow {
-                Button(onClick = { presenting = true }) { Text("وضع الشرح") }
-                Choice("تحديد", special == Special.LASSO) { special = toggle(special, Special.LASSO); erasing = false }
-                Choice("أشكال", special == Special.SHAPE) { special = toggle(special, Special.SHAPE); erasing = false }
-                if (special == Special.SHAPE) {
-                    Choice("تلقائي", shape == Shape.AUTO) { shape = Shape.AUTO }
-                    Choice("سهم", shape == Shape.ARROW) { shape = Shape.ARROW }
-                    Choice("جدول 3×3", shape == Shape.TABLE) { shape = Shape.TABLE }
-                    Choice("قوس", shape == Shape.BRACKET) { shape = Shape.BRACKET }
-                    Choice("سهم ربط", shape == Shape.LINK) { shape = Shape.LINK }
-                    Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
-                }
-                if (hasSelection) {
-                    TextButton(onClick = { view?.scaleSelection(1.25f) }) { Text("تكبير") }
-                    TextButton(onClick = { view?.scaleSelection(0.8f) }) { Text("تصغير") }
-                    TextButton(onClick = { view?.recolorSelection(color.toArgb()) }) { Text("تطبيق اللون") }
-                    TextButton(onClick = { view?.duplicateSelection() }) { Text("نسخ") }
-                    TextButton(onClick = { view?.deleteSelection() }) { Text("حذف المحدد") }
-                }
-            }
-            ToolRow {
-                TextButton(onClick = onBack) { Text("المكتبة") }
-                TextButton(onClick = { go(index - 1) }, enabled = index > 0) { Text("السابقة") }
-                Text("${index + 1} / ${notebook.pages.size}")
-                TextButton(onClick = { go(index + 1) }, enabled = index < notebook.pages.lastIndex) { Text("التالية") }
-                TextButton(onClick = {
-                    notebook = library.addPage(notebook, index, if (info.pdfPage < 0) info.paper else Paper.WHITE)
-                    go(index + 1)
-                }) { Text("صفحة جديدة") }
                 var confirm by remember { mutableStateOf(false) }
-                TextButton(onClick = { confirm = true }, enabled = notebook.pages.size > 1) { Text("حذف الصفحة") }
+                var menu by remember { mutableStateOf(false) }
+                // top bar: where you are, and the main action
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 2.dp) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onBack) { Text("‹ دفاتري") }
+                        Text(notebook.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        TextButton(onClick = { go(index - 1) }, enabled = index > 0) { Text("السابقة") }
+                        Text("${index + 1} / ${notebook.pages.size}", style = MaterialTheme.typography.labelLarge)
+                        TextButton(onClick = { go(index + 1) }, enabled = index < notebook.pages.lastIndex) { Text("التالية") }
+                        Button(onClick = { presenting = true }) { Text("وضع الشرح") }
+                        Box {
+                            TextButton(onClick = { menu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
+                            DropdownMenu(menu, { menu = false }) {
+                                fun pick(action: () -> Unit): () -> Unit = { menu = false; action() }
+                                DropdownMenuItem({ Text("صفحة جديدة") }, pick {
+                                    notebook = library.addPage(notebook, index, if (info.pdfPage < 0) info.paper else Paper.WHITE)
+                                    go(index + 1)
+                                })
+                                DropdownMenuItem({ Text("حذف الصفحة") }, pick { confirm = true }, enabled = notebook.pages.size > 1)
+                                DropdownMenuItem({ Text("تصدير PDF") }, pick { exportPdf("${notebook.title}.pdf") })
+                                DropdownMenuItem({ Text("تصدير الصفحة صورة") }, pick { exportPng("${notebook.title}-${index + 1}.png") })
+                                DropdownMenuItem({ Text("ملء العرض") }, pick { view?.resetZoom() })
+                                DropdownMenuItem({ Text(if (finger) "✓ الكتابة بالإصبع" else "الكتابة بالإصبع") }, pick { finger = !finger })
+                            }
+                        }
+                    }
+                }
                 if (confirm) Confirm("حذف هذه الصفحة نهائياً؟", { confirm = false }) {
                     val gone = index
                     go(if (gone == notebook.pages.lastIndex) gone - 1 else gone)
                     notebook = library.deletePage(notebook, gone)
                     index = index.coerceAtMost(notebook.pages.lastIndex)
                 }
-                TextButton(onClick = { exportPdf("${notebook.title}.pdf") }) { Text("تصدير PDF") }
-                TextButton(onClick = { exportPng("${notebook.title}-${index + 1}.png") }) { Text("تصدير صورة") }
-            }
-            ArabicBar(library, notebook, color.toArgb(), hasSelection) { view }
-            ToolRow {
-                TextButton(onClick = { view?.undo() }, enabled = canUndo) { Text("تراجع") }
-                TextButton(onClick = { view?.redo() }, enabled = canRedo) { Text("إعادة") }
-                toolNames.forEach { (t, name) ->
-                    Choice(name, !erasing && special == Special.NONE && tool == t) { tool = t; erasing = false; special = Special.NONE }
+                Dock {
+                    TextButton(onClick = { view?.undo() }, enabled = canUndo) { Text("↶ تراجع") }
+                    TextButton(onClick = { view?.redo() }, enabled = canRedo) { Text("↷ إعادة") }
+                    toolNames.forEach { (t, name) ->
+                        Choice(name, !erasing && special == Special.NONE && tool == t) { tool = t; erasing = false; special = Special.NONE }
+                    }
+                    Choice("ممحاة", erasing) { erasing = true; special = Special.NONE }
+                    Choice("تحديد", special == Special.LASSO) { special = toggle(special, Special.LASSO); erasing = false }
+                    Choice("أشكال", special == Special.SHAPE) { special = toggle(special, Special.SHAPE); erasing = false }
                 }
-                Choice("ممحاة", erasing) { erasing = true; special = Special.NONE }
-                TextButton(onClick = { view?.resetZoom() }) { Text("ملء العرض") }
-            }
-            ToolRow {
-                if (erasing) {
-                    Choice("جزء من الخط", partial) { partial = !partial }
-                    Choice("هايلايتر فقط", highlighterOnly) { highlighterOnly = !highlighterOnly }
-                } else {
-                    colors.forEach { (name, c) -> Choice("● $name", color == c, c) { color = c } }
-                    Text("السمك")
-                    Slider(width, { width = it }, valueRange = 1f..12f, modifier = Modifier.width(140.dp))
-                    Text("التنعيم")
-                    Slider(smoothing, { smoothing = it }, modifier = Modifier.width(140.dp))
+                // options of the current tool only
+                Dock {
+                    if (erasing) {
+                        Choice("جزء من الخط", partial) { partial = !partial }
+                        Choice("هايلايتر فقط", highlighterOnly) { highlighterOnly = !highlighterOnly }
+                    } else {
+                        colors.forEach { (name, c) -> Swatch(name, c, color == c) { color = c } }
+                        Text("السمك")
+                        Slider(width, { width = it }, valueRange = 1f..12f, modifier = Modifier.width(130.dp))
+                        Text("التنعيم")
+                        Slider(smoothing, { smoothing = it }, modifier = Modifier.width(130.dp))
+                    }
+                    if (special == Special.SHAPE) {
+                        Choice("تلقائي", shape == Shape.AUTO) { shape = Shape.AUTO }
+                        Choice("سهم", shape == Shape.ARROW) { shape = Shape.ARROW }
+                        Choice("جدول 3×3", shape == Shape.TABLE) { shape = Shape.TABLE }
+                        Choice("قوس", shape == Shape.BRACKET) { shape = Shape.BRACKET }
+                        Choice("سهم ربط", shape == Shape.LINK) { shape = Shape.LINK }
+                        Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
+                    }
+                    if (hasSelection) {
+                        TextButton(onClick = { view?.scaleSelection(1.25f) }) { Text("تكبير") }
+                        TextButton(onClick = { view?.scaleSelection(0.8f) }) { Text("تصغير") }
+                        TextButton(onClick = { view?.recolorSelection(color.toArgb()) }) { Text("تطبيق اللون") }
+                        TextButton(onClick = { view?.duplicateSelection() }) { Text("نسخ") }
+                        TextButton(onClick = { view?.deleteSelection() }) { Text("حذف المحدد") }
+                    }
                 }
-                Choice("الكتابة بالإصبع", finger) { finger = !finger }
-            }
+                ArabicBar(library, notebook, color.toArgb(), hasSelection) { view }
             }
             key(notebook.id, info.id) {
             DisposableEffect(Unit) { hasSelection = false; curtain = 0f; onDispose {} }
@@ -205,18 +220,41 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
 
 private fun toggle(current: Special, value: Special) = if (current == value) Special.NONE else value
 
+/** A rounded strip of tools that scrolls sideways on narrow screens. */
 @Composable
-private fun ToolRow(content: @Composable RowScope.() -> Unit) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    content = content,
-)
+private fun Dock(content: @Composable RowScope.() -> Unit) = Surface(
+    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    shadowElevation = 1.dp,
+) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
 
 @Composable
-private fun Choice(label: String, selected: Boolean, color: Color? = null, onClick: () -> Unit) = FilterChip(
+private fun Swatch(name: String, color: Color, selected: Boolean, onClick: () -> Unit) = Box(
+    Modifier.size(48.dp).clickable(onClick = onClick).semantics { contentDescription = name },
+    contentAlignment = Alignment.Center,
+) {
+    val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    Box(
+        Modifier.size(if (selected) 36.dp else 28.dp)
+            .border(if (selected) 3.dp else 1.dp, ring, CircleShape)
+            .padding(if (selected) 5.dp else 1.dp)
+            .background(color, CircleShape)
+    )
+}
+
+@Composable
+private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) = FilterChip(
     selected = selected,
     onClick = onClick,
-    label = { Text(label, color = color?.takeIf { it != Color.Black && it != Color.White } ?: Color.Unspecified) },
+    label = { Text(label) },
+    shape = MaterialTheme.shapes.large,
     modifier = Modifier.heightIn(min = 48.dp),
 )

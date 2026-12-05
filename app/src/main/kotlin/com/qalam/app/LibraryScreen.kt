@@ -7,8 +7,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -119,44 +126,90 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
         }
     }
 
-    Surface {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Text("دفاتري", style = MaterialTheme.typography.headlineMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, Modifier.weight(1f), label = { Text("اسم الدفتر") }, singleLine = true)
-                OutlinedTextField(folder, { folder = it }, Modifier.weight(1f), label = { Text("المجلد (الصف أو الفرع)") }, singleLine = true)
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                paperNames.forEach { (p, name) -> FilterChip(paper == p, { paper = p }, { Text(name) }) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    onOpen(library.create(title.ifBlank { "دفتر جديد" }, folder.trim(), paper))
-                }) { Text("دفتر جديد") }
-                OutlinedButton(onClick = { importPdf.launch(arrayOf("application/pdf")) }) { Text("استيراد PDF") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // the system file picker can save to Google Drive when it is installed
-                TextButton(onClick = { backup("qalam-backup-${java.time.LocalDate.now()}.zip") }) { Text("نسخة احتياطية") }
-                TextButton(onClick = { restore.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("استعادة نسخة") }
-            }
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("بحث") }, singleLine = true)
-            LazyColumn(Modifier.weight(1f)) {
-                items(notebooks, key = { it.id }) { n ->
-                    ListItem(
-                        headlineContent = { Text(n.title) },
-                        supportingContent = { Text("${n.folder.ifBlank { "بدون مجلد" }} · الصفحات: ${n.pages.size}") },
-                        trailingContent = { TextButton(onClick = { deleting = n }) { Text("حذف") } },
-                        modifier = Modifier.clickable { onOpen(n) },
-                    )
+    var creating by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp), Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("قلم", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text("دفاتر الشرح", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Button(onClick = { creating = true }) { Text("+ دفتر جديد") }
+                Box {
+                    TextButton(onClick = { menu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
+                    DropdownMenu(menu, { menu = false }) {
+                        // the system file picker can save to Google Drive when it is installed
+                        DropdownMenuItem({ Text("نسخة احتياطية") }, { menu = false; backup("qalam-backup-${java.time.LocalDate.now()}.zip") })
+                        DropdownMenuItem({ Text("استعادة نسخة") }, { menu = false; restore.launch(arrayOf("application/zip", "application/octet-stream")) })
+                    }
+                }
+            }
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("ابحث باسم الدفتر أو المجلد") },
+                singleLine = true, shape = MaterialTheme.shapes.large)
+            if (notebooks.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+                Text(if (query.isBlank()) "لا توجد دفاتر بعد. ابدأ بدفتر جديد." else "لا توجد نتائج")
+            } else LazyVerticalGrid(
+                GridCells.Adaptive(160.dp), Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(notebooks, key = { it.id }) { n -> NotebookCard(n, { onOpen(n) }, { deleting = n }) }
             }
         }
     }
+    if (creating) AlertDialog(
+        onDismissRequest = { creating = false },
+        title = { Text("دفتر جديد") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("اسم الدفتر") }, singleLine = true)
+                OutlinedTextField(folder, { folder = it }, label = { Text("المجلد (الصف أو الفرع)") }, singleLine = true)
+                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                    paperNames.forEach { (p, name) -> FilterChip(paper == p, { paper = p }, { Text(name) }) }
+                }
+                OutlinedButton(onClick = { creating = false; importPdf.launch(arrayOf("application/pdf")) }) {
+                    Text("أو استيراد PDF")
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                creating = false
+                onOpen(library.create(title.ifBlank { "دفتر جديد" }, folder.trim(), paper))
+            }) { Text("إنشاء") }
+        },
+        dismissButton = { TextButton(onClick = { creating = false }) { Text("إلغاء") } },
+    )
     deleting?.let { n ->
         Confirm("حذف دفتر «${n.title}» نهائياً؟", { deleting = null }) {
             library.delete(n.id)
             version++
+        }
+    }
+}
+
+private val coverColors = listOf(0xFF0F5C63, 0xFFA8641A, 0xFF7B3F61, 0xFF3D5A80, 0xFF4F6D3A, 0xFF8C3B2E)
+
+/** Looks like a closed notebook; the folder decides the cover colour. */
+@Composable
+private fun NotebookCard(n: Notebook, open: () -> Unit, delete: () -> Unit) {
+    val cover = Color(coverColors[Math.floorMod(n.folder.ifBlank { n.title }.hashCode(), coverColors.size)])
+    Column {
+        Column(
+            Modifier.fillMaxWidth().aspectRatio(0.75f).clip(MaterialTheme.shapes.medium)
+                .background(cover).clickable(onClick = open).padding(14.dp),
+            Arrangement.SpaceBetween,
+        ) {
+            Text(n.folder.ifBlank { "بدون مجلد" }, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
+            Surface(Modifier.fillMaxWidth(), color = Color(0xFFF8F5EF), shape = MaterialTheme.shapes.small) {
+                Text(n.title, Modifier.padding(10.dp), color = Color(0xFF1D2426), maxLines = 3, style = MaterialTheme.typography.titleMedium)
+            }
+            Text(paperNames[n.pages.first().paper].orEmpty(), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("الصفحات: ${n.pages.size}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = delete) { Text("حذف") }
         }
     }
 }
