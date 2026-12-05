@@ -52,6 +52,8 @@ class InkView(
     var handErases = true
     /** Contact size (dp) above which a touch counts as the back of the hand. */
     var handSize = 48f
+    /** 0: free, 1: zoom locked (fingers only move), 2: page fixed. */
+    var lock = 0
 
     private var handRadius = 0f // greater than zero while the hand is wiping
     private var handMoved = false
@@ -584,7 +586,7 @@ class InkView(
             } else if (livePoints.isNotEmpty()) {
                 // end exactly where the pen lifted
                 lastRaw?.let { if (it != livePoints.last()) livePoints.add(it) }
-                val scratched = if (scribbleErases && Scribble.isScribble(livePoints, minSize = 24f / zoom)) {
+                val scratched = if (scribbleErases && Scribble.isScribble(livePoints, minSize = 16f / zoom)) {
                     Scribble.covered(current.strokes(), livePoints, liveTool)
                 } else emptyList()
                 if (scratched.isNotEmpty()) Change(scratched, emptyList())
@@ -670,7 +672,8 @@ class InkView(
         // only move when the finger count is unchanged, to avoid jumps
         if (n == fingers) {
             travelled += hypot(x - focusX, y - focusY) + kotlin.math.abs(s - span)
-            val newZoom = if (n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(minZoom, 8f) else zoom
+            if (lock == 2) { fingers = n; focusX = x; focusY = y; span = s; return }
+            val newZoom = if (lock == 0 && n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(minZoom, 8f) else zoom
             val k = newZoom / zoom
             offX = x - (focusX - offX) * k
             offY = y - (focusY - offY) * k

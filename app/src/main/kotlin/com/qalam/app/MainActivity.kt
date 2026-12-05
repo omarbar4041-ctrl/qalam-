@@ -77,6 +77,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var partial by remember { mutableStateOf(false) }
     var highlighterOnly by remember { mutableStateOf(false) }
     var finger by remember { mutableStateOf(false) }
+    var lock by remember { mutableIntStateOf(0) }
     val myColors = rememberMyColors()
     var picking by remember { mutableStateOf(false) }
     var density by remember { mutableFloatStateOf(0.35f) }
@@ -161,6 +162,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         }
                         ToolIcon(Icons.plus, "ألوان أكثر") { picking = true }
                         Separator()
+                        TextButton(onClick = { lock = (lock + 1) % 3 }) {
+                            Text(listOf("زوم حر", "تحريك فقط", "الصفحة مثبتة")[lock], color = if (lock == 0) BarContent else Accent)
+                        }
                         ToolIcon(Icons.undo, "تراجع", enabled = canUndo) { view?.undo() }
                         ToolIcon(Icons.redo, "إعادة", enabled = canRedo) { view?.redo() }
                         Separator()
@@ -219,6 +223,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.partialErase = partial
                     it.highlighterOnly = highlighterOnly
                     it.fingerDraws = finger
+                    it.lock = lock
                     it.scribbleErases = scribble
                     it.handErases = hand
                     it.handSize = handSize

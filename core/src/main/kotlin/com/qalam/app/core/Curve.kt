@@ -1,0 +1,39 @@
+package com.qalam.app.core
+
+import kotlin.math.ceil
+import kotlin.math.hypot
+
+object Curve {
+    /**
+     * Catmull-Rom curve through the samples, so handwriting has no visible corners.
+     * Long segments (shapes, tables) stay perfectly straight.
+     */
+    fun smooth(points: List<Point>, step: Float = 1.5f, longest: Float = 14f): List<Point> {
+        if (points.size < 3) return points
+        fun short(a: Point, b: Point) = hypot(b.x - a.x, b.y - a.y) <= longest
+        val out = ArrayList<Point>(points.size * 3)
+        out.add(points[0])
+        for (i in 0 until points.size - 1) {
+            val b = points[i]
+            val c = points[i + 1]
+            val length = hypot(c.x - b.x, c.y - b.y)
+            if (short(b, c) && length > step) {
+                // a long neighbour is a straight edge: do not let it bend this segment
+                val a = points.getOrNull(i - 1)?.takeIf { short(it, b) } ?: b
+                val d = points.getOrNull(i + 2)?.takeIf { short(c, it) } ?: c
+                val n = ceil(length / step).toInt()
+                for (k in 1 until n) {
+                    val t = k.toFloat() / n
+                    fun at(p0: Float, p1: Float, p2: Float, p3: Float) = 0.5f * (
+                        2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
+                            (3 * p1 - p0 - 3 * p2 + p3) * t * t * t
+                        )
+                    out.add(Point(at(a.x, b.x, c.x, d.x), at(a.y, b.y, c.y, d.y),
+                        b.pressure + (c.pressure - b.pressure) * t, b.tilt + (c.tilt - b.tilt) * t))
+                }
+            }
+            out.add(c)
+        }
+        return out
+    }
+}

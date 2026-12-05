@@ -22,11 +22,14 @@ class Renderer {
         strokeJoin = Paint.Join.ROUND
     }
 
+    private var darkPaper = false
+
     fun page(
         canvas: Canvas, info: PageInfo, background: Bitmap?, strokes: List<Stroke>,
         revealed: Set<Long> = emptySet(), covers: Boolean = true,
         detail: Bitmap? = null, detailMatrix: Matrix? = null,
     ) {
+        darkPaper = background == null && (info.paper == Paper.BLACKBOARD || info.paper == Paper.GREENBOARD)
         paper(canvas, info, background)
         if (detail != null && detailMatrix != null) {
             // [detail] is in screen pixels, so undo the page transform to place it
@@ -106,16 +109,22 @@ class Renderer {
 
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
     private fun fountain(canvas: Canvas, width: Float, points: List<Point>) {
+        val total = (1 until points.size).sumOf {
+            hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
+        }.toFloat()
+        // short marks such as dots and diacritics are not tapered
+        val tip = minOf(14f, total / 4)
+        var travelled = 0f
         var smooth = 0f
         for (i in 1 until points.size) {
             val a = points[i - 1]
             val b = points[i]
-            val speed = (hypot(b.x - a.x, b.y - a.y) / 18f).coerceAtMost(1f)
-            val wanted = width * (0.3f + b.pressure * 1.9f) * (1.3f - 0.7f * speed)
-            // average with the previous width so the line swells gradually
-            smooth = if (i == 1) wanted else smooth * 0.7f + wanted * 0.3f
-            val fromEnd = minOf(i, points.size - i)
-            val taper = (0.4f + 0.6f * fromEnd / 7f).coerceAtMost(1f)
+            val length = hypot(b.x - a.x, b.y - a.y)
+            travelled += length
+            val wanted = width * (0.25f + b.pressure * 1.8f)
+            smooth = if (i == 1) wanted else smooth * 0.85f + wanted * 0.15f
+            val end = minOf(travelled, total - travelled)
+            val taper = if (total < 24f) 1f else (0.45f + 0.55f * end / tip).coerceAtMost(1f)
             paint.strokeWidth = smooth * taper
             canvas.drawLine(a.x, a.y, b.x, b.y, paint)
         }
@@ -129,6 +138,8 @@ class Renderer {
             val density = Color.alpha(color)
             paint.alpha = if (density == 255) 90 else density
             val w = width * 5
+            // only the paper takes the colour: DARKEN leaves dark writing and PDF text untouched
+            paint.blendMode = if (darkPaper) BlendMode.LIGHTEN else BlendMode.DARKEN
             if (points.size == 1) {
                 paint.style = Paint.Style.FILL
                 canvas.drawCircle(points[0].x, points[0].y, w / 2, paint)
@@ -141,6 +152,7 @@ class Renderer {
                 paint.strokeWidth = w
                 canvas.drawPath(path, paint)
             }
+            paint.blendMode = null
             return
         }
         if (tool == Tool.PENCIL) {
@@ -180,7 +192,18 @@ class Renderer {
         }
         paint.style = Paint.Style.STROKE
         if (tool == Tool.INK) {
-            fountain(canvas, width, points)
+            fountain(canvas, width, Curve.smooth(points))
+            return
+        }
+        if (tool == Tool.BALLPOINT) {
+            // one path of constant width: no joints and no pressure, like a real ballpoint
+            val smooth = Curve.smooth(points)
+            val path = Path().apply {
+                moveTo(smooth[0].x, smooth[0].y)
+                for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)
+            }
+            paint.strokeWidth = width
+            canvas.drawPath(path, paint)
             return
         }
         for (i in 1 until points.size) {
