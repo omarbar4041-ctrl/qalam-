@@ -7,6 +7,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
+      # reuse one debug key so a new APK installs over the old one
+      - uses: actions/cache@v4
+        with: { path: ~/.android/debug.keystore, key: debug-keystore }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
       - run: gradle :core:test :app:assembleDebug --no-daemon

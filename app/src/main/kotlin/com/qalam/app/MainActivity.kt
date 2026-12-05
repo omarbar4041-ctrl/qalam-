@@ -70,8 +70,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var curtain by remember { mutableFloatStateOf(0f) }
     var hasSelection by remember { mutableStateOf(false) }
     var presenting by remember { mutableStateOf(false) }
+    var cameraOn by remember { mutableStateOf(false) }
+    val toggleCamera = rememberCameraToggle(cameraOn) { cameraOn = it }
     Immersive(presenting)
-    BackHandler(enabled = presenting) { presenting = false; special = Special.NONE; curtain = 0f }
+    ExternalScreen { view }
+    BackHandler(enabled = presenting) { presenting = false; special = Special.NONE; curtain = 0f; cameraOn = false }
 
     Surface {
         Box(Modifier.fillMaxSize()) {
@@ -161,7 +164,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             )
             }
         }
+        if (cameraOn) CameraWindow()
         if (presenting) FloatingBar {
+            RecordButtons()
+            Choice("كاميرا", cameraOn) { toggleCamera() }
             // three favourite pens, one tap each
             listOf(
                 Triple("قلم أسود", Tool.INK, Color.Black),
@@ -181,7 +187,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             TextButton(onClick = { view?.undo() }, enabled = canUndo) { Text("تراجع") }
             TextButton(onClick = { go(index - 1) }, enabled = index > 0) { Text("السابقة") }
             TextButton(onClick = { go(index + 1) }, enabled = index < notebook.pages.lastIndex) { Text("التالية") }
-            TextButton(onClick = { presenting = false; special = Special.NONE; curtain = 0f }) { Text("خروج") }
+            TextButton(onClick = { presenting = false; special = Special.NONE; curtain = 0f; cameraOn = false }) { Text("خروج") }
         }
         }
     }

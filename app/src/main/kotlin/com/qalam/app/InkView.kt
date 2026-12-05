@@ -98,6 +98,9 @@ class InkView(
 
     private var cache: Bitmap? = null
     private var cacheDirty = true
+    private var version = 0 // bumped whenever the saved content changes
+    private var audience: Bitmap? = null
+    private var audienceVersion = -1
     private val cacheMatrix = Matrix() // transform the cache was rendered with
 
     private var penId = -1
@@ -141,6 +144,7 @@ class InkView(
 
     private fun refresh() {
         cacheDirty = true
+        version++
         page?.let { onHistory(it.canUndo, it.canRedo) }
         invalidate()
     }
@@ -204,6 +208,51 @@ class InkView(
             canvas.restore()
         }
         drawOverlay(canvas)
+    }
+
+    /** The whole page fitted into another screen. */
+    fun drawForAudience(canvas: Canvas, w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        val k = minOf(w / PAGE_W, h / pageH)
+        val bw = (PAGE_W * k).toInt().coerceAtLeast(1)
+        val bh = (pageH * k).toInt().coerceAtLeast(1)
+        var bitmap = audience
+        if (bitmap == null || bitmap.width != bw || bitmap.height != bh) {
+            bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            audience = bitmap
+            audienceVersion = -1
+        }
+        if (audienceVersion != version) {
+            val c = Canvas(bitmap)
+            c.scale(k, k)
+            renderer.page(c, info, backdrop, eraseSession?.visible() ?: page?.strokes() ?: emptyList())
+            audienceVersion = version
+        }
+        canvas.save()
+        canvas.translate((w - bw) / 2f, (h - bh) / 2f)
+        canvas.clipRect(0, 0, bw, bh)
+        canvas.drawBitmap(bitmap, 0f, 0f, null)
+        canvas.scale(k, k)
+        if (livePoints.isNotEmpty() && eraseSession == null) renderer.stroke(canvas, liveTool, color, penWidth, livePoints)
+        fading.forEach { renderer.stroke(canvas, Tool.BALLPOINT, it.color, it.width, it.points) }
+        if (busy && gestureSpecial == Special.LASER) {
+            renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.RED, 6f, gesturePoints)
+        }
+        if (busy && gestureSpecial == Special.TEMP_INK) {
+            renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
+        }
+        if (curtain > 0f) {
+            overlay.style = Paint.Style.FILL
+            overlay.color = android.graphics.Color.rgb(55, 65, 81)
+            canvas.drawRect(0f, pageH * (1 - curtain), PAGE_W, pageH, overlay)
+        }
+        spot?.let {
+            overlay.style = Paint.Style.STROKE
+            overlay.strokeWidth = (PAGE_W + pageH) * 2
+            overlay.color = android.graphics.Color.argb(190, 0, 0, 0)
+            canvas.drawCircle(it.x, it.y, 160f + PAGE_W + pageH, overlay)
+        }
+        canvas.restore()
     }
 
     private fun drawOverlay(canvas: Canvas) {
@@ -299,7 +348,10 @@ class InkView(
             val steps = (hypot(p.x - from.x, p.y - from.y) / radius).toInt() + 1
             for (i in 1..steps) {
                 val t = i.toFloat() / steps
-                if (session.erase(from.x + (p.x - from.x) * t, from.y + (p.y - from.y) * t, radius)) cacheDirty = true
+                if (session.erase(from.x + (p.x - from.x) * t, from.y + (p.y - from.y) * t, radius)) {
+                    cacheDirty = true
+                    version++
+                }
             }
         } else if (gestureSpecial != Special.NONE) {
             gesturePoints.add(p)
