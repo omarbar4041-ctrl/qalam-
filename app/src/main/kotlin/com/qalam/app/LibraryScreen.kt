@@ -127,34 +127,46 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     }
 
     var creating by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
+
+    var group by remember { mutableStateOf<String?>(null) }
+    val folders = remember(version) { library.list().map { it.folder }.filter { it.isNotBlank() }.distinct() }
+    if (group != null && group !in folders) group = null
+    val shown = notebooks.filter { group == null || it.folder == group }
 
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp), Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("قلم", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    Text("دفاتر الشرح", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Button(onClick = { creating = true }) { Text("+ دفتر جديد") }
-                Box {
-                    TextButton(onClick = { menu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
-                    DropdownMenu(menu, { menu = false }) {
-                        // the system file picker can save to Google Drive when it is installed
-                        DropdownMenuItem({ Text("نسخة احتياطية") }, { menu = false; backup("qalam-backup-${java.time.LocalDate.now()}.zip") })
-                        DropdownMenuItem({ Text("استعادة نسخة") }, { menu = false; restore.launch(arrayOf("application/zip", "application/octet-stream")) })
-                    }
-                }
-            }
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("ابحث باسم الدفتر أو المجلد") },
-                singleLine = true, shape = MaterialTheme.shapes.large)
-            if (notebooks.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                Text(if (query.isBlank()) "لا توجد دفاتر بعد. ابدأ بدفتر جديد." else "لا توجد نتائج")
-            } else LazyVerticalGrid(
-                GridCells.Adaptive(160.dp), Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+        Row(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(
+                Modifier.width(168.dp).fillMaxHeight().background(BarColor).verticalScroll(rememberScrollState()).padding(12.dp),
+                Arrangement.spacedBy(4.dp),
             ) {
-                items(notebooks, key = { it.id }) { n -> NotebookCard(n, { onOpen(n) }, { deleting = n }) }
+                Text("قلم", Modifier.padding(8.dp), color = Accent, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                SideItem("كل الدفاتر", group == null) { group = null }
+                folders.forEach { f -> SideItem(f, group == f) { group = f } }
+                Spacer(Modifier.height(24.dp))
+                // the system file picker can save to Google Drive when it is installed
+                SideItem("نسخة احتياطية", false) { backup("qalam-backup-${java.time.LocalDate.now()}.zip") }
+                SideItem("استعادة نسخة", false) { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
+            }
+            Column(Modifier.weight(1f).padding(18.dp), Arrangement.spacedBy(14.dp)) {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("بحث") },
+                    singleLine = true, shape = MaterialTheme.shapes.large)
+                Text(group ?: "كل الدفاتر", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                LazyVerticalGrid(
+                    GridCells.Adaptive(150.dp), Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().aspectRatio(0.75f).clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.primaryContainer).clickable { creating = true },
+                            Arrangement.Center, Alignment.CenterHorizontally,
+                        ) {
+                            Icon(Icons.plus, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("دفتر جديد", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    items(shown, key = { it.id }) { n -> NotebookCard(n, { onOpen(n) }, { deleting = n }) }
+                }
             }
         }
     }
@@ -189,7 +201,16 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     }
 }
 
-private val coverColors = listOf(0xFF0F5C63, 0xFFA8641A, 0xFF7B3F61, 0xFF3D5A80, 0xFF4F6D3A, 0xFF8C3B2E)
+private val coverColors = listOf(0xFF3D4DB7, 0xFFE0603F, 0xFF00897B, 0xFF7E57C2, 0xFF546E7A, 0xFFC2185B)
+
+@Composable
+private fun SideItem(label: String, selected: Boolean, onClick: () -> Unit) = Text(
+    label,
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+        .background(if (selected) Accent else Color.Transparent)
+        .clickable(onClick = onClick).padding(12.dp),
+    color = if (selected) BarColor else BarContent,
+)
 
 /** Looks like a closed notebook; the folder decides the cover colour. */
 @Composable

@@ -24,8 +24,15 @@ class Renderer {
     fun page(
         canvas: Canvas, info: PageInfo, background: Bitmap?, strokes: List<Stroke>,
         revealed: Set<Long> = emptySet(), covers: Boolean = true,
+        detail: Bitmap? = null, detailMatrix: Matrix? = null,
     ) {
         paper(canvas, info, background)
+        if (detail != null && detailMatrix != null) {
+            // [detail] is in screen pixels, so undo the page transform to place it
+            val back = Matrix()
+            detailMatrix.invert(back)
+            canvas.drawBitmap(detail, back, null)
+        }
         // highlighter first, so it sits behind the writing
         strokes.forEach { if (it.tool == Tool.HIGHLIGHTER) stroke(canvas, it.tool, it.color, it.width, it.points) }
         strokes.forEach {
@@ -173,7 +180,7 @@ object Pdf {
         }
     }
 
-    fun background(library: Library, notebook: String, info: PageInfo, width: Int = 1600): Bitmap? {
+    fun background(library: Library, notebook: String, info: PageInfo, width: Int = 2200): Bitmap? {
         if (info.pdfPage < 0) return null
         return open(library.pdfFile(notebook)) { pdf ->
             pdf.openPage(info.pdfPage).use { page ->
@@ -182,6 +189,27 @@ object Pdf {
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                 bitmap
             }
+        }
+    }
+
+    /** The visible rectangle of a PDF page; [scale] and offsets map page units to screen pixels. */
+    fun region(
+        library: Library, notebook: String, info: PageInfo, width: Int, height: Int,
+        scale: Float, offX: Float, offY: Float,
+    ): Bitmap = open(library.pdfFile(notebook)) { pdf ->
+        pdf.openPage(info.pdfPage).use { page ->
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val k = PAGE_W * scale / page.width
+            val matrix = Matrix().apply { setScale(k, k); postTranslate(offX, offY) }
+            val visible = Rect(
+                offX.toInt().coerceAtLeast(0), offY.toInt().coerceAtLeast(0),
+                (offX + PAGE_W * scale).toInt().coerceAtMost(width),
+                (offY + PAGE_W * info.aspect * scale).toInt().coerceAtMost(height),
+            )
+            // white paper only where the page is
+            Canvas(bitmap).drawRect(visible, Paint().apply { color = Color.WHITE })
+            page.render(bitmap, visible, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bitmap
         }
     }
 

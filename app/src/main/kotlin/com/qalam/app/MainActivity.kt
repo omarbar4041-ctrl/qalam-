@@ -18,7 +18,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -37,9 +39,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val toolNames = listOf(
-    Tool.INK to "حبر", Tool.BALLPOINT to "جاف", Tool.PENCIL to "رصاص",
-    Tool.CALLIGRAPHY to "خط عربي", Tool.HIGHLIGHTER to "هايلايتر",
+private val toolIcons = listOf(
+    Triple(Tool.INK, Icons.ink, "حبر"), Triple(Tool.BALLPOINT, Icons.ballpoint, "جاف"),
+    Triple(Tool.PENCIL, Icons.pencil, "رصاص"), Triple(Tool.CALLIGRAPHY, Icons.calligraphy, "خط عربي"),
+    Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر"),
 )
 private val colors = listOf(
     "أسود" to Color.Black, "أزرق" to Color(0xFF1565C0), "أحمر" to Color(0xFFC62828),
@@ -75,6 +78,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var curtain by remember { mutableFloatStateOf(0f) }
     var hasSelection by remember { mutableStateOf(false) }
     var presenting by remember { mutableStateOf(false) }
+    var arabic by remember { mutableStateOf(false) }
     var cameraOn by remember { mutableStateOf(false) }
     val toggleCamera = rememberCameraToggle(cameraOn) { cameraOn = it }
     Immersive(presenting)
@@ -88,28 +92,69 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             if (!presenting) {
                 var confirm by remember { mutableStateOf(false) }
                 var menu by remember { mutableStateOf(false) }
-                // top bar: where you are, and the main action
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 2.dp) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onBack) { Text("‹ دفاتري") }
-                        Text(notebook.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        TextButton(onClick = { go(index - 1) }, enabled = index > 0) { Text("السابقة") }
-                        Text("${index + 1} / ${notebook.pages.size}", style = MaterialTheme.typography.labelLarge)
-                        TextButton(onClick = { go(index + 1) }, enabled = index < notebook.pages.lastIndex) { Text("التالية") }
-                        Button(onClick = { presenting = true }) { Text("وضع الشرح") }
+                var options by remember { mutableStateOf(false) }
+                val drawing = !erasing && special == Special.NONE
+                fun pen(t: Tool) {
+                    // a second tap on the chosen tool opens its settings
+                    if (drawing && tool == t) options = true else { tool = t; erasing = false; special = Special.NONE }
+                }
+                CompositionLocalProvider(LocalContentColor provides BarContent) {
+                    Row(
+                        Modifier.fillMaxWidth().background(BarColor).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ToolIcon(Icons.back, "دفاتري", onClick = onBack)
+                        Separator()
                         Box {
-                            TextButton(onClick = { menu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
+                            Row {
+                                toolIcons.forEach { (t, icon, name) -> ToolIcon(icon, name, drawing && tool == t) { pen(t) } }
+                            }
+                            DropdownMenu(options && !erasing, { options = false }) {
+                                Column(Modifier.width(280.dp).padding(horizontal = 16.dp)) {
+                                    Text("السمك")
+                                    Slider(width, { width = it }, valueRange = 1f..12f)
+                                    Text("التنعيم")
+                                    Slider(smoothing, { smoothing = it })
+                                }
+                            }
+                        }
+                        Box {
+                            ToolIcon(Icons.eraser, "ممحاة", erasing) {
+                                if (erasing) options = true else { erasing = true; special = Special.NONE }
+                            }
+                            DropdownMenu(options && erasing, { options = false }) {
+                                DropdownMenuItem({ Text(if (partial) "✓ جزء من الخط" else "جزء من الخط") }, { partial = !partial })
+                                DropdownMenuItem({ Text(if (highlighterOnly) "✓ هايلايتر فقط" else "هايلايتر فقط") }, { highlighterOnly = !highlighterOnly })
+                            }
+                        }
+                        ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO) { special = toggle(special, Special.LASSO); erasing = false }
+                        ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE) { special = toggle(special, Special.SHAPE); erasing = false }
+                        TextButton(onClick = { arabic = !arabic }) {
+                            Text("ع", style = MaterialTheme.typography.headlineSmall, color = if (arabic) Accent else BarContent)
+                        }
+                        Separator()
+                        colors.forEach { (name, c) -> Swatch(name, c, color == c) { color = c } }
+                        Separator()
+                        ToolIcon(Icons.undo, "تراجع", enabled = canUndo) { view?.undo() }
+                        ToolIcon(Icons.redo, "إعادة", enabled = canRedo) { view?.redo() }
+                        Separator()
+                        ToolIcon(Icons.previous, "السابقة", enabled = index > 0) { go(index - 1) }
+                        Text("${index + 1}/${notebook.pages.size}", style = MaterialTheme.typography.labelLarge)
+                        ToolIcon(Icons.next, "التالية", enabled = index < notebook.pages.lastIndex) { go(index + 1) }
+                        ToolIcon(Icons.addPage, "صفحة جديدة") {
+                            notebook = library.addPage(notebook, index, if (info.pdfPage < 0) info.paper else Paper.WHITE)
+                            go(index + 1)
+                        }
+                        ToolIcon(Icons.present, "وضع الشرح") { presenting = true }
+                        Box {
+                            ToolIcon(Icons.more, "المزيد") { menu = true }
                             DropdownMenu(menu, { menu = false }) {
                                 fun pick(action: () -> Unit): () -> Unit = { menu = false; action() }
-                                DropdownMenuItem({ Text("صفحة جديدة") }, pick {
-                                    notebook = library.addPage(notebook, index, if (info.pdfPage < 0) info.paper else Paper.WHITE)
-                                    go(index + 1)
-                                })
-                                DropdownMenuItem({ Text("حذف الصفحة") }, pick { confirm = true }, enabled = notebook.pages.size > 1)
-                                DropdownMenuItem({ Text("تصدير PDF") }, pick { exportPdf("${notebook.title}.pdf") })
-                                DropdownMenuItem({ Text("تصدير الصفحة صورة") }, pick { exportPng("${notebook.title}-${index + 1}.png") })
                                 DropdownMenuItem({ Text("ملء العرض") }, pick { view?.resetZoom() })
                                 DropdownMenuItem({ Text(if (finger) "✓ الكتابة بالإصبع" else "الكتابة بالإصبع") }, pick { finger = !finger })
+                                DropdownMenuItem({ Text("تصدير PDF") }, pick { exportPdf("${notebook.title}.pdf") })
+                                DropdownMenuItem({ Text("تصدير الصفحة صورة") }, pick { exportPng("${notebook.title}-${index + 1}.png") })
+                                DropdownMenuItem({ Text("حذف الصفحة") }, pick { confirm = true }, enabled = notebook.pages.size > 1)
                             }
                         }
                     }
@@ -120,50 +165,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     notebook = library.deletePage(notebook, gone)
                     index = index.coerceAtMost(notebook.pages.lastIndex)
                 }
-                Dock {
-                    TextButton(onClick = { view?.undo() }, enabled = canUndo) { Text("↶ تراجع") }
-                    TextButton(onClick = { view?.redo() }, enabled = canRedo) { Text("↷ إعادة") }
-                    toolNames.forEach { (t, name) ->
-                        Choice(name, !erasing && special == Special.NONE && tool == t) { tool = t; erasing = false; special = Special.NONE }
-                    }
-                    Choice("ممحاة", erasing) { erasing = true; special = Special.NONE }
-                    Choice("تحديد", special == Special.LASSO) { special = toggle(special, Special.LASSO); erasing = false }
-                    Choice("أشكال", special == Special.SHAPE) { special = toggle(special, Special.SHAPE); erasing = false }
-                }
-                // options of the current tool only
-                Dock {
-                    if (erasing) {
-                        Choice("جزء من الخط", partial) { partial = !partial }
-                        Choice("هايلايتر فقط", highlighterOnly) { highlighterOnly = !highlighterOnly }
-                    } else {
-                        colors.forEach { (name, c) -> Swatch(name, c, color == c) { color = c } }
-                        Text("السمك")
-                        Slider(width, { width = it }, valueRange = 1f..12f, modifier = Modifier.width(130.dp))
-                        Text("التنعيم")
-                        Slider(smoothing, { smoothing = it }, modifier = Modifier.width(130.dp))
-                    }
-                    if (special == Special.SHAPE) {
-                        Choice("تلقائي", shape == Shape.AUTO) { shape = Shape.AUTO }
-                        Choice("سهم", shape == Shape.ARROW) { shape = Shape.ARROW }
-                        Choice("جدول 3×3", shape == Shape.TABLE) { shape = Shape.TABLE }
-                        Choice("قوس", shape == Shape.BRACKET) { shape = Shape.BRACKET }
-                        Choice("سهم ربط", shape == Shape.LINK) { shape = Shape.LINK }
-                        Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
-                    }
-                    if (hasSelection) {
-                        TextButton(onClick = { view?.scaleSelection(1.25f) }) { Text("تكبير") }
-                        TextButton(onClick = { view?.scaleSelection(0.8f) }) { Text("تصغير") }
-                        TextButton(onClick = { view?.recolorSelection(color.toArgb()) }) { Text("تطبيق اللون") }
-                        TextButton(onClick = { view?.duplicateSelection() }) { Text("نسخ") }
-                        TextButton(onClick = { view?.deleteSelection() }) { Text("حذف المحدد") }
-                    }
-                }
-                ArabicBar(library, notebook, color.toArgb(), hasSelection) { view }
             }
+            Box(Modifier.fillMaxWidth().weight(1f)) {
             key(notebook.id, info.id) {
             DisposableEffect(Unit) { hasSelection = false; curtain = 0f; onDispose {} }
             AndroidView(
-                modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
+                modifier = Modifier.fillMaxSize().clipToBounds(),
                 factory = { viewContext ->
                     InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also { view = it }
                 },
@@ -182,6 +189,25 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.curtain = curtain
                 },
             )
+            }
+            if (!presenting) Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) {
+                if (special == Special.SHAPE) Dock {
+                    Choice("تلقائي", shape == Shape.AUTO) { shape = Shape.AUTO }
+                    Choice("سهم", shape == Shape.ARROW) { shape = Shape.ARROW }
+                    Choice("جدول 3×3", shape == Shape.TABLE) { shape = Shape.TABLE }
+                    Choice("قوس", shape == Shape.BRACKET) { shape = Shape.BRACKET }
+                    Choice("سهم ربط", shape == Shape.LINK) { shape = Shape.LINK }
+                    Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
+                }
+                if (hasSelection) Dock {
+                    TextButton(onClick = { view?.scaleSelection(1.25f) }) { Text("تكبير") }
+                    TextButton(onClick = { view?.scaleSelection(0.8f) }) { Text("تصغير") }
+                    TextButton(onClick = { view?.recolorSelection(color.toArgb()) }) { Text("تطبيق اللون") }
+                    TextButton(onClick = { view?.duplicateSelection() }) { Text("نسخ") }
+                    TextButton(onClick = { view?.deleteSelection() }) { Text("حذف المحدد") }
+                }
+                if (arabic) Dock { ArabicBar(library, notebook, color.toArgb(), hasSelection) { view } }
+            }
             }
         }
         if (cameraOn) CameraWindow()
@@ -220,13 +246,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
 
 private fun toggle(current: Special, value: Special) = if (current == value) Special.NONE else value
 
-/** A rounded strip of tools that scrolls sideways on narrow screens. */
+/** A floating strip of options. */
 @Composable
 private fun Dock(content: @Composable RowScope.() -> Unit) = Surface(
-    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
+    Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
     shape = MaterialTheme.shapes.large,
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    shadowElevation = 1.dp,
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    shadowElevation = 6.dp,
 ) {
     Row(
         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
@@ -237,13 +263,28 @@ private fun Dock(content: @Composable RowScope.() -> Unit) = Surface(
 }
 
 @Composable
-private fun Swatch(name: String, color: Color, selected: Boolean, onClick: () -> Unit) = Box(
-    Modifier.size(48.dp).clickable(onClick = onClick).semantics { contentDescription = name },
+private fun ToolIcon(
+    icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit,
+) = Box(
+    Modifier.size(48.dp).padding(4.dp).clip(MaterialTheme.shapes.medium)
+        .background(if (selected) Accent else Color.Transparent)
+        .clickable(enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
 ) {
-    val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    Icon(icon, name, Modifier.size(24.dp), tint = if (selected) BarColor else BarContent.copy(alpha = if (enabled) 1f else 0.35f))
+}
+
+@Composable
+private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(1.dp, 24.dp).background(BarContent.copy(alpha = 0.25f)))
+
+@Composable
+private fun Swatch(name: String, color: Color, selected: Boolean, onClick: () -> Unit) = Box(
+    Modifier.size(40.dp).clickable(onClick = onClick).semantics { contentDescription = name },
+    contentAlignment = Alignment.Center,
+) {
+    val ring = if (selected) Accent else BarContent.copy(alpha = 0.4f)
     Box(
-        Modifier.size(if (selected) 36.dp else 28.dp)
+        Modifier.size(if (selected) 32.dp else 24.dp)
             .border(if (selected) 3.dp else 1.dp, ring, CircleShape)
             .padding(if (selected) 5.dp else 1.dp)
             .background(color, CircleShape)

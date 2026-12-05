@@ -23,13 +23,15 @@ enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK }
 
 private class Fading(val points: List<Point>, val color: Int, val width: Float, val laser: Boolean, val born: Long)
 
+private val DESK = android.graphics.Color.rgb(226, 228, 236)
+
 internal val io = Executors.newSingleThreadExecutor()
 
 @SuppressLint("ViewConstructor")
 class InkView(
     context: Context,
-    library: Library,
-    notebook: String,
+    private val library: Library,
+    private val notebook: String,
     private val info: PageInfo,
     private val onHistory: (Boolean, Boolean) -> Unit,
 ) : View(context) {
@@ -184,6 +186,9 @@ class InkView(
 
     private var cache: Bitmap? = null
     private var cacheDirty = true
+    private var points = 0
+    private var detail: Bitmap? = null
+    private val detailMatrix = Matrix()
     private var version = 0 // bumped whenever the saved content changes
     private var audience: Bitmap? = null
     private var audienceVersion = -1
@@ -249,28 +254,35 @@ class InkView(
 
     fun resetZoom() {
         zoom = 1f; offX = 0f; offY = 0f
+        clampOffset()
         refresh()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (w <= 0 || h <= 0) return
-        fit = w / PAGE_W
         cache?.recycle()
         cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        resetZoom()
+        fit = w / PAGE_W
+        if (w != oldw) resetZoom() else { clampOffset(); refresh() }
     }
+
+    /** Far enough out to see the whole page. */
+    private val minZoom get() = minOf(1f, height / (pageH * fit)) * 0.9f
 
     private fun currentMatrix() = Matrix().apply { setScale(scale, scale); postTranslate(offX, offY) }
 
     private fun renderCache() {
         val bitmap = cache ?: return
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.rgb(224, 224, 224))
+        canvas.drawColor(DESK)
         cacheMatrix.set(currentMatrix())
         canvas.concat(cacheMatrix)
         val strokes = eraseSession?.visible() ?: page?.strokes() ?: emptyList()
-        renderer.page(canvas, info, backdrop, strokes, revealed)
+        val sharp = detail?.takeIf { cacheMatrix == detailMatrix }
+        renderer.page(canvas, info, backdrop, strokes, revealed, detail = sharp, detailMatrix = cacheMatrix)
+        points = strokes.sumOf { it.points.size }
         cacheDirty = false
+        sharpenPdf()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -281,12 +293,7 @@ class InkView(
         }
         if (cacheDirty && !gesture) renderCache()
         if (gesture) {
-            // during pan/zoom move the old picture; it is re-rendered sharp on release
-            canvas.drawColor(Color.rgb(224, 224, 224))
-            val delta = Matrix()
-            cacheMatrix.invert(delta)
-            delta.postConcat(currentMatrix())
-            canvas.drawBitmap(bitmap, delta, null)
+            drawGesture(canvas, bitmap)
             return
         }
         canvas.drawBitmap(bitmap, 0f, 0f, null)
@@ -345,8 +352,53 @@ class InkView(
         canvas.restore()
     }
 
+    private fun drawGesture(canvas: Canvas, bitmap: Bitmap) {
+        canvas.drawColor(DESK)
+        val strokes = page?.strokes() ?: emptyList()
+        if (points < 60_000) {
+            canvas.save()
+            canvas.concat(currentMatrix())
+            renderer.page(canvas, info, backdrop, strokes, revealed)
+            canvas.restore()
+            return
+        }
+        // very full pages: the whole sheet first, then the sharp picture of the last view on top
+        canvas.save()
+        canvas.concat(currentMatrix())
+        renderer.page(canvas, info, backdrop, emptyList())
+        canvas.restore()
+        val delta = Matrix()
+        cacheMatrix.invert(delta)
+        delta.postConcat(currentMatrix())
+        canvas.drawBitmap(bitmap, delta, null)
+    }
+
+    /** Re-renders only the visible part of an imported PDF at screen resolution. */
+    private fun sharpenPdf() {
+        if (info.pdfPage < 0 || width <= 0 || zoom <= 1.2f) { detail = null; return }
+        val matrix = currentMatrix()
+        if (detail != null && matrix == detailMatrix) return
+        detail = null
+        detailMatrix.set(matrix)
+        val w = width
+        val h = height
+        val s = scale
+        val x = offX
+        val y = offY
+        io.execute {
+            val image = runCatching { Pdf.region(library, notebook, info, w, h, s, x, y) }.getOrNull() ?: return@execute
+            post {
+                if (matrix == currentMatrix()) {
+                    detail = image
+                    cacheDirty = true
+                    invalidate()
+                }
+            }
+        }
+    }
+
     private fun drawReplay(canvas: Canvas, all: List<Stroke>) {
-        canvas.drawColor(android.graphics.Color.rgb(224, 224, 224))
+        canvas.drawColor(DESK)
         canvas.save()
         canvas.concat(currentMatrix())
         var left = replayCount
@@ -423,7 +475,9 @@ class InkView(
         val type = e.getToolType(index)
         penIsFinger = type == MotionEvent.TOOL_TYPE_FINGER
         gesture = false
-        if (cacheDirty) invalidate()
+        // the pen may land right after a pinch: make sure the picture matches the view
+        if (cacheDirty) renderCache()
+        invalidate()
         livePoints.clear()
         predicted = null
         lastRaw = null
@@ -568,7 +622,7 @@ class InkView(
         // only move when the finger count is unchanged, to avoid jumps
         if (n == fingers) {
             travelled += hypot(x - focusX, y - focusY) + kotlin.math.abs(s - span)
-            val newZoom = if (n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(1f, 8f) else zoom
+            val newZoom = if (n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(minZoom, 8f) else zoom
             val k = newZoom / zoom
             offX = x - (focusX - offX) * k
             offY = y - (focusY - offY) * k
@@ -582,8 +636,11 @@ class InkView(
     }
 
     private fun clampOffset() {
-        offX = offX.coerceIn(minOf(0f, width - PAGE_W * scale), 0f)
-        offY = offY.coerceIn(minOf(0f, height - pageH * scale), 0f)
+        // a page smaller than the screen stays centred
+        val w = PAGE_W * scale
+        val h = pageH * scale
+        offX = if (w <= width) (width - w) / 2 else offX.coerceIn(width - w, 0f)
+        offY = if (h <= height) (height - h) / 2 else offY.coerceIn(height - h, 0f)
     }
 
     private fun isStylus(e: MotionEvent, i: Int) =

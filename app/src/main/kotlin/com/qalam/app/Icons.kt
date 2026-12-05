@@ -1,0 +1,35 @@
+package com.qalam.app
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+/** Qalam's own line icons on a 24x24 grid. */
+object Icons {
+    private fun icon(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
+        pathData = addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f,
+        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+    ).build()
+
+    val ink = icon("ink", "M12 3 L18 12 L14 17 L10 17 L6 12 Z M12 3 L12 11 M9 21 L15 21 M10 17 L9 21 M14 17 L15 21")
+    val ballpoint = icon("ballpoint", "M16 3 L21 8 L9 20 L4 21 L5 16 Z M14 5 L19 10")
+    val pencil = icon("pencil", "M8 3 L16 3 L16 16 L12 22 L8 16 Z M8 7 L16 7 M8 16 L16 16")
+    val calligraphy = icon("calligraphy", "M5 19 L15 4 L20 7 L10 22 Z M5 19 L4 22 L10 22")
+    val highlighter = icon("highlighter", "M9 3 L19 7 L15 16 L6 13 Z M7 14 L5 18 L11 20 L13 16 M3 22 L21 22")
+    val eraser = icon("eraser", "M14 4 L21 11 L12 20 L7 20 L3 16 Z M8 10 L16 17 M12 20 L21 20")
+    val lasso = icon("lasso", "M12 4 C18 4 21 7 21 10 C21 14 16 16 11 16 C6 16 3 13 3 10 C3 7 6 4 12 4 Z M7 15 C5 17 8 19 7 22")
+    val shapes = icon("shapes", "M3 13 L11 13 L11 21 L3 21 Z M17 13 C19 13 21 15 21 17 C21 19 19 21 17 21 C15 21 13 19 13 17 C13 15 15 13 17 13 Z M12 3 L16 10 L8 10 Z")
+    val undo = icon("undo", "M9 5 L4 10 L9 15 M4 10 L15 10 C22 10 22 20 15 20 L11 20")
+    val redo = icon("redo", "M15 5 L20 10 L15 15 M20 10 L9 10 C2 10 2 20 9 20 L13 20")
+    val back = icon("back", "M9 5 L16 12 L9 19")
+    val previous = icon("previous", "M9 5 L16 12 L9 19")
+    val next = icon("next", "M15 5 L8 12 L15 19")
+    val addPage = icon("addPage", "M6 3 L14 3 L19 8 L19 21 L6 21 Z M14 3 L14 8 L19 8 M12.5 11 L12.5 18 M9 14.5 L16 14.5")
+    val present = icon("present", "M7 4 L20 12 L7 20 Z")
+    val more = icon("more", "M12 5 L12 5.1 M12 12 L12 12.1 M12 19 L12 19.1")
+    val plus = icon("plus", "M12 5 L12 19 M5 12 L19 12")
+}

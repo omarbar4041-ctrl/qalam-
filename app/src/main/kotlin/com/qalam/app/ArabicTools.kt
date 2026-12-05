@@ -28,10 +28,7 @@ fun ArabicBar(library: Library, notebook: Notebook, color: Int, hasSelection: Bo
     var teacher by remember { mutableStateOf(prefs.getString("teacher", "") ?: "") }
     val summary = rememberExporter("application/pdf") { Pdf.export(library, notebook, it, teacher.trim()) }
 
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-        Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
-    ) {
+    Row(Modifier, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         Menu("الإعراب", Arabic.functions.map { it.name } + "مفتاح الألوان") { i ->
             val g = Arabic.functions.getOrNull(i)
             if (g != null) view()?.insertText(g.name, g.color, 32f) else view()?.insertLegend()
