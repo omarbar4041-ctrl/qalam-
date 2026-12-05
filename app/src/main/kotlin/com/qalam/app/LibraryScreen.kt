@@ -102,6 +102,23 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
         }
     }
 
+    val backup = rememberExporter("application/zip") { Backup.write(context.filesDir, it) }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        io.execute {
+            val result = runCatching {
+                context.contentResolver.openInputStream(uri)!!.use {
+                    Backup.restore(context.filesDir, it, File(context.cacheDir, "restore"))
+                }
+            }
+            context.mainExecutor.execute {
+                version++
+                val text = result.fold({ "تمت استعادة $it دفتر" }, { "تعذرت الاستعادة: ${it.message}" })
+                Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     Surface {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), Arrangement.spacedBy(8.dp)) {
             Text("دفاتري", style = MaterialTheme.typography.headlineMedium)
@@ -117,6 +134,11 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                     onOpen(library.create(title.ifBlank { "دفتر جديد" }, folder.trim(), paper))
                 }) { Text("دفتر جديد") }
                 OutlinedButton(onClick = { importPdf.launch(arrayOf("application/pdf")) }) { Text("استيراد PDF") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // the system file picker can save to Google Drive when it is installed
+                TextButton(onClick = { backup("qalam-backup-${java.time.LocalDate.now()}.zip") }) { Text("نسخة احتياطية") }
+                TextButton(onClick = { restore.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("استعادة نسخة") }
             }
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("بحث") }, singleLine = true)
             LazyColumn(Modifier.weight(1f)) {

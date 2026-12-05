@@ -475,6 +475,7 @@ class InkView(
     private fun finishPen(cancelled: Boolean) {
         val current = page
         val session = eraseSession
+        var appended: Stroke? = null
         // a short pen tap on a hidden answer reveals it instead of leaving a dot
         val start = livePoints.firstOrNull()
         if (!cancelled && session == null && gestureSpecial == Special.NONE && start != null &&
@@ -495,6 +496,7 @@ class InkView(
                 current.commit(change)
                 save(Op.Commit(change))
                 if (session != null) clearSelection()
+                else appended = change.added.singleOrNull()
             }
         }
         penId = -1
@@ -507,7 +509,26 @@ class InkView(
         eraseSession = null
         livePoints.clear()
         predicted = null
-        refresh()
+        val added = appended
+        if (added != null && drawOnCache(added)) {
+            version++
+            page?.let { onHistory(it.canUndo, it.canRedo) }
+            invalidate()
+        } else refresh()
+    }
+
+    /**
+     * Adds one new stroke to the cached picture instead of redrawing thousands.
+     * Not possible when it must go behind the ink or under a cover.
+     */
+    private fun drawOnCache(s: Stroke): Boolean {
+        val bitmap = cache ?: return false
+        if (cacheDirty || s.tool == Tool.HIGHLIGHTER || s.isBox) return false
+        if (page?.strokes()?.any { it.tool == Tool.COVER } != false) return false
+        val canvas = Canvas(bitmap)
+        canvas.concat(cacheMatrix)
+        renderer.stroke(canvas, s.tool, s.color, s.width, s.points)
+        return true
     }
 
     private fun finishSpecial(current: Page) {
