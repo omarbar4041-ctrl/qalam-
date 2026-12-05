@@ -9,7 +9,7 @@ class ArabicTest {
     private val label = Stroke(1, 1, Tool.TEXT, 0, 30f, listOf(Point(0f, 0f), Point(100f, 40f)), "فَاعِلٌ")
 
     @Test fun textSurvivesSaving() {
-        val file = File.createTempFile("t", ".qlm").apply { delete(); deleteOnExit() }
+        val file = File.createTempFile("text", ".qlm").apply { delete(); deleteOnExit() }
         Journal(file).append(Op.Commit(Change(emptyList(), listOf(label))))
         assertEquals(listOf(label), Journal(file).load().strokes())
     }
