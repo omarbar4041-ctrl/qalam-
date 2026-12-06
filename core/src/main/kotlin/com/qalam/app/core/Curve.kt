@@ -6,7 +6,7 @@ import kotlin.math.hypot
 object Curve {
     /** Averages out hand shake; long shape edges and both ends stay where they are. */
     fun steady(points: List<Point>, longest: Float = 14f): List<Point> {
-        if (points.size < 5) return points
+        if (points.size < 3) return points
         return points.mapIndexed { i, p ->
             val a = points.getOrNull(i - 1)
             val b = points.getOrNull(i + 1)

@@ -2,7 +2,7 @@ package com.qalam.app.core
 
 data class Point(val x: Float, val y: Float, val pressure: Float = 0.5f, val tilt: Float = 0f)
 
-enum class Tool { INK, BALLPOINT, PENCIL, CALLIGRAPHY, HIGHLIGHTER, TEXT, COVER, TEACHER, IMAGE }
+enum class Tool { INK, BALLPOINT, PENCIL, CALLIGRAPHY, HIGHLIGHTER, TEXT, COVER, TEACHER, IMAGE, RUQAA, THULUTH }
 
 /** [order] is the drawing order; pieces left by the partial eraser keep their parent's order. */
 data class Stroke(

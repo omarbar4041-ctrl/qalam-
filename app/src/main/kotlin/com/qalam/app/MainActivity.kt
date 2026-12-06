@@ -21,6 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -37,6 +40,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         useFastestRefreshRate()
+        Ui.night = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("night", false)
         setContent {
             QalamTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { App() }
@@ -55,6 +59,8 @@ private fun ComponentActivity.useFastestRefreshRate() {
         .maxByOrNull { it.refreshRate } ?: return
     window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
 }
+
+val calTools = listOf(Tool.CALLIGRAPHY, Tool.RUQAA, Tool.THULUTH)
 
 val toolIcons = listOf(
     Triple(Tool.INK, Icons.ink, "حبر"), Triple(Tool.BALLPOINT, Icons.ballpoint, "جاف"),
@@ -127,6 +133,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val toggleCamera = rememberCameraToggle(cameraOn) { cameraOn = it }
     // every pen remembers its own colour
     val toolColors = remember { mutableStateMapOf(Tool.HIGHLIGHTER to Color(0xFFFFD600), Tool.TEACHER to Color(0xFF8B0F1A)) }
+    var calTool by remember { mutableStateOf(Tool.CALLIGRAPHY) }
+    fun look(t: Tool) = when (t) {
+        Tool.INK -> if (teacherInk) Tool.TEACHER else Tool.INK
+        Tool.CALLIGRAPHY -> calTool
+        else -> t
+    }
     fun selectTool(t: Tool) {
         toolColors[tool] = color
         tool = t
@@ -139,6 +151,16 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var showPages by remember { mutableStateOf(false) }
     var bubbleOn by remember { mutableStateOf(prefs.getBoolean("bubble", true)) }
     var flipOn by remember { mutableStateOf(prefs.getBoolean("flip", true)) }
+    var quiet by remember { mutableStateOf(false) }
+    var pointerOn by remember { mutableStateOf(false) }
+    var markMode by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showIndex by remember { mutableStateOf(false) }
+    var showCopy by remember { mutableStateOf(false) }
+    var showRange by remember { mutableStateOf(false) }
+    var rangeNb by remember { mutableStateOf(notebook) }
+    val exportRange = rememberExporter("application/pdf") { Pdf.export(library, rangeNb, it) }
+    val exportVideo = rememberExporter("video/mp4") { Video.export(library, notebook.id, notebook.pages[index], it) }
     LaunchedEffect(bubbleOn, flipOn, eraseMissReturns) {
         prefs.edit().putBoolean("bubble", bubbleOn).putBoolean("flip", flipOn).putBoolean("eraseMiss", eraseMissReturns).apply()
     }
@@ -158,9 +180,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     // a second tap on the chosen tool opens its settings
                     if (drawing && tool == t) options = true else selectTool(t)
                 }
-                CompositionLocalProvider(LocalContentColor provides BarContent) {
+                if (!quiet) CompositionLocalProvider(LocalContentColor provides BarContent) {
+                    Surface(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(30.dp), color = BarColor, contentColor = BarContent, shadowElevation = 10.dp,
+                    ) {
                     Row(
-                        Modifier.fillMaxWidth().background(BarColor).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ToolIcon(Icons.back, "دفاتري", onClick = onBack)
@@ -169,8 +195,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             Row {
                                 toolIcons.forEach { (t, icon, name) ->
                                     // the ink button has two looks
-                                    val real = if (t == Tool.INK && teacherInk) Tool.TEACHER else t
-                                    ToolIcon(icon, name, drawing && tool == real) { pen(real) }
+                                    val real = look(t)
+                                    ToolIcon(icon, name, drawing && tool == real, onLongClick = { selectTool(real); options = true }) { pen(real) }
                                 }
                             }
                             DropdownMenu(options && !erasing, { options = false }) {
@@ -179,6 +205,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Choice("حبر المنصات", teacherInk) { teacherInk = true; selectTool(Tool.TEACHER) }
                                             Choice("حبر سائل", !teacherInk) { teacherInk = false; selectTool(Tool.INK) }
+                                        }
+                                    }
+                                    if (tool in calTools) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Choice("نسخ", tool == Tool.CALLIGRAPHY) { calTool = Tool.CALLIGRAPHY; selectTool(Tool.CALLIGRAPHY) }
+                                            Choice("رقعة", tool == Tool.RUQAA) { calTool = Tool.RUQAA; selectTool(Tool.RUQAA) }
+                                            Choice("ثلث", tool == Tool.THULUTH) { calTool = Tool.THULUTH; selectTool(Tool.THULUTH) }
                                         }
                                     }
                                     Text("السمك")
@@ -193,7 +226,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             }
                         }
                         Box {
-                            ToolIcon(Icons.eraser, "ممحاة", erasing) {
+                            ToolIcon(Icons.eraser, "ممحاة", erasing, onLongClick = { erasing = true; special = Special.NONE; options = true }) {
                                 if (erasing) options = true else { erasing = true; special = Special.NONE }
                             }
                             DropdownMenu(options && erasing, { options = false }) {
@@ -247,6 +280,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             go(index + 1)
                         }
                         ToolIcon(Icons.present, "وضع الشرح") { presenting = true }
+                        ToolIcon(Icons.settings, "الإعدادات") { showSettings = true }
                         Box {
                             ToolIcon(Icons.more, "المزيد") { menu = true }
                             DropdownMenu(menu, { menu = false }) {
@@ -273,11 +307,52 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             }
                         }
                     }
+                    }
                 }
                 deletingColor?.let { gone ->
                     Confirm("حذف هذا اللون من الشريط؟", { deletingColor = null }) { myColors.remove(gone) }
                 }
-                if (showPages) PagePicker(library, notebook, index, { go(it) }) { showPages = false }
+                if (showPages) PagePicker(library, notebook, index, { go(it) }, { to ->
+                    notebook = library.movePage(notebook, index, to)
+                    index = to
+                }) { showPages = false }
+                if (showIndex) IndexDialog(notebook, index, { go(it) }, { i, t -> notebook = library.setTitle(notebook, i, t) }) { showIndex = false }
+                if (showCopy) CopyDialog(library, notebook, index) { showCopy = false }
+                if (showRange) RangeDialog(notebook.pages.size, { showRange = false }) { f, t ->
+                    rangeNb = notebook.copy(pages = notebook.pages.subList(f - 1, t))
+                    exportRange("${notebook.title}-$f-$t.pdf")
+                }
+                if (showSettings) SettingsDialog({ showSettings = false }) {
+                    fun close(action: () -> Unit): () -> Unit = { showSettings = false; action() }
+                    SectionTitle("الشاشة")
+                    SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
+                    SwitchRow("دائرة الأقلام والألوان", bubbleOn) { bubbleOn = it }
+                    SwitchRow("شريط تقليب الصفحات", flipOn) { flipOn = it }
+                    SwitchRow("مؤشر القراءة (شريط ملوّن تحرّكه)", pointerOn) { pointerOn = it }
+                    ActionRow("وضع الصمت: إخفاء كل الأدوات (اسحب من الحافة العليا لإظهارها)", close { quiet = true })
+                    ActionRow("وضع علامة «مهم» تلمع بلمسة", close { markMode = true })
+                    SectionTitle("الكتابة والمسح")
+                    SwitchRow("الكتابة بالإصبع", finger) { finger = it }
+                    SwitchRow("المسح بالشخبطة", scribble) { scribble = it }
+                    SwitchRow("المسح بظهر اليد", hand) { hand = it }
+                    SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
+                    SectionTitle("الصفحات")
+                    ActionRow("فهرس الدفتر وعناوين الصفحات", close { showIndex = true })
+                    ActionRow("ترتيب الصفحات (تقديم وتأخير)", close { showPages = true })
+                    ActionRow("نسخ هذه الصفحة إلى دفتر آخر", close { showCopy = true })
+                    ActionRow("صفحة سبورة جديدة", close {
+                        notebook = library.addPage(notebook, index, Paper.BLACKBOARD)
+                        go(index + 1)
+                    })
+                    SectionTitle("التصدير")
+                    ActionRow("PDF للدفتر كله", close { exportPdf("${notebook.title}.pdf") })
+                    ActionRow("PDF من صفحة لصفحة", close { showRange = true })
+                    ActionRow("الصفحة صورة", close { exportPng("${notebook.title}-${index + 1}.png") })
+                    ActionRow("الصفحة فيديو (إعادة الكتابة، بدون صوت)", close {
+                        android.widget.Toast.makeText(appContext, "اختر مكان الحفظ. التجهيز بياخد دقيقة تقريباً", android.widget.Toast.LENGTH_LONG).show()
+                        exportVideo("${notebook.title}-${index + 1}.mp4")
+                    })
+                }
                 if (clearing) Confirm("مسح كل الكتابة في هذه الصفحة؟ (التراجع يرجّعها)", { clearing = false }) { view?.clearPage() }
                 if (confirm) Confirm("حذف هذه الصفحة نهائياً؟", { confirm = false }) {
                     val gone = index
@@ -342,7 +417,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 },
             )
             }
-            Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) {
+            if (Ui.night) Box(Modifier.fillMaxSize().background(Color(0x55000000)))
+            if (!quiet) Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) {
                 // laser controls stay available while presenting
                 if (special == Special.LASER) Dock {
                     Choice("خط", laserTrail) { laserTrail = true }
@@ -378,12 +454,25 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             }
             }
         }
-        if (bubbleOn) Bubble(
+        if (bubbleOn && !quiet) Bubble(
             tool, color, myColors.list.map { Color(it) },
-            toolIcons.map { Triple(if (it.first == Tool.INK && teacherInk) Tool.TEACHER else it.first, it.second, it.third) },
+            toolIcons.map { Triple(look(it.first), it.second, it.third) },
             { selectTool(it) }, { color = it },
         )
-        if (flipOn) FlipStrip({ go(index + it) }, { showPages = true })
+        if (pointerOn) ReadingPointer()
+        if (markMode) MarkOverlay { markMode = false }
+        if (quiet) Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(30.dp).pointerInput(Unit) {
+                var sum = 0f
+                detectVerticalDragGestures(onDragStart = { sum = 0f }) { c, d ->
+                    c.consume()
+                    sum += d
+                    if (sum > 40f) { quiet = false; sum = -1e9f }
+                }
+            },
+            Alignment.TopCenter,
+        ) { Box(Modifier.padding(top = 6.dp).size(44.dp, 5.dp).background(Color.Gray.copy(alpha = 0.5f), RoundedCornerShape(3.dp))) }
+        if (flipOn && !quiet) FlipStrip({ go(index + it) }, { showPages = true })
         if (cameraOn) CameraWindow()
         if (presenting) FloatingBar {
             RecordButtons()
@@ -439,16 +528,18 @@ private fun Dock(content: @Composable RowScope.() -> Unit) = Surface(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ToolIcon(
-    icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit,
+    icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
-    Modifier.size(48.dp).padding(4.dp).clip(MaterialTheme.shapes.medium)
+    Modifier.size(48.dp).padding(3.dp).clip(RoundedCornerShape(16.dp))
         .background(if (selected) Accent else Color.Transparent)
-        .clickable(enabled = enabled, onClick = onClick),
+        .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {
-    Icon(icon, name, Modifier.size(24.dp), tint = if (selected) BarColor else BarContent.copy(alpha = if (enabled) 1f else 0.35f))
+    Icon(icon, name, Modifier.size(24.dp), tint = if (selected) Color.White else BarContent.copy(alpha = if (enabled) 1f else 0.35f))
 }
 
 @Composable

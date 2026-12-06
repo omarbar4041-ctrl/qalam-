@@ -30,6 +30,9 @@ class Renderer {
     /** Distance between curve points; the stroke being written uses a coarser one to keep up. */
     var step = 1.5f
 
+    /** True while the stroke is still being drawn: no end taper, so nothing changes under the pen. */
+    var live = false
+
     fun page(
         canvas: Canvas, info: PageInfo, background: Bitmap?, strokes: List<Stroke>,
         revealed: Set<Long> = emptySet(), covers: Boolean = true,
@@ -119,21 +122,22 @@ class Renderer {
     }
 
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
-    /** Thin, smooth marker line like the teachers' recordings, with softly tapered ends. */
+    /** Thin, smooth marker line like the teachers' recordings, with a softly tapered end. */
     private fun teacher(canvas: Canvas, width: Float, points: List<Point>) {
         val total = (1 until points.size).sumOf {
             hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
         }.toFloat()
         var travelled = 0f
-        var smooth = 0f
+        var smooth = width * 0.8f
         for (i in 1 until points.size) {
             val a = points[i - 1]
             val b = points[i]
             travelled += hypot(b.x - a.x, b.y - a.y)
             val wanted = width * 0.8f * (0.75f + b.pressure * 0.5f)
-            smooth = if (i == 1) wanted else smooth * 0.9f + wanted * 0.1f
-            val end = minOf(travelled, total - travelled)
-            paint.strokeWidth = smooth * if (total < 16f) 1f else (0.55f + 0.45f * end / 8f).coerceAtMost(1f)
+            smooth = smooth * 0.9f + wanted * 0.1f
+            val head = (0.6f + 0.4f * travelled / 8f).coerceAtMost(1f)
+            val tail = if (live || total < 16f) 1f else (0.55f + 0.45f * (total - travelled) / 8f).coerceAtMost(1f)
+            paint.strokeWidth = smooth * head * tail
             canvas.drawLine(a.x, a.y, b.x, b.y, paint)
         }
     }
@@ -142,20 +146,19 @@ class Renderer {
         val total = (1 until points.size).sumOf {
             hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
         }.toFloat()
-        // short marks such as dots and diacritics are not tapered
-        val tip = minOf(14f, total / 4)
+        val tip = 14f
         var travelled = 0f
-        var smooth = 0f
+        // starts from a steady width: the first samples have unreliable pressure
+        var smooth = width
         for (i in 1 until points.size) {
             val a = points[i - 1]
             val b = points[i]
-            val length = hypot(b.x - a.x, b.y - a.y)
-            travelled += length
+            travelled += hypot(b.x - a.x, b.y - a.y)
             val wanted = width * (0.25f + b.pressure * 1.8f)
-            smooth = if (i == 1) wanted else smooth * 0.85f + wanted * 0.15f
-            val end = minOf(travelled, total - travelled)
-            val taper = if (total < 24f) 1f else (0.45f + 0.55f * end / tip).coerceAtMost(1f)
-            paint.strokeWidth = smooth * taper
+            smooth = smooth * 0.85f + wanted * 0.15f
+            val head = (0.45f + 0.55f * travelled / tip).coerceAtMost(1f)
+            val tail = if (live || total < 24f) 1f else (0.45f + 0.55f * (total - travelled) / tip).coerceAtMost(1f)
+            paint.strokeWidth = smooth * head * tail
             canvas.drawLine(a.x, a.y, b.x, b.y, paint)
         }
     }
@@ -202,12 +205,14 @@ class Renderer {
             canvas.drawCircle(points[0].x, points[0].y, widthAt(points[0]) / 2, paint)
             return
         }
-        if (tool == Tool.CALLIGRAPHY) {
-            val angle = -PI / 4
+        if (tool == Tool.CALLIGRAPHY || tool == Tool.RUQAA || tool == Tool.THULUTH) {
+            // naskh is the classic nib; ruqaa is thin and steep; thuluth is broad and flat
+            val (degrees, scale) = when (tool) { Tool.RUQAA -> -30.0 to 0.55f; Tool.THULUTH -> -60.0 to 1.6f; else -> -45.0 to 1f }
+            val angle = Math.toRadians(degrees)
             for (i in 1 until points.size) {
                 val a = points[i - 1]
                 val b = points[i]
-                val h = width * (0.8f + b.pressure)
+                val h = width * scale * (0.8f + b.pressure)
                 val dx = (cos(angle) * h).toFloat()
                 val dy = (sin(angle) * h).toFloat()
                 val quad = Path().apply {

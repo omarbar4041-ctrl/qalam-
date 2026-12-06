@@ -359,8 +359,10 @@ class InkView(
             canvas.concat(currentMatrix())
             val shown = predicted?.let { livePoints + it } ?: livePoints
             renderer.step = 3f
+            renderer.live = true
             renderer.stroke(canvas, liveTool, color, penWidth, shown)
             renderer.step = 1.5f
+            renderer.live = false
             canvas.restore()
         }
         drawOverlay(canvas)

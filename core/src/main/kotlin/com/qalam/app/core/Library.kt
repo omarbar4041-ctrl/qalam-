@@ -10,7 +10,7 @@ import java.nio.file.StandardCopyOption
 enum class Paper { WHITE, LINED, GRID, CALLIGRAPHY, BLACKBOARD, GREENBOARD }
 
 /** [aspect] is height / width. [pdfPage] is -1 when the page has no PDF behind it. */
-data class PageInfo(val id: Long, val paper: Paper, val pdfPage: Int = -1, val aspect: Float = 1.414f)
+data class PageInfo(val id: Long, val paper: Paper, val pdfPage: Int = -1, val aspect: Float = 1.414f, val title: String = "")
 
 data class Notebook(val id: String, val title: String, val folder: String, val pages: List<PageInfo>)
 
@@ -44,6 +44,34 @@ class Library(private val root: File) {
         return n.copy(pages = n.pages.toMutableList().apply { add(index + 1, source.copy(id = id)) }).also(::save)
     }
 
+    fun movePage(n: Notebook, from: Int, to: Int): Notebook {
+        if (from !in n.pages.indices || to !in n.pages.indices || from == to) return n
+        val pages = n.pages.toMutableList()
+        pages.add(to, pages.removeAt(from))
+        return n.copy(pages = pages).also(::save)
+    }
+
+    fun setTitle(n: Notebook, index: Int, title: String) =
+        n.copy(pages = n.pages.mapIndexed { i, p -> if (i == index) p.copy(title = title.trim()) else p }).also(::save)
+
+    /** The copy of a PDF page is a blank page with the same writing, because the PDF stays with its notebook. */
+    fun copyPageTo(n: Notebook, index: Int, targetId: String): Notebook {
+        val source = n.pages[index]
+        val target = list().first { it.id == targetId }
+        val id = (target.pages.maxOfOrNull { it.id } ?: 0) + 1
+        val from = journalFile(n.id, source.id)
+        if (from.exists()) {
+            from.copyTo(journalFile(target.id, id), overwrite = true)
+            Journal(from).load().strokes().filter { it.tool == Tool.IMAGE }.forEach { s ->
+                val f = File(dir(n.id), s.text)
+                val g = File(dir(target.id), s.text)
+                if (f.exists() && !g.exists()) f.copyTo(g)
+            }
+        }
+        val page = PageInfo(id, if (source.pdfPage >= 0) Paper.WHITE else source.paper, -1, source.aspect, source.title)
+        return target.copy(pages = target.pages + page).also(::save)
+    }
+
     fun setPaper(n: Notebook, index: Int, paper: Paper) =
         n.copy(pages = n.pages.mapIndexed { i, p -> if (i == index) p.copy(paper = paper) else p }).also(::save)
 
@@ -65,12 +93,12 @@ class Library(private val root: File) {
         val tmp = File(dir(n.id), "meta.tmp")
         FileOutputStream(tmp).use { stream ->
             val out = DataOutputStream(stream)
-            out.writeInt(1)
+            out.writeInt(2)
             out.writeUTF(n.title)
             out.writeUTF(n.folder)
             out.writeInt(n.pages.size)
             for (p in n.pages) {
-                out.writeLong(p.id); out.writeByte(p.paper.ordinal); out.writeInt(p.pdfPage); out.writeFloat(p.aspect)
+                out.writeLong(p.id); out.writeByte(p.paper.ordinal); out.writeInt(p.pdfPage); out.writeFloat(p.aspect); out.writeUTF(p.title)
             }
             out.flush()
             stream.fd.sync()
@@ -80,11 +108,13 @@ class Library(private val root: File) {
     }
 
     private fun read(file: File, id: String): Notebook = DataInputStream(file.inputStream().buffered()).use { i ->
-        require(i.readInt() == 1)
+        val version = i.readInt()
+        require(version == 1 || version == 2)
         val title = i.readUTF()
         val folder = i.readUTF()
         val pages = List(i.readInt()) {
-            PageInfo(i.readLong(), Paper.entries[i.readByte().toInt()], i.readInt(), i.readFloat())
+            PageInfo(i.readLong(), Paper.entries[i.readByte().toInt()], i.readInt(), i.readFloat(),
+                if (version >= 2) i.readUTF() else "")
         }
         Notebook(id, title, folder, pages)
     }

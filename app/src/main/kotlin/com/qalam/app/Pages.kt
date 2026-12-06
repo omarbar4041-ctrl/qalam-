@@ -34,7 +34,7 @@ fun thumbnail(library: Library, notebook: String, info: PageInfo, w: Int = 300):
 }
 
 @Composable
-fun PagePicker(library: Library, notebook: Notebook, current: Int, pick: (Int) -> Unit, close: () -> Unit) = AlertDialog(
+fun PagePicker(library: Library, notebook: Notebook, current: Int, pick: (Int) -> Unit, move: (Int) -> Unit, close: () -> Unit) = AlertDialog(
     onDismissRequest = close,
     title = { Text("اختار الصفحة") },
     text = {
@@ -52,4 +52,10 @@ fun PagePicker(library: Library, notebook: Notebook, current: Int, pick: (Int) -
         }
     },
     confirmButton = { TextButton(onClick = close) { Text("إغلاق") } },
+    dismissButton = {
+        Row {
+            TextButton(onClick = { move(current - 1) }, enabled = current > 0) { Text("قدّم الصفحة") }
+            TextButton(onClick = { move(current + 1) }, enabled = current < notebook.pages.lastIndex) { Text("أخّر الصفحة") }
+        }
+    },
 )

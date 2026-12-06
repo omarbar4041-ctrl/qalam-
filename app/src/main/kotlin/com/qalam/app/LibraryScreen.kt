@@ -136,7 +136,8 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     Surface(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(
-                Modifier.width(168.dp).fillMaxHeight().background(BarColor).verticalScroll(rememberScrollState()).padding(12.dp),
+                Modifier.padding(12.dp).width(176.dp).fillMaxHeight().clip(androidx.compose.foundation.shape.RoundedCornerShape(30.dp))
+                    .background(BarColor).verticalScroll(rememberScrollState()).padding(12.dp),
                 Arrangement.spacedBy(4.dp),
             ) {
                 Text("قلم", Modifier.padding(8.dp), color = Accent, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
@@ -209,7 +210,7 @@ private fun SideItem(label: String, selected: Boolean, onClick: () -> Unit) = Te
     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
         .background(if (selected) Accent else Color.Transparent)
         .clickable(onClick = onClick).padding(12.dp),
-    color = if (selected) BarColor else BarContent,
+    color = if (selected) Color.White else BarContent,
 )
 
 /** Looks like a closed notebook; the folder decides the cover colour. */
@@ -218,8 +219,9 @@ private fun NotebookCard(n: Notebook, open: () -> Unit, delete: () -> Unit) {
     val cover = Color(coverColors[Math.floorMod(n.folder.ifBlank { n.title }.hashCode(), coverColors.size)])
     Column {
         Column(
-            Modifier.fillMaxWidth().aspectRatio(0.75f).clip(MaterialTheme.shapes.medium)
-                .background(cover).clickable(onClick = open).padding(14.dp),
+            Modifier.fillMaxWidth().aspectRatio(0.75f).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(cover, cover.copy(alpha = 0.78f))))
+                .clickable(onClick = open).padding(14.dp),
             Arrangement.SpaceBetween,
         ) {
             Text(n.folder.ifBlank { "بدون مجلد" }, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)

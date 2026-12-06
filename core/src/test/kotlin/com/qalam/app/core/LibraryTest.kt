@@ -41,6 +41,22 @@ class LibraryTest {
         assertEquals(Paper.GRID, lib.setPaper(n, 1, Paper.GRID).pages[1].paper)
     }
 
+    @Test fun movingTitlingAndCopyingPages() {
+        val lib = library()
+        var a = lib.create("a", "f", Paper.WHITE)
+        a = lib.addPage(a, 0, Paper.GRID)
+        a = lib.setTitle(a, 1, " مقدمة ")
+        a = lib.movePage(a, 1, 0)
+        assertEquals(listOf(2L, 1L), a.pages.map { it.id })
+        assertEquals("مقدمة", lib.list().first { it.id == a.id }.pages[0].title)
+        lib.journalFile(a.id, 2).writeText("x")
+        val b = lib.create("b", "f", Paper.WHITE)
+        val copy = lib.copyPageTo(a, 0, b.id)
+        assertEquals(2, copy.pages.size)
+        assertEquals("x", lib.journalFile(b.id, 2).readText())
+        assertEquals(Paper.GRID, copy.pages[1].paper)
+    }
+
     @Test fun damagedNotebookDoesNotHideOthers() {
         val lib = library()
         val good = lib.create("a", "", Paper.WHITE)

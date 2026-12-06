@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,34 +31,34 @@ fun BoxScope.Bubble(
     var y by remember { mutableFloatStateOf(0f) }
     var open by remember { mutableStateOf(false) }
     Column(
-        Modifier.align(Alignment.CenterStart).offset { IntOffset(x.roundToInt(), y.roundToInt()) }.padding(10.dp),
+        Modifier.align(Alignment.CenterStart).absoluteOffset { IntOffset(x.roundToInt(), y.roundToInt()) }.padding(8.dp),
         Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            Modifier.size(52.dp).background(Color.White, CircleShape).border(3.dp, Accent, CircleShape).padding(6.dp)
+            Modifier.size(40.dp).shadow(6.dp, CircleShape).background(Color.White, CircleShape).border(2.dp, Accent, CircleShape).padding(5.dp)
                 .background(color, CircleShape)
                 .pointerInput(Unit) { detectDragGestures { c, d -> c.consume(); x += d.x; y += d.y } }
                 .pointerInput(Unit) { detectTapGestures { open = !open } }
         )
         if (open) Surface(shape = MaterialTheme.shapes.large, shadowElevation = 8.dp, color = BarColor) {
-            Column(Modifier.padding(8.dp).width(220.dp), Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(6.dp).width(184.dp), Arrangement.spacedBy(6.dp)) {
                 tools.chunked(5).forEach { row ->
                     Row {
                         row.forEach { (t, icon, name) ->
                             Box(
-                                Modifier.size(40.dp).clickable { onTool(t) }
+                                Modifier.size(34.dp).clickable { onTool(t) }
                                     .background(if (t == tool) Accent else Color.Transparent, MaterialTheme.shapes.small),
                                 Alignment.Center,
-                            ) { Icon(icon, name, Modifier.size(22.dp), tint = if (t == tool) BarColor else BarContent) }
+                            ) { Icon(icon, name, Modifier.size(20.dp), tint = if (t == tool) Color.White else BarContent) }
                         }
                     }
                 }
                 colors.chunked(6).forEach { row ->
                     Row {
                         row.forEach { c ->
-                            Box(Modifier.size(36.dp).clickable { onColor(c) }.padding(4.dp)
+                            Box(Modifier.size(30.dp).clickable { onColor(c) }.padding(3.dp)
                                 .border(if (c == color) 3.dp else 1.dp, if (c == color) Accent else Color.Gray, CircleShape)
-                                .padding(3.dp).background(c, CircleShape))
+                                .padding(2.dp).background(c, CircleShape))
                         }
                     }
                 }
