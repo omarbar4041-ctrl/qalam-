@@ -24,6 +24,9 @@ class Library(private val root: File) {
         .mapNotNull { runCatching { read(File(it, "meta"), it.name) }.getOrNull() }
         .sortedWith(compareBy<Notebook>({ it.folder }, { it.title }))
 
+    /** When something in the notebook was last written. */
+    fun modified(n: Notebook): Long = (dir(n.id).listFiles() ?: emptyArray()).maxOfOrNull { it.lastModified() } ?: 0L
+
     fun search(query: String) = list().filter { query.isBlank() || query.trim() in it.title || query.trim() in it.folder }
 
     fun create(title: String, folder: String, paper: Paper, id: String = newNotebookId()): Notebook =
