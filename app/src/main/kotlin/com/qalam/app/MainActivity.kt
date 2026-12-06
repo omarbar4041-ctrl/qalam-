@@ -367,7 +367,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     ActionRow("وضع علامة «مهم» تلمع بلمسة", close { markMode = true })
                     SectionTitle("الكتابة والمسح")
                     SwitchRow("الكتابة بالإصبع", finger) { finger = it }
-                    SwitchRow("المسح بالشخبطة", scribble) { scribble = it }
+                    Text("المسح بالشخبطة (لا يعمل مع الهايلايتر)", Modifier.padding(top = 8.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+                        Choice("إيقاف", !scribble) { scribble = false }
+                        listOf("قليلة", "متوسطة", "عالية").forEachIndexed { i, name ->
+                            Choice(name, scribble && scribbleLevel == i) { scribble = true; scribbleLevel = i }
+                        }
+                    }
                     SwitchRow("المسح بظهر اليد", hand) { hand = it }
                     SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
                     SectionTitle("الصفحات")

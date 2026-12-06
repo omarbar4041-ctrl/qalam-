@@ -727,7 +727,7 @@ class InkView(
             } else if (livePoints.isNotEmpty()) {
                 // end exactly where the pen lifted
                 lastRaw?.let { if (it != livePoints.last()) livePoints.add(it) }
-                val scratched = if (scribbleErases && Scribble.isScribble(livePoints, minSize = 16f / zoom, level = scribbleLevel)) {
+                val scratched = if (scribbleErases && liveTool != Tool.HIGHLIGHTER && Scribble.isScribble(livePoints, minSize = 16f / zoom, level = scribbleLevel)) {
                     Scribble.covered(current.strokes(), livePoints, liveTool)
                 } else emptyList()
                 if (scratched.isNotEmpty()) Change(scratched, emptyList())
