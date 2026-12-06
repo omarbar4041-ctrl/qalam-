@@ -15,6 +15,25 @@ import kotlin.math.sin
 
 const val PAGE_W = 1000f
 
+fun paperColor(paper: Paper) = when (paper) {
+    Paper.BLACKBOARD -> Color.rgb(28, 28, 30)
+    Paper.GREENBOARD -> Color.rgb(35, 78, 58)
+    else -> Color.WHITE
+}
+
+/** What to draw when a page is exported: the sheet, or for an infinite page the writing with a margin. */
+fun frameOf(info: PageInfo, strokes: List<Stroke>): RectF {
+    if (info.aspect > 0f) return RectF(0f, 0f, PAGE_W, PAGE_W * info.aspect)
+    val box = Selection.bounds(strokes) ?: return RectF(0f, 0f, PAGE_W, PAGE_W * 1.414f)
+    var l = box.left - 60f
+    var t = box.top - 60f
+    var r = box.right + 60f
+    var b = box.bottom + 60f
+    if (r - l < 700f) { val c = (l + r) / 2; l = c - 350f; r = c + 350f }
+    if (b - t < 500f) { val c = (t + b) / 2; t = c - 250f; b = c + 250f }
+    return RectF(l, t, r, b)
+}
+
 /** Draws in page coordinates. Not thread safe: use one instance per thread. */
 class Renderer {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -32,6 +51,9 @@ class Renderer {
 
     /** True while the stroke is still being drawn: no end taper, so nothing changes under the pen. */
     var live = false
+
+    /** The part of an infinite page being drawn; its paper and ruling fill exactly this. */
+    var view: RectF? = null
 
     fun page(
         canvas: Canvas, info: PageInfo, background: Bitmap?, strokes: List<Stroke>,
@@ -88,14 +110,12 @@ class Renderer {
     }
 
     private fun paper(canvas: Canvas, info: PageInfo, background: Bitmap?) {
-        val h = PAGE_W * info.aspect
+        val infinite = info.aspect <= 0f
+        val r = if (infinite) (view ?: RectF(0f, 0f, PAGE_W, PAGE_W * 1.414f)) else RectF(0f, 0f, PAGE_W, PAGE_W * info.aspect)
+        val h = r.bottom
         paint.style = Paint.Style.FILL
-        paint.color = when (info.paper) {
-            Paper.BLACKBOARD -> Color.rgb(28, 28, 30)
-            Paper.GREENBOARD -> Color.rgb(35, 78, 58)
-            else -> Color.WHITE
-        }
-        canvas.drawRect(0f, 0f, PAGE_W, h, paint)
+        paint.color = paperColor(info.paper)
+        canvas.drawRect(r, paint)
         if (background != null) {
             paint.color = Color.BLACK
             canvas.drawBitmap(background, null, RectF(0f, 0f, PAGE_W, h), paint)
@@ -104,6 +124,26 @@ class Renderer {
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1f
         paint.color = Color.rgb(190, 205, 225)
+        if (infinite) {
+            fun lines(gap: Float, offset: Float = 0f, vertical: Boolean = false) {
+                val lo = if (vertical) r.left else r.top
+                val hi = if (vertical) r.right else r.bottom
+                // zoomed far out the ruling would be a grey wash
+                if ((hi - lo) / gap > 300) return
+                var v = Math.floor(((lo - offset) / gap).toDouble()).toFloat() * gap + offset
+                while (v <= hi) {
+                    if (vertical) canvas.drawLine(v, r.top, v, r.bottom, paint) else canvas.drawLine(r.left, v, r.right, v, paint)
+                    v += gap
+                }
+            }
+            when (info.paper) {
+                Paper.LINED -> lines(50f)
+                Paper.CALLIGRAPHY -> { lines(80f); paint.color = Color.rgb(235, 200, 200); lines(80f, 50f) }
+                Paper.GRID -> { lines(40f); lines(40f, vertical = true) }
+                else -> {}
+            }
+            return
+        }
         fun rows(gap: Float) {
             var y = gap * 2
             while (y < h) { canvas.drawLine(0f, y, PAGE_W, y, paint); y += gap }
@@ -318,15 +358,19 @@ object Pdf {
         try {
             val renderer = Renderer().apply { images = images(library, notebook.id) }
             notebook.pages.forEachIndexed { i, info ->
-                val w = 595
-                val size = PdfDocument.PageInfo.Builder(w, (w * info.aspect).toInt(), i + 1).create()
-                val page = document.startPage(size)
-                page.canvas.scale(w / PAGE_W, w / PAGE_W)
                 val strokes = Journal(library.journalFile(notebook.id, info.id)).load().strokes()
+                val frame = frameOf(info, strokes)
+                val w = 595
+                val k = w / frame.width()
+                val size = PdfDocument.PageInfo.Builder(w, (frame.height() * k).toInt().coerceIn(1, 14000), i + 1).create()
+                val page = document.startPage(size)
+                page.canvas.scale(k, k)
+                page.canvas.translate(-frame.left, -frame.top)
+                renderer.view = frame
                 // the student's summary shows the answers, so it leaves the covers out
                 renderer.page(page.canvas, info, background(library, notebook.id, info, 1200), strokes,
                     covers = watermark.isEmpty())
-                if (watermark.isNotEmpty()) mark(page.canvas, watermark, PAGE_W * info.aspect)
+                if (watermark.isNotEmpty()) mark(page.canvas, watermark, frame)
                 document.finishPage(page)
             }
             document.writeTo(out)
@@ -335,25 +379,28 @@ object Pdf {
         }
     }
 
-    private fun mark(canvas: Canvas, name: String, height: Float) {
+    private fun mark(canvas: Canvas, name: String, frame: RectF) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(45, 120, 120, 120)
             textAlign = Paint.Align.CENTER
             textSize = 80f
         }
         canvas.save()
-        canvas.rotate(-35f, PAGE_W / 2, height / 2)
-        canvas.drawText(name, PAGE_W / 2, height / 2, paint)
+        canvas.rotate(-35f, frame.centerX(), frame.centerY())
+        canvas.drawText(name, frame.centerX(), frame.centerY(), paint)
         canvas.restore()
     }
 
     fun exportImage(library: Library, notebook: String, info: PageInfo, out: OutputStream) {
-        val w = 2000
-        val bitmap = Bitmap.createBitmap(w, (w * info.aspect).toInt(), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.scale(w / PAGE_W, w / PAGE_W)
         val strokes = Journal(library.journalFile(notebook, info.id)).load().strokes()
-        Renderer().apply { images = images(library, notebook) }.page(canvas, info, background(library, notebook, info), strokes)
+        val frame = frameOf(info, strokes)
+        val k = minOf(2000f / frame.width(), 12000f / frame.height())
+        val bitmap = Bitmap.createBitmap((frame.width() * k).toInt().coerceAtLeast(1), (frame.height() * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(k, k)
+        canvas.translate(-frame.left, -frame.top)
+        Renderer().apply { images = images(library, notebook); view = frame }
+            .page(canvas, info, background(library, notebook, info), strokes)
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         bitmap.recycle()
     }

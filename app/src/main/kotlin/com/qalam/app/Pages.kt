@@ -31,11 +31,14 @@ suspend fun <T> onWriter(block: () -> T): Result<T> = suspendCoroutine { c ->
 }
 
 fun thumbnail(library: Library, notebook: String, info: PageInfo, w: Int = 300): Bitmap {
-    val bitmap = Bitmap.createBitmap(w, (w * info.aspect).toInt(), Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    canvas.scale(w / PAGE_W, w / PAGE_W)
     val strokes = Journal(library.journalFile(notebook, info.id)).load().strokes()
-    Renderer().apply { images = Pdf.images(library, notebook) }
+    val frame = frameOf(info, strokes)
+    val k = w / frame.width()
+    val bitmap = Bitmap.createBitmap(w, (frame.height() * k).toInt().coerceIn(1, w * 6), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.scale(k, k)
+    canvas.translate(-frame.left, -frame.top)
+    Renderer().apply { images = Pdf.images(library, notebook); view = frame }
         .page(canvas, info, Pdf.background(library, notebook, info, 600), strokes)
     return bitmap
 }
@@ -61,10 +64,10 @@ fun BoxScope.PagesBar(library: Library, notebook: Notebook, current: Int, pick: 
                     val image by produceState<Bitmap?>(null, info.id) { value = onWriter { thumbnail(library, notebook.id, info) }.getOrNull() }
                     Column(Modifier.clickable { pick(i); close() }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
-                            Modifier.size(96.dp, (96 * info.aspect).dp).clip(RoundedCornerShape(12.dp))
+                            Modifier.size(96.dp, (96 * (if (info.aspect > 0f) info.aspect else 1.3f)).dp).clip(RoundedCornerShape(12.dp))
                                 .background(Color.White)
                                 .border(if (i == current) 3.dp else 1.dp, if (i == current) Accent else BarContent.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
-                        ) { image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) } }
+                        ) { image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit) } }
                         Text(info.title.ifBlank { "${i + 1}" }, color = if (i == current) Accent else BarContent, maxLines = 1)
                     }
                 }

@@ -12,6 +12,9 @@ enum class Paper { WHITE, LINED, GRID, CALLIGRAPHY, BLACKBOARD, GREENBOARD }
 /** [aspect] is height / width. [pdfPage] is -1 when the page has no PDF behind it. */
 data class PageInfo(val id: Long, val paper: Paper, val pdfPage: Int = -1, val aspect: Float = 1.414f, val title: String = "")
 
+/** A page with no fixed size: it goes on forever in every direction. */
+val PageInfo.infinite get() = aspect <= 0f
+
 data class Notebook(val id: String, val title: String, val folder: String, val pages: List<PageInfo>)
 
 /** One directory per notebook: a "meta" index, one journal per page, and an optional source.pdf. */
@@ -30,13 +33,13 @@ class Library(private val root: File) {
     fun search(query: String) = list().filter { query.isBlank() || query.trim() in it.title || query.trim() in it.folder }
 
     fun create(title: String, folder: String, paper: Paper, id: String = newNotebookId()): Notebook =
-        Notebook(id, title, folder, listOf(PageInfo(1, paper))).also(::save)
+        Notebook(id, title, folder, listOf(PageInfo(1, paper, aspect = 0f))).also(::save)
 
     fun newNotebookId() = "n" + System.currentTimeMillis().toString(36) + (0..999).random()
 
     fun addPage(n: Notebook, afterIndex: Int, paper: Paper): Notebook {
         val id = (n.pages.maxOfOrNull { it.id } ?: 0) + 1
-        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper)) }
+        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper, aspect = 0f)) }
         return n.copy(pages = pages).also(::save)
     }
 
@@ -74,6 +77,9 @@ class Library(private val root: File) {
         val page = PageInfo(id, if (source.pdfPage >= 0) Paper.WHITE else source.paper, -1, source.aspect, source.title)
         return target.copy(pages = target.pages + page).also(::save)
     }
+
+    fun setAspect(n: Notebook, index: Int, aspect: Float) =
+        n.copy(pages = n.pages.mapIndexed { i, p -> if (i == index && p.pdfPage < 0) p.copy(aspect = aspect) else p }).also(::save)
 
     fun setPaper(n: Notebook, index: Int, paper: Paper) =
         n.copy(pages = n.pages.mapIndexed { i, p -> if (i == index) p.copy(paper = paper) else p }).also(::save)

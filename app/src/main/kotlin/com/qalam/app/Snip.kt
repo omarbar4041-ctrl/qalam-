@@ -11,7 +11,8 @@ fun pasteOnNewPage(library: Library, notebook: Notebook, index: Int, picture: Bi
     val result = library.addPage(notebook, index, Paper.WHITE)
     val page = result.pages[index + 1]
     val ratio = picture.height.toFloat() / picture.width
-    val width = minOf(920f, (PAGE_W * page.aspect - 120f) / ratio)
+    val room = if (page.aspect > 0f) PAGE_W * page.aspect - 120f else 4000f
+    val width = minOf(920f, room / ratio)
     val left = (PAGE_W - width) / 2
     val image = Stroke(1, 1, Tool.IMAGE, 0, 1f,
         listOf(Point(left, 60f), Point(left + width, 60f + width * ratio)), name)

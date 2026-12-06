@@ -361,7 +361,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SwitchRow("التصميم الجديد (كبسولات عايمة)", !Ui.classic) { Ui.classic = !it; prefs.edit().putBoolean("classic", !it).apply() }
                     SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
                     SwitchRow("دائرة الأقلام والألوان", bubbleOn) { bubbleOn = it }
-                    SwitchRow("أشرطة تقليب الصفحات على الجانبين", flipOn) { flipOn = it }
+                    SwitchRow("أشرطة تحريك الصفحة على الجانبين", flipOn) { flipOn = it }
                     SwitchRow("مؤشر القراءة (شريط ملوّن تحرّكه)", pointerOn) { pointerOn = it }
                     ActionRow("وضع الصمت: إخفاء كل الأدوات (اسحب من الحافة العليا لإظهارها)", close { quiet = true })
                     ActionRow("وضع علامة «مهم» تلمع بلمسة", close { markMode = true })
@@ -374,6 +374,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     ActionRow("فهرس الدفتر وعناوين الصفحات", close { showIndex = true })
                     ActionRow("ترتيب الصفحات (تقديم وتأخير)", close { showPages = true })
                     ActionRow("نسخ هذه الصفحة إلى دفتر آخر", close { showCopy = true })
+                    if (info.pdfPage < 0 && info.aspect > 0f) ActionRow("تحويل هذه الصفحة إلى لانهائية (بدل حجم A4)", close {
+                        notebook = library.setAspect(notebook, index, 0f)
+                    })
                     ActionRow("صفحة سبورة جديدة", close {
                         notebook = library.addPage(notebook, index, Paper.BLACKBOARD)
                         go(index + 1)
@@ -497,8 +500,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         if (bubbleOn && !quiet) Bubble(
             tool, erasing, color, myColors.list.map { Color(it) },
             toolIcons.map { Triple(look(it.first), it.second, it.third) },
-            Offset(prefs.getFloat("bx", -1f), prefs.getFloat("by", -1f)),
-            { prefs.edit().putFloat("bx", it.x).putFloat("by", it.y).apply() },
+            width, { width = it },
+            Offset(prefs.getFloat("bfx", -1f), prefs.getFloat("bfy", -1f)),
+            { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
             { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
         )
         if (pointerOn) ReadingPointer()
@@ -514,7 +518,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             },
             Alignment.TopCenter,
         ) { Box(Modifier.padding(top = 6.dp).size(44.dp, 5.dp).background(Color.Gray.copy(alpha = 0.5f), RoundedCornerShape(3.dp))) }
-        if (flipOn && !quiet) FlipStrips { go(index + it) }
+        if (flipOn && !quiet) PanStrips { dx, dy -> view?.panBy(dx, dy) }
         if (showPages && !quiet) PagesBar(library, notebook, index, { go(it) }, { to ->
             notebook = library.movePage(notebook, index, to)
             index = to

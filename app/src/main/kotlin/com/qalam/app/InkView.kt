@@ -37,6 +37,30 @@ class InkView(
 ) : View(context) {
 
     private val pageH = PAGE_W * info.aspect
+    private val infinite = info.aspect <= 0f
+    private val deskColor get() = if (infinite) paperColor(info.paper) else DESK
+
+    /** The part of the page on screen, in page units. */
+    private fun viewRect() = RectF(-offX / scale, -offY / scale, (width - offX) / scale, (height - offY) / scale)
+
+    /** The whole sheet, or on an infinite page whatever is on screen now. */
+    private fun extent() = if (infinite) viewRect() else RectF(0f, 0f, PAGE_W, pageH)
+
+    private fun curtainRect(e: RectF) = RectF(e.left, e.bottom - e.height() * curtain, e.right, e.bottom)
+
+    private var panning = false
+    private val panEnd = Runnable { panning = false; cacheDirty = true; invalidate() }
+
+    /** Moves the page under the view while the pen stays as it is (used by the edge strips). */
+    fun panBy(dx: Float, dy: Float) {
+        offX += dx
+        offY += dy
+        clampOffset()
+        panning = true
+        removeCallbacks(panEnd)
+        postDelayed(panEnd, 160)
+        invalidate()
+    }
     private val renderer = Renderer().apply { images = Pdf.images(library, notebook) }
     private var backdrop: Bitmap? = null
 
@@ -311,6 +335,12 @@ class InkView(
 
     fun resetZoom() {
         zoom = 1f; offX = 0f; offY = 0f
+        if (infinite) {
+            // show where the writing is, or the origin on an empty page
+            val box = page?.strokes()?.let { Selection.bounds(it) }
+            offX = -minOf(0f, (box?.left ?: 0f) - 20f) * scale
+            offY = -minOf(0f, (box?.top ?: 0f) - 20f) * scale
+        }
         clampOffset()
         refresh()
     }
@@ -324,18 +354,19 @@ class InkView(
     }
 
     /** Far enough out to see the whole page. */
-    private val minZoom get() = minOf(1f, height / (pageH * fit)) * 0.9f
+    private val minZoom get() = if (infinite) 0.1f else minOf(1f, height / (pageH * fit)) * 0.9f
 
     private fun currentMatrix() = Matrix().apply { setScale(scale, scale); postTranslate(offX, offY) }
 
     private fun renderCache() {
         val bitmap = cache ?: return
         val canvas = Canvas(bitmap)
-        canvas.drawColor(DESK)
+        canvas.drawColor(deskColor)
         cacheMatrix.set(currentMatrix())
         canvas.concat(cacheMatrix)
         val strokes = eraseSession?.visible() ?: page?.strokes() ?: emptyList()
         val sharp = detail?.takeIf { cacheMatrix == detailMatrix }
+        renderer.view = if (infinite) viewRect() else null
         renderer.page(canvas, info, backdrop, strokes, revealed, detail = sharp, detailMatrix = cacheMatrix)
         points = strokes.sumOf { it.points.size }
         cacheDirty = false
@@ -348,8 +379,8 @@ class InkView(
             drawReplay(canvas, it)
             return
         }
-        if (cacheDirty && !gesture) renderCache()
-        if (gesture) {
+        if (cacheDirty && !gesture && !panning) renderCache()
+        if (gesture || panning) {
             drawGesture(canvas, bitmap)
             return
         }
@@ -368,29 +399,37 @@ class InkView(
         drawOverlay(canvas)
     }
 
-    /** The whole page fitted into another screen. */
+    private var audienceKey = ""
+
+    /** The whole page (on an infinite page: what the teacher is looking at) fitted into another screen. */
     fun drawForAudience(canvas: Canvas, w: Int, h: Int) {
-        if (w <= 0 || h <= 0) return
-        val k = minOf(w / PAGE_W, h / pageH)
-        val bw = (PAGE_W * k).toInt().coerceAtLeast(1)
-        val bh = (pageH * k).toInt().coerceAtLeast(1)
+        val e = extent()
+        if (w <= 0 || h <= 0 || e.width() <= 0f || e.height() <= 0f) return
+        val k = minOf(w / e.width(), h / e.height())
+        val bw = (e.width() * k).toInt().coerceAtLeast(1)
+        val bh = (e.height() * k).toInt().coerceAtLeast(1)
         var bitmap = audience
         if (bitmap == null || bitmap.width != bw || bitmap.height != bh) {
             bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
             audience = bitmap
             audienceVersion = -1
         }
-        if (audienceVersion != version) {
+        val key = if (infinite) "${e.left},${e.top},${e.right}" else ""
+        if (audienceVersion != version || audienceKey != key) {
             val c = Canvas(bitmap)
             c.scale(k, k)
+            c.translate(-e.left, -e.top)
+            renderer.view = if (infinite) e else null
             renderer.page(c, info, backdrop, eraseSession?.visible() ?: page?.strokes() ?: emptyList(), revealed)
             audienceVersion = version
+            audienceKey = key
         }
         canvas.save()
         canvas.translate((w - bw) / 2f, (h - bh) / 2f)
         canvas.clipRect(0, 0, bw, bh)
         canvas.drawBitmap(bitmap, 0f, 0f, null)
         canvas.scale(k, k)
+        canvas.translate(-e.left, -e.top)
         if (livePoints.isNotEmpty() && eraseSession == null) renderer.stroke(canvas, liveTool, color, penWidth, livePoints)
         drawFading(canvas)
         drawLiveLaser(canvas)
@@ -400,20 +439,22 @@ class InkView(
         if (curtain > 0f) {
             overlay.style = Paint.Style.FILL
             overlay.color = android.graphics.Color.rgb(55, 65, 81)
-            canvas.drawRect(0f, pageH * (1 - curtain), PAGE_W, pageH, overlay)
+            canvas.drawRect(curtainRect(e), overlay)
         }
         spot?.let {
+            val ring = e.width() + e.height()
             overlay.style = Paint.Style.STROKE
-            overlay.strokeWidth = (PAGE_W + pageH) * 2
+            overlay.strokeWidth = ring * 2
             overlay.color = android.graphics.Color.argb(190, 0, 0, 0)
-            canvas.drawCircle(it.x, it.y, 160f + PAGE_W + pageH, overlay)
+            canvas.drawCircle(it.x, it.y, 160f + ring, overlay)
         }
         canvas.restore()
     }
 
     private fun drawGesture(canvas: Canvas, bitmap: Bitmap) {
-        canvas.drawColor(DESK)
+        canvas.drawColor(deskColor)
         val strokes = page?.strokes() ?: emptyList()
+        renderer.view = if (infinite) viewRect() else null
         if (points < 60_000) {
             canvas.save()
             canvas.concat(currentMatrix())
@@ -457,9 +498,10 @@ class InkView(
     }
 
     private fun drawReplay(canvas: Canvas, all: List<Stroke>) {
-        canvas.drawColor(DESK)
+        canvas.drawColor(deskColor)
         canvas.save()
         canvas.concat(currentMatrix())
+        renderer.view = if (infinite) viewRect() else null
         var left = replayCount
         val shown = ArrayList<Stroke>()
         for (s in all) {
@@ -561,7 +603,7 @@ class InkView(
         if (curtain > 0f) {
             overlay.style = Paint.Style.FILL
             overlay.color = android.graphics.Color.rgb(55, 65, 81)
-            canvas.drawRect(0f, pageH * (1 - curtain), PAGE_W, pageH, overlay)
+            canvas.drawRect(curtainRect(extent()), overlay)
         }
         canvas.restore()
         val wiping = lastRaw
@@ -744,10 +786,12 @@ class InkView(
 
     /** Copies the rectangle (PDF, pictures and writing) into an image. The page is not changed. */
     private fun snip(a: Point, b: Point) {
-        val left = minOf(a.x, b.x).coerceIn(0f, PAGE_W)
-        val right = maxOf(a.x, b.x).coerceIn(0f, PAGE_W)
-        val top = minOf(a.y, b.y).coerceIn(0f, pageH)
-        val bottom = maxOf(a.y, b.y).coerceIn(0f, pageH)
+        fun cx(v: Float) = if (infinite) v else v.coerceIn(0f, PAGE_W)
+        fun cy(v: Float) = if (infinite) v else v.coerceIn(0f, pageH)
+        val left = cx(minOf(a.x, b.x))
+        val right = cx(maxOf(a.x, b.x))
+        val top = cy(minOf(a.y, b.y))
+        val bottom = cy(maxOf(a.y, b.y))
         if (right - left < 20f || bottom - top < 20f) return
         val k = minOf(3f, 2400f / maxOf(right - left, bottom - top))
         val w = ((right - left) * k).toInt()
@@ -762,7 +806,7 @@ class InkView(
                 val canvas = Canvas(bitmap)
                 val matrix = Matrix().apply { setScale(k, k); postTranslate(-left * k, -top * k) }
                 canvas.concat(matrix)
-                Renderer().apply { images = Pdf.images(library, notebook) }
+                Renderer().apply { images = Pdf.images(library, notebook); view = RectF(left, top, right, bottom) }
                     .page(canvas, info, null, strokes, shown, detail = pdf, detailMatrix = matrix)
                 bitmap
             }
@@ -830,6 +874,7 @@ class InkView(
     }
 
     private fun clampOffset() {
+        if (infinite) return
         // a page smaller than the screen stays centred
         val w = PAGE_W * scale
         val h = pageH * scale

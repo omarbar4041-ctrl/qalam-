@@ -15,10 +15,11 @@ import java.io.OutputStream
 object Video {
     fun export(library: Library, notebook: String, info: PageInfo, out: OutputStream, seconds: Int = 14, fps: Int = 15) {
         val w = 720
-        val h = (w * info.aspect).toInt() and 1.inv()
         val strokes = Journal(library.journalFile(notebook, info.id)).load().strokes().sortedBy { it.id }
+        val frame = frameOf(info, strokes)
+        val h = (w * frame.height() / frame.width()).toInt().coerceIn(2, 4000) and 1.inv()
         val total = strokes.sumOf { if (it.isBox) 3 else it.points.size }.coerceAtLeast(1)
-        val renderer = Renderer().apply { images = Pdf.images(library, notebook) }
+        val renderer = Renderer().apply { images = Pdf.images(library, notebook); view = frame }
         val background = Pdf.background(library, notebook, info, w)
 
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
@@ -69,7 +70,8 @@ object Video {
                 }
                 bitmap.eraseColor(Color.WHITE)
                 canvas.save()
-                canvas.scale(w / PAGE_W, w / PAGE_W)
+                canvas.scale(w / frame.width(), h / frame.height())
+                canvas.translate(-frame.left, -frame.top)
                 renderer.page(canvas, info, background, shown)
                 canvas.restore()
                 bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
