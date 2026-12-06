@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
@@ -175,7 +176,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                         Text("دفتر جديد", color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
-                items(shown, key = { it.id }) { n -> NotebookCard(n, { onOpen(n) }, { deleting = n }) }
+                items(shown, key = { it.id }) { n -> NotebookCard(library, n, { onOpen(n) }, { deleting = n }) }
             }
         }
     }
@@ -221,27 +222,44 @@ private fun SideItem(label: String, selected: Boolean, onClick: () -> Unit) = Te
     color = if (selected) Color.White else BarContent,
 )
 
-/** Looks like a closed notebook; the folder decides the cover colour. */
+private object Covers {
+    private val cache = android.util.LruCache<String, android.graphics.Bitmap>(24)
+    fun get(key: String): android.graphics.Bitmap? = cache.get(key)
+    fun put(key: String, bitmap: android.graphics.Bitmap) { cache.put(key, bitmap) }
+}
+
+/** The cover is the notebook's first page, with the name it was saved under. */
 @Composable
-private fun NotebookCard(n: Notebook, open: () -> Unit, delete: () -> Unit) {
-    val cover = Color(coverColors[Math.floorMod(n.folder.ifBlank { n.title }.hashCode(), coverColors.size)])
+private fun NotebookCard(library: Library, n: Notebook, open: () -> Unit, delete: () -> Unit) {
+    val first = n.pages.first()
+    val key = "${n.id}/${first.id}/${library.journalFile(n.id, first.id).lastModified()}/${first.paper}/${n.pages.size}"
+    val image by produceState(Covers.get(key), key) {
+        value = Covers.get(key)
+            ?: onWriter { thumbnail(library, n.id, first, 360) }.getOrNull()?.also { Covers.put(key, it) }
+    }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
     Column {
-        Column(
-            Modifier.fillMaxWidth().aspectRatio(0.75f)
-                .shadow(10.dp, androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(cover, cover.copy(alpha = 0.78f))))
-                .clickable(onClick = open).padding(14.dp),
-            Arrangement.SpaceBetween,
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(0.75f).shadow(10.dp, shape).clip(shape)
+                .background(Color.White).clickable(onClick = open),
         ) {
-            Text(n.folder.ifBlank { "بدون مجلد" }, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
-            Surface(Modifier.fillMaxWidth(), color = Color(0xFFF8F5EF), shape = MaterialTheme.shapes.small) {
-                Text(n.title, Modifier.padding(10.dp), color = Color(0xFF1D2426), maxLines = 3, style = MaterialTheme.typography.titleMedium)
+            image?.let {
+                androidx.compose.foundation.Image(
+                    it.asImageBitmap(), n.title, Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter,
+                )
             }
-            Text(paperNames[n.pages.first().paper].orEmpty(), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
         }
+        Text(
+            n.title, Modifier.padding(top = 10.dp), maxLines = 2, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleSmall,
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("الصفحات: ${n.pages.size}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            Text(
+                (if (n.folder.isBlank()) "" else n.folder + " · ") + "${n.pages.size} صفحة",
+                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             TextButton(onClick = delete) { Text("حذف") }
         }
     }

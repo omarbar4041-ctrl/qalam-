@@ -25,6 +25,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -37,8 +39,20 @@ import kotlin.math.sin
  * A small circle you can drag anywhere. Tap it and the pens fan out in an arc around it,
  * with the colours in a second arc behind them. The arcs always open towards the middle of the screen.
  */
+/** The app is laid out right to left; the bubble works in plain screen coordinates, so it is laid out left to right. */
 @Composable
 fun BoxScope.Bubble(
+    tool: Tool, erasing: Boolean, color: Color, colors: List<Color>, tools: List<Triple<Tool, ImageVector, String>>,
+    start: Offset, moved: (Offset) -> Unit,
+    onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
+) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    Box(Modifier.fillMaxSize()) {
+        BubbleBody(tool, erasing, color, colors, tools, start, moved, onTool, onEraser, onColor, onMore)
+    }
+}
+
+@Composable
+private fun BoxScope.BubbleBody(
     tool: Tool, erasing: Boolean, color: Color, colors: List<Color>, tools: List<Triple<Tool, ImageVector, String>>,
     start: Offset, moved: (Offset) -> Unit,
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,

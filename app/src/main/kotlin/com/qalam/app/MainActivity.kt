@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         useFastestRefreshRate()
         Ui.night = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("night", false)
+        Ui.classic = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("classic", true)
         setContent {
             QalamTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { App() }
@@ -195,9 +196,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
 
     Surface {
         Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    if (Ui.night) listOf(Color(0xFF191B28), Color(0xFF0D0E15)) else listOf(Color(0xFFF8F9FE), Color(0xFFE4E8F5)),
+            Modifier.fillMaxSize().then(
+                if (Ui.classic) Modifier else Modifier.background(
+                    Brush.verticalGradient(
+                        if (Ui.night) listOf(Color(0xFF191B28), Color(0xFF0D0E15)) else listOf(Color(0xFFF8F9FE), Color(0xFFE4E8F5)),
+                    ),
                 ),
             ),
         ) {
@@ -212,8 +215,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }
                 if (!quiet) CompositionLocalProvider(LocalContentColor provides BarContent) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.fillMaxWidth().then(
+                            if (Ui.classic) Modifier.background(BarColor).padding(horizontal = 6.dp)
+                            else Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(if (Ui.classic) 0.dp else 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Pill { ToolIcon(Icons.back, "دفاتري", onClick = onBack) }
@@ -288,9 +294,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO) { special = toggle(special, Special.LASSO); erasing = false }
                                 ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE) { special = toggle(special, Special.SHAPE); erasing = false }
                                 ToolIcon(Icons.laser, "ليزر", special == Special.LASER) { special = toggle(special, Special.LASER); erasing = false }
-                                TextButton(onClick = { arabic = !arabic }) {
-                                    Text("ع", style = MaterialTheme.typography.headlineSmall, color = if (arabic) Accent else BarContent)
-                                }
                                 Separator()
                                 myColors.list.forEachIndexed { i, value ->
                                     val c = Color(value)
@@ -355,6 +358,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 if (showSettings) SettingsDialog({ showSettings = false }) {
                     fun close(action: () -> Unit): () -> Unit = { showSettings = false; action() }
                     SectionTitle("الشاشة")
+                    SwitchRow("التصميم الجديد (كبسولات عايمة)", !Ui.classic) { Ui.classic = !it; prefs.edit().putBoolean("classic", !it).apply() }
                     SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
                     SwitchRow("دائرة الأقلام والألوان", bubbleOn) { bubbleOn = it }
                     SwitchRow("أشرطة تقليب الصفحات على الجانبين", flipOn) { flipOn = it }
@@ -393,7 +397,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             }
             Box(
                 Modifier.fillMaxWidth().weight(1f).then(
-                    if (presenting) Modifier
+                    if (presenting || Ui.classic) Modifier
                     else Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                         .shadow(12.dp, RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)),
                 ),
@@ -571,11 +575,13 @@ private fun Dock(content: @Composable RowScope.() -> Unit) = Surface(
 }
 
 @Composable
-private fun Pill(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Surface(
-    modifier,
-    shape = RoundedCornerShape(30.dp), color = BarColor.copy(alpha = 0.95f), contentColor = BarContent,
-    shadowElevation = 12.dp, border = BorderStroke(1.dp, BarContent.copy(alpha = 0.08f)), content = content,
-)
+private fun Pill(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (Ui.classic) Box(modifier) { content() } else Surface(
+        modifier,
+        shape = RoundedCornerShape(30.dp), color = BarColor.copy(alpha = 0.95f), contentColor = BarContent,
+        shadowElevation = 12.dp, border = BorderStroke(1.dp, BarContent.copy(alpha = 0.08f)), content = content,
+    )
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -583,13 +589,13 @@ private fun ToolIcon(
     icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, dot: Color? = null,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
-    Modifier.size(48.dp).padding(3.dp).clip(RoundedCornerShape(16.dp))
-        .background(if (selected) Accent.copy(alpha = 0.16f) else Color.Transparent)
+    Modifier.size(48.dp).padding(3.dp).clip(RoundedCornerShape(if (Ui.classic) 12.dp else 16.dp))
+        .background(if (!selected) Color.Transparent else if (Ui.classic) Accent else Accent.copy(alpha = 0.16f))
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {
-    Icon(icon, name, Modifier.size(24.dp), tint = if (selected) Accent else BarContent.copy(alpha = if (enabled) 1f else 0.35f))
-    if (dot != null) {
+    Icon(icon, name, Modifier.size(24.dp), tint = if (selected) (if (Ui.classic) BarColor else Accent) else BarContent.copy(alpha = if (enabled) 1f else 0.35f))
+    if (dot != null && !Ui.classic) {
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(9.dp).background(dot, CircleShape).border(1.5.dp, Color.White, CircleShape))
     }
 }

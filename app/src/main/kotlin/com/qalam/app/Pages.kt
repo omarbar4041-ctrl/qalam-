@@ -26,7 +26,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
 /** Runs on the same thread that writes the pages, so it never reads a half-written file. */
-private suspend fun <T> onWriter(block: () -> T): Result<T> = suspendCoroutine { c ->
+suspend fun <T> onWriter(block: () -> T): Result<T> = suspendCoroutine { c ->
     io.execute { c.resume(runCatching(block)) }
 }
 
