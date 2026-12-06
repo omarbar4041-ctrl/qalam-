@@ -119,13 +119,22 @@ class Renderer {
     }
 
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
+    /** Thin, smooth marker line like the teachers' recordings, with softly tapered ends. */
     private fun teacher(canvas: Canvas, width: Float, points: List<Point>) {
+        val total = (1 until points.size).sumOf {
+            hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
+        }.toFloat()
+        var travelled = 0f
         var smooth = 0f
         for (i in 1 until points.size) {
-            val wanted = width * 1.35f * (0.85f + points[i].pressure * 0.35f)
+            val a = points[i - 1]
+            val b = points[i]
+            travelled += hypot(b.x - a.x, b.y - a.y)
+            val wanted = width * 0.8f * (0.75f + b.pressure * 0.5f)
             smooth = if (i == 1) wanted else smooth * 0.9f + wanted * 0.1f
-            paint.strokeWidth = smooth
-            canvas.drawLine(points[i - 1].x, points[i - 1].y, points[i].x, points[i].y, paint)
+            val end = minOf(travelled, total - travelled)
+            paint.strokeWidth = smooth * if (total < 16f) 1f else (0.55f + 0.45f * end / 8f).coerceAtMost(1f)
+            canvas.drawLine(a.x, a.y, b.x, b.y, paint)
         }
     }
 

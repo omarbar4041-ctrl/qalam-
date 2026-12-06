@@ -37,6 +37,16 @@ class Library(private val root: File) {
         return n.copy(pages = pages).also(::save)
     }
 
+    fun duplicatePage(n: Notebook, index: Int): Notebook {
+        val source = n.pages[index]
+        val id = n.pages.maxOf { it.id } + 1
+        journalFile(n.id, source.id).takeIf { it.exists() }?.copyTo(journalFile(n.id, id), overwrite = true)
+        return n.copy(pages = n.pages.toMutableList().apply { add(index + 1, source.copy(id = id)) }).also(::save)
+    }
+
+    fun setPaper(n: Notebook, index: Int, paper: Paper) =
+        n.copy(pages = n.pages.mapIndexed { i, p -> if (i == index) p.copy(paper = paper) else p }).also(::save)
+
     /** A notebook always keeps at least one page. */
     fun deletePage(n: Notebook, index: Int): Notebook {
         if (n.pages.size <= 1 || index !in n.pages.indices) return n

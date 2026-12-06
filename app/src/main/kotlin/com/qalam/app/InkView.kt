@@ -50,6 +50,17 @@ class InkView(
     var eraseArea = false
     var eraserSize = 14f // radius in dp
     var onErased: () -> Unit = {}
+    var onEraseMiss: () -> Unit = {}
+
+    fun zoomTo(target: Float) {
+        val z = target.coerceIn(minZoom, 8f)
+        val k = z / zoom
+        offX = width / 2f - (width / 2f - offX) * k
+        offY = height / 2f - (height / 2f - offY) * k
+        zoom = z
+        clampOffset()
+        refresh()
+    }
     var onSnip: (Bitmap) -> Unit = {}
     var fingerDraws = false
     var scribbleErases = true
@@ -652,6 +663,7 @@ class InkView(
         val current = page
         val session = eraseSession
         var appended: Stroke? = null
+        val missed = !cancelled && handRadius == 0f && session != null && session.result().isEmpty
         val erased = !cancelled && handRadius == 0f &&
             (session != null && !session.result().isEmpty || gestureSpecial == Special.ERASE_AREA)
         // a short pen tap on a hidden answer reveals it instead of leaving a dot
@@ -696,6 +708,7 @@ class InkView(
         predicted = null
         val added = appended
         if (erased) onErased()
+        if (missed) onEraseMiss()
         if (added != null && drawOnCache(added)) {
             version++
             page?.let { onHistory(it.canUndo, it.canRedo) }
@@ -777,7 +790,7 @@ class InkView(
             Special.ERASE_AREA -> {
                 val gone = Selection.lasso(current.strokes().filter { eraseFilter.allows(it) }, points)
                 val change = Change(gone, emptyList())
-                if (!change.isEmpty) { current.commit(change); save(Op.Commit(change)) }
+                if (change.isEmpty) onEraseMiss() else { current.commit(change); save(Op.Commit(change)) }
             }
             Special.SNIP -> snip(points.first(), points.last())
             else -> {}

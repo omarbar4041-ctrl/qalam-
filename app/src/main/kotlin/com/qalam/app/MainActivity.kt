@@ -54,7 +54,7 @@ private fun ComponentActivity.useFastestRefreshRate() {
     window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
 }
 
-private val toolIcons = listOf(
+val toolIcons = listOf(
     Triple(Tool.INK, Icons.ink, "حبر"), Triple(Tool.BALLPOINT, Icons.ballpoint, "جاف"),
     Triple(Tool.PENCIL, Icons.pencil, "رصاص"), Triple(Tool.CALLIGRAPHY, Icons.calligraphy, "خط عربي"),
     Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر"),
@@ -73,7 +73,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         index = to.coerceIn(0, notebook.pages.lastIndex)
     }
     var tool by remember { mutableStateOf(Tool.TEACHER) }
-    var color by remember { mutableStateOf(Color.Black) }
+    var color by remember { mutableStateOf(Color(0xFF8B0F1A)) }
     var width by remember { mutableFloatStateOf(3f) }
     var smoothing by remember { mutableFloatStateOf(0.3f) }
     var erasing by remember { mutableStateOf(false) }
@@ -123,6 +123,103 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var arabic by remember { mutableStateOf(false) }
     var cameraOn by remember { mutableStateOf(false) }
     val toggleCamera = rememberCameraToggle(cameraOn) { cameraOn = it }
+    // every pen remembers its own colour
+    val toolColors = remember { mutableStateMapOf(Tool.HIGHLIGHTER to Color(0xFFFFD600), Tool.TEACHER to Color(0xFF8B0F1A)) }
+    fun selectTool(t: Tool) {
+        toolColors[tool] = color
+        tool = t
+        color = toolColors[t] ?: color
+        erasing = false
+        special = Special.NONE
+    }
+    var eraseMissReturns by remember { mutableStateOf(prefs.getBoolean("eraseMiss", false)) }
+    var confirm by remember { mutableStateOf(false) }
+    var showPages by remember { mutableStateOf(false) }
+    var showFeatures by remember { mutableStateOf(false) }
+    val pinned = remember { mutableStateListOf<String>().apply { addAll((prefs.getString("pinned", "bubble,flip") ?: "").split(',').filter { it.isNotBlank() }) } }
+    LaunchedEffect(pinned.toList(), eraseMissReturns) {
+        prefs.edit().putString("pinned", pinned.joinToString(",")).putBoolean("eraseMiss", eraseMissReturns).apply()
+    }
+    fun run(id: String) {
+        fun shape(s: Shape) { special = Special.SHAPE; shape = s; erasing = false }
+        fun special(s: Special) { special = toggle(special, s); erasing = false }
+        when (id) {
+            "pen_teacher" -> { teacherInk = true; selectTool(Tool.TEACHER) }
+            "pen_ink" -> { teacherInk = false; selectTool(Tool.INK) }
+            "pen_ball" -> selectTool(Tool.BALLPOINT)
+            "pen_pencil" -> selectTool(Tool.PENCIL)
+            "pen_cal" -> selectTool(Tool.CALLIGRAPHY)
+            "pen_hl" -> selectTool(Tool.HIGHLIGHTER)
+            "w_thin" -> width = 2f
+            "w_med" -> width = 4f
+            "w_thick" -> width = 8f
+            "d_light" -> { density = 0.2f; selectTool(Tool.HIGHLIGHTER) }
+            "d_strong" -> { density = 0.6f; selectTool(Tool.HIGHLIGHTER) }
+            "eraser" -> { erasing = true; special = Special.NONE }
+            "erase_part" -> { erasing = true; special = Special.NONE; eraseArea = false; partial = !partial }
+            "erase_area" -> { erasing = true; special = Special.NONE; eraseArea = true }
+            "erase_pen" -> { erasing = true; special = Special.NONE; eraseFilter = EraseFilter.PEN }
+            "erase_hl" -> { erasing = true; special = Special.NONE; eraseFilter = EraseFilter.HIGHLIGHTER }
+            "clear_page" -> clearing = true
+            "lasso" -> special(Special.LASSO)
+            "snip" -> special(Special.SNIP)
+            "shape_auto" -> shape(Shape.AUTO)
+            "shape_arrow" -> shape(Shape.ARROW)
+            "shape_bracket" -> shape(Shape.BRACKET)
+            "shape_link" -> shape(Shape.LINK)
+            "shape_table" -> shape(Shape.TABLE)
+            "shape_cover" -> shape(Shape.COVER)
+            "laser" -> special(Special.LASER)
+            "spot" -> special(Special.SPOTLIGHT)
+            "temp" -> special(Special.TEMP_INK)
+            "curtain" -> curtain = if (curtain > 0f) 0f else 0.75f
+            "undo" -> view?.undo()
+            "redo" -> view?.redo()
+            "fit" -> view?.resetZoom()
+            "zoom2" -> view?.zoomTo(2f)
+            "lock" -> lock = (lock + 1) % 3
+            "finger" -> finger = !finger
+            "scribble" -> scribble = !scribble
+            "hand" -> hand = !hand
+            "pages" -> showPages = true
+            "first" -> go(0)
+            "last" -> go(notebook.pages.lastIndex)
+            "new" -> { notebook = library.addPage(notebook, index, if (info.pdfPage < 0) info.paper else Paper.WHITE); go(index + 1) }
+            "dup" -> { notebook = library.duplicatePage(notebook, index); go(index + 1) }
+            "del" -> confirm = true
+            "paper" -> if (info.pdfPage < 0) {
+                notebook = library.setPaper(notebook, index, Paper.entries[(info.paper.ordinal + 1) % Paper.entries.size])
+            }
+            "tpl_parsing" -> view?.insertTemplate(Template.PARSING)
+            "tpl_mind" -> view?.insertTemplate(Template.MIND_MAP)
+            "tpl_verse" -> view?.insertTemplate(Template.VERSE)
+            "tpl_simile" -> view?.insertTemplate(Template.SIMILE)
+            "replay" -> view?.startReplay()
+            "pdf" -> exportPdf("${notebook.title}.pdf")
+            "png" -> exportPng("${notebook.title}-${index + 1}.png")
+            "present" -> presenting = true
+        }
+    }
+    fun active(id: String) = when (id) {
+        "pen_teacher" -> !erasing && special == Special.NONE && tool == Tool.TEACHER
+        "pen_ink" -> !erasing && special == Special.NONE && tool == Tool.INK
+        "pen_ball" -> !erasing && special == Special.NONE && tool == Tool.BALLPOINT
+        "pen_pencil" -> !erasing && special == Special.NONE && tool == Tool.PENCIL
+        "pen_cal" -> !erasing && special == Special.NONE && tool == Tool.CALLIGRAPHY
+        "pen_hl" -> !erasing && special == Special.NONE && tool == Tool.HIGHLIGHTER
+        "eraser" -> erasing
+        "lasso" -> special == Special.LASSO
+        "snip" -> special == Special.SNIP
+        "laser" -> special == Special.LASER
+        "spot" -> special == Special.SPOTLIGHT
+        "temp" -> special == Special.TEMP_INK
+        "curtain" -> curtain > 0f
+        "finger" -> finger
+        "scribble" -> scribble
+        "hand" -> hand
+        "lock" -> lock != 0
+        else -> false
+    }
     Immersive(presenting)
     ExternalScreen { view }
     LaunchedEffect(notebook.id, index) { RecordService.chapter("${notebook.title} - صفحة ${index + 1}") }
@@ -132,13 +229,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (!presenting) {
-                var confirm by remember { mutableStateOf(false) }
                 var menu by remember { mutableStateOf(false) }
                 var options by remember { mutableStateOf(false) }
                 val drawing = !erasing && special == Special.NONE
                 fun pen(t: Tool) {
                     // a second tap on the chosen tool opens its settings
-                    if (drawing && tool == t) options = true else { tool = t; erasing = false; special = Special.NONE }
+                    if (drawing && tool == t) options = true else selectTool(t)
                 }
                 CompositionLocalProvider(LocalContentColor provides BarContent) {
                     Row(
@@ -159,8 +255,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 Column(Modifier.width(280.dp).padding(horizontal = 16.dp)) {
                                     if (tool == Tool.INK || tool == Tool.TEACHER) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Choice("حبر المنصات", teacherInk) { teacherInk = true; tool = Tool.TEACHER }
-                                            Choice("حبر سائل", !teacherInk) { teacherInk = false; tool = Tool.INK }
+                                            Choice("حبر المنصات", teacherInk) { teacherInk = true; selectTool(Tool.TEACHER) }
+                                            Choice("حبر سائل", !teacherInk) { teacherInk = false; selectTool(Tool.INK) }
                                         }
                                     }
                                     Text("السمك")
@@ -196,6 +292,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         Slider(eraserSize, { eraserSize = it }, valueRange = 5f..60f)
                                     }
                                     Choice("ارجع للقلم بعد المسح", eraseReturns) { eraseReturns = !eraseReturns }
+                                    Choice("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = !eraseMissReturns }
                                     TextButton(onClick = { options = false; clearing = true }) { Text("امسح الصفحة كلها") }
                                 }
                             }
@@ -246,6 +343,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     { handSize = when (handSize) { 26f -> 65f; 36f -> 26f; 48f -> 36f; else -> 48f } },
                                     enabled = hand,
                                 )
+                                DropdownMenuItem({ Text("ابتكاراتي (+50)") }, pick { showFeatures = true })
                                 DropdownMenuItem({ Text("تصدير PDF") }, pick { exportPdf("${notebook.title}.pdf") })
                                 DropdownMenuItem({ Text("تصدير الصفحة صورة") }, pick { exportPng("${notebook.title}-${index + 1}.png") })
                                 DropdownMenuItem({ Text("حذف الصفحة") }, pick { confirm = true }, enabled = notebook.pages.size > 1)
@@ -256,6 +354,23 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 deletingColor?.let { gone ->
                     Confirm("حذف هذا اللون من الشريط؟", { deletingColor = null }) { myColors.remove(gone) }
                 }
+                if (showPages) PagePicker(library, notebook, index, { go(it) }) { showPages = false }
+                if (showFeatures) AlertDialog(
+                    onDismissRequest = { showFeatures = false },
+                    title = { Text("ابتكاراتي: علّم اللي عايزه") },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            allFeatures.forEach { f ->
+                                Row(Modifier.fillMaxWidth().clickable { if (f.id in pinned) pinned.remove(f.id) else pinned.add(f.id) },
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(f.id in pinned, { if (it) pinned.add(f.id) else pinned.remove(f.id) })
+                                    Text(f.title)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showFeatures = false }) { Text("تم") } },
+                )
                 if (clearing) Confirm("مسح كل الكتابة في هذه الصفحة؟ (التراجع يرجّعها)", { clearing = false }) { view?.clearPage() }
                 if (confirm) Confirm("حذف هذه الصفحة نهائياً؟", { confirm = false }) {
                     val gone = index
@@ -265,7 +380,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
-            key(notebook.id, info.id) {
+            key(notebook.id, info.id, info.paper) {
             DisposableEffect(Unit) { hasSelection = false; curtain = 0f; onDispose {} }
             AndroidView(
                 modifier = Modifier.fillMaxSize().clipToBounds(),
@@ -285,6 +400,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.eraseFilter = eraseFilter
                     it.eraseArea = eraseArea
                     it.eraserSize = eraserSize
+                    it.onEraseMiss = { if (eraseMissReturns) { erasing = false; special = Special.NONE } }
                     it.onErased = { if (eraseReturns) erasing = false }
                     it.onSnip = { picture ->
                         val from = notebook
@@ -320,6 +436,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             )
             }
             Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) {
+                if (pinned.any { id -> allFeatures.any { it.id == id && it.bar } }) Dock {
+                    allFeatures.filter { it.bar && it.id in pinned }.forEach { f -> Choice(f.title, active(f.id)) { run(f.id) } }
+                }
                 // laser controls stay available while presenting
                 if (special == Special.LASER) Dock {
                     Choice("خط", laserTrail) { laserTrail = true }
@@ -355,6 +474,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             }
             }
         }
+        if ("bubble" in pinned) Bubble(
+            tool, color, myColors.list.map { Color(it) },
+            toolIcons.map { Triple(if (it.first == Tool.INK && teacherInk) Tool.TEACHER else it.first, it.second, it.third) },
+            { selectTool(it) }, { color = it },
+        )
+        if ("flip" in pinned) FlipStrip({ go(index + it) }, { showPages = true })
         if (cameraOn) CameraWindow()
         if (presenting) FloatingBar {
             RecordButtons()

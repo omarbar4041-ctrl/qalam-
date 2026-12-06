@@ -31,6 +31,16 @@ class LibraryTest {
         assertEquals(1, n.pages.size)
     }
 
+    @Test fun duplicateCopiesWriting() {
+        val lib = library()
+        var n = lib.create("a", "b", Paper.WHITE)
+        lib.journalFile(n.id, 1).writeText("x")
+        n = lib.duplicatePage(n, 0)
+        assertEquals(listOf(1L, 2L), n.pages.map { it.id })
+        assertEquals("x", lib.journalFile(n.id, 2).readText())
+        assertEquals(Paper.GRID, lib.setPaper(n, 1, Paper.GRID).pages[1].paper)
+    }
+
     @Test fun damagedNotebookDoesNotHideOthers() {
         val lib = library()
         val good = lib.create("a", "", Paper.WHITE)
