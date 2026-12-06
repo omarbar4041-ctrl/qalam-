@@ -357,10 +357,10 @@ class InkView(
         if (livePoints.isNotEmpty() && eraseSession == null) {
             canvas.save()
             canvas.concat(currentMatrix())
-            val shown = predicted?.let { livePoints + it } ?: livePoints
             renderer.step = 3f
             renderer.live = true
-            renderer.stroke(canvas, liveTool, color, penWidth, shown)
+            renderer.stroke(canvas, liveTool, color, penWidth, livePoints)
+            predicted?.let { if (liveTool != Tool.HIGHLIGHTER) renderer.tip(canvas, color, penWidth, livePoints.last(), it) }
             renderer.step = 1.5f
             renderer.live = false
             canvas.restore()
@@ -655,7 +655,10 @@ class InkView(
         } else {
             val smooth = smoother.add(p)
             livePoints.add(smooth)
-            predicted = lastRaw?.let { Predictor.predict(it, lastTime, p, time, maxDistance = 20f / zoom) }
+            // at touch-down the direction is only noise, so predict once the pen has really moved
+            val first = livePoints[0]
+            predicted = if (livePoints.size < 5 || hypot(p.x - first.x, p.y - first.y) < 10f / scale) null
+            else lastRaw?.let { Predictor.predict(it, lastTime, p, time, maxDistance = 20f / zoom) }
         }
         lastRaw = p
         lastTime = time

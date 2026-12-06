@@ -7,6 +7,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,28 +41,34 @@ fun thumbnail(library: Library, notebook: String, info: PageInfo, w: Int = 300):
 }
 
 @Composable
-fun PagePicker(library: Library, notebook: Notebook, current: Int, pick: (Int) -> Unit, move: (Int) -> Unit, close: () -> Unit) = AlertDialog(
-    onDismissRequest = close,
-    title = { Text("اختار الصفحة") },
-    text = {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(notebook.pages, key = { _, p -> p.id }) { i, info ->
-                val image by produceState<Bitmap?>(null, info.id) { value = onWriter { thumbnail(library, notebook.id, info) }.getOrNull() }
-                Column(Modifier.clickable { pick(i); close() }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier.size(110.dp, (110 * info.aspect).dp)
-                            .border(if (i == current) 3.dp else 1.dp, if (i == current) Accent else MaterialTheme.colorScheme.outline),
-                    ) { image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) } }
-                    Text("${i + 1}")
+fun BoxScope.PagesBar(library: Library, notebook: Notebook, current: Int, pick: (Int) -> Unit, move: (Int) -> Unit, close: () -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(current) { state.animateScrollToItem(current) }
+    Surface(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
+        shape = RoundedCornerShape(30.dp), color = BarColor, contentColor = BarContent, shadowElevation = 18.dp,
+        border = BorderStroke(1.dp, BarContent.copy(alpha = 0.08f)),
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("الصفحات", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                TextButton(onClick = { move(current - 1) }, enabled = current > 0) { Text("قدّم الصفحة") }
+                TextButton(onClick = { move(current + 1) }, enabled = current < notebook.pages.lastIndex) { Text("أخّر الصفحة") }
+                TextButton(onClick = close) { Text("إغلاق") }
+            }
+            LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(notebook.pages, key = { _, p -> p.id }) { i, info ->
+                    val image by produceState<Bitmap?>(null, info.id) { value = onWriter { thumbnail(library, notebook.id, info) }.getOrNull() }
+                    Column(Modifier.clickable { pick(i); close() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier.size(96.dp, (96 * info.aspect).dp).clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .border(if (i == current) 3.dp else 1.dp, if (i == current) Accent else BarContent.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
+                        ) { image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) } }
+                        Text(info.title.ifBlank { "${i + 1}" }, color = if (i == current) Accent else BarContent, maxLines = 1)
+                    }
                 }
             }
         }
-    },
-    confirmButton = { TextButton(onClick = close) { Text("إغلاق") } },
-    dismissButton = {
-        Row {
-            TextButton(onClick = { move(current - 1) }, enabled = current > 0) { Text("قدّم الصفحة") }
-            TextButton(onClick = { move(current + 1) }, enabled = current < notebook.pages.lastIndex) { Text("أخّر الصفحة") }
-        }
-    },
-)
+    }
+}

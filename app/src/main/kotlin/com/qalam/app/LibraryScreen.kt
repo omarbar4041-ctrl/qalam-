@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
@@ -134,40 +136,46 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     val shown = notebooks.filter { group == null || it.folder == group }
 
     Surface(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Column(
-                Modifier.padding(12.dp).width(176.dp).fillMaxHeight().clip(androidx.compose.foundation.shape.RoundedCornerShape(30.dp))
-                    .background(BarColor).verticalScroll(rememberScrollState()).padding(12.dp),
-                Arrangement.spacedBy(4.dp),
-            ) {
-                Text("قلم", Modifier.padding(8.dp), color = Accent, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                SideItem("كل الدفاتر", group == null) { group = null }
-                folders.forEach { f -> SideItem(f, group == f) { group = f } }
-                Spacer(Modifier.height(24.dp))
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp), Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.padding(top = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Text(
+                    "قلم",
+                    style = androidx.compose.ui.text.TextStyle(
+                        brush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFFF6B4A), Color(0xFF7B61FF))),
+                        fontSize = 42.sp, fontWeight = FontWeight.Bold,
+                    ),
+                )
+                OutlinedTextField(
+                    query, { query = it }, Modifier.weight(1f), placeholder = { Text("ابحث في دفاترك") },
+                    singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(30.dp),
+                )
                 // the system file picker can save to Google Drive when it is installed
-                SideItem("نسخة احتياطية", false) { backup("qalam-backup-${java.time.LocalDate.now()}.zip") }
-                SideItem("استعادة نسخة", false) { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
+                FilledTonalButton(onClick = { backup("qalam-backup-${java.time.LocalDate.now()}.zip") }) { Text("نسخة احتياطية") }
+                FilledTonalButton(onClick = { restore.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("استعادة") }
             }
-            Column(Modifier.weight(1f).padding(18.dp), Arrangement.spacedBy(14.dp)) {
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("بحث") },
-                    singleLine = true, shape = MaterialTheme.shapes.large)
-                Text(group ?: "كل الدفاتر", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                LazyVerticalGrid(
-                    GridCells.Adaptive(150.dp), Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    item {
-                        Column(
-                            Modifier.fillMaxWidth().aspectRatio(0.75f).clip(MaterialTheme.shapes.medium)
-                                .background(MaterialTheme.colorScheme.primaryContainer).clickable { creating = true },
-                            Arrangement.Center, Alignment.CenterHorizontally,
-                        ) {
-                            Icon(Icons.plus, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("دفتر جديد", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                    items(shown, key = { it.id }) { n -> NotebookCard(n, { onOpen(n) }, { deleting = n }) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                FilterChip(group == null, { group = null }, { Text("كل الدفاتر") },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                folders.forEach { f ->
+                    FilterChip(group == f, { group = f }, { Text(f) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
                 }
+            }
+            LazyVerticalGrid(
+                GridCells.Adaptive(160.dp), Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().aspectRatio(0.75f)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer).clickable { creating = true },
+                        Arrangement.Center, Alignment.CenterHorizontally,
+                    ) {
+                        Icon(Icons.plus, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("دفتر جديد", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+                items(shown, key = { it.id }) { n -> NotebookCard(n, { onOpen(n) }, { deleting = n }) }
             }
         }
     }
@@ -219,7 +227,9 @@ private fun NotebookCard(n: Notebook, open: () -> Unit, delete: () -> Unit) {
     val cover = Color(coverColors[Math.floorMod(n.folder.ifBlank { n.title }.hashCode(), coverColors.size)])
     Column {
         Column(
-            Modifier.fillMaxWidth().aspectRatio(0.75f).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+            Modifier.fillMaxWidth().aspectRatio(0.75f)
+                .shadow(10.dp, androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(cover, cover.copy(alpha = 0.78f))))
                 .clickable(onClick = open).padding(14.dp),
             Arrangement.SpaceBetween,

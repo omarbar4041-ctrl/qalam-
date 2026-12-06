@@ -163,6 +163,14 @@ class Renderer {
         }
     }
 
+    /** The short predicted stretch ahead of the pen: a plain line that is never part of the curve. */
+    fun tip(canvas: Canvas, color: Int, width: Float, from: Point, to: Point) {
+        paint.color = color
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = width * 0.8f
+        canvas.drawLine(from.x, from.y, to.x, to.y, paint)
+    }
+
     fun stroke(canvas: Canvas, tool: Tool, color: Int, width: Float, points: List<Point>) {
         if (points.isEmpty()) return
         paint.color = color
@@ -227,7 +235,7 @@ class Renderer {
         }
         paint.style = Paint.Style.STROKE
         if (tool == Tool.TEACHER) {
-            teacher(canvas, width, Curve.smooth(Curve.steady(points), step))
+            teacher(canvas, width, Curve.smooth(if (live) points else Curve.steady(points), step))
             return
         }
         if (tool == Tool.INK) {
