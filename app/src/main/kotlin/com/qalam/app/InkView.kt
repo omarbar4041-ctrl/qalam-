@@ -87,6 +87,15 @@ class InkView(
         refresh()
     }
     var onSnip: (Bitmap) -> Unit = {}
+    var straightHighlighter = false
+    var onEdge: (Int, Float, Float) -> Unit = { _, _, _ -> }
+    private var edgeFired = false
+    private var carryZoom = 0f
+    private var carryX = 0f
+    private var carryDir = 0
+    fun carry(z: Float, x: Float, dir: Int) { carryZoom = z; carryX = x; carryDir = dir }
+    private fun shown(): List<Point> =
+        if (straightHighlighter && liveTool == Tool.HIGHLIGHTER && livePoints.size > 1) listOf(livePoints.first(), livePoints.last()) else livePoints
     var fingerDraws = false
     var scribbleErases = true
     var handErases = true
@@ -351,7 +360,16 @@ class InkView(
         cache?.recycle()
         cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         fit = w / PAGE_W
-        if (w != oldw) resetZoom() else { clampOffset(); refresh() }
+        if (w != oldw) {
+            resetZoom()
+            if (carryDir != 0 && !infinite) {
+                zoom = carryZoom
+                offX = carryX
+                offY = if (carryDir > 0) 0f else height - pageH * scale
+                carryDir = 0
+                clampOffset(); refresh()
+            }
+        } else { clampOffset(); refresh() }
     }
 
     /** Far enough out to see the whole page. */
@@ -391,7 +409,7 @@ class InkView(
             canvas.concat(currentMatrix())
             renderer.step = 3f
             renderer.live = true
-            renderer.stroke(canvas, liveTool, color, penWidth, livePoints)
+            renderer.stroke(canvas, liveTool, color, penWidth, shown())
             predicted?.let { if (liveTool != Tool.HIGHLIGHTER) renderer.tip(canvas, color, penWidth, livePoints.last(), it) }
             renderer.step = 1.5f
             renderer.live = false
@@ -431,7 +449,7 @@ class InkView(
         canvas.drawBitmap(bitmap, 0f, 0f, null)
         canvas.scale(k, k)
         canvas.translate(-e.left, -e.top)
-        if (livePoints.isNotEmpty() && eraseSession == null) renderer.stroke(canvas, liveTool, color, penWidth, livePoints)
+        if (livePoints.isNotEmpty() && eraseSession == null) renderer.stroke(canvas, liveTool, color, penWidth, shown())
         drawFading(canvas)
         drawLiveLaser(canvas)
         if (busy && gestureSpecial == Special.TEMP_INK) {
@@ -733,7 +751,7 @@ class InkView(
                 if (scratched.isNotEmpty()) Change(scratched, emptyList())
                 else {
                     val id = current.newId()
-                    Change(emptyList(), listOf(Stroke(id, id, liveTool, color, penWidth, livePoints.toList())))
+                    Change(emptyList(), listOf(Stroke(id, id, liveTool, color, penWidth, shown().toList())))
                 }
             } else null
             if (change != null && !change.isEmpty) {
@@ -866,6 +884,11 @@ class InkView(
             offX = x - (focusX - offX) * k
             offY = y - (focusY - offY) * k
             zoom = newZoom
+            if (!infinite && !edgeFired && pageH * scale > height) {
+                val over = 110f * resources.displayMetrics.density
+                if (offY < height - pageH * scale - over) { edgeFired = true; onEdge(1, zoom, offX) }
+                else if (offY > over) { edgeFired = true; onEdge(-1, zoom, offX) }
+            }
             clampOffset()
         }
         fingers = n
@@ -950,6 +973,7 @@ class InkView(
                 }
                 if (e.actionMasked == MotionEvent.ACTION_UP && gesture) {
                     gesture = false
+                    edgeFired = false
                     val tap = e.eventTime - gestureStart < 300 &&
                         travelled < 12f * resources.displayMetrics.density
                     refresh()

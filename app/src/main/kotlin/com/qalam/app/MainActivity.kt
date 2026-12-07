@@ -84,6 +84,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val exportPdf = rememberExporter("application/pdf") { Pdf.export(library, notebook, it) }
     val exportPng = rememberExporter("image/png") { Pdf.exportImage(library, notebook.id, notebook.pages[index], it) }
 
+    val carry = remember { floatArrayOf(0f, 0f, 0f) }
     fun go(to: Int) {
         index = to.coerceIn(0, notebook.pages.lastIndex)
     }
@@ -105,6 +106,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val paletteContext = LocalContext.current
     val myColors = rememberMyColors()
     var picking by remember { mutableStateOf(false) }
+    var straight by remember { mutableStateOf(prefs.getBoolean("straight", false)) }
     var density by remember { mutableFloatStateOf(prefs.getFloat("density", 0.35f)) }
     if (picking) ColorDialog(myColors, color, { picking = false }) {
         color = it
@@ -178,12 +180,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val exportVideo = rememberExporter("video/mp4") { Video.export(library, notebook.id, notebook.pages[index], it) }
     // everything the user sets is kept until the user changes it
     LaunchedEffect(tool, color, width, smoothing, density, partial, eraseFilter, eraseArea, eraserSize, eraseReturns,
-        teacherInk, calTool, finger, lock, pointerOn, toolColors.toMap()) {
+        teacherInk, calTool, finger, straight, lock, pointerOn, toolColors.toMap()) {
         prefs.edit().putString("tool", tool.name).putInt("color", color.toArgb()).putFloat("width", width)
             .putFloat("smoothing", smoothing).putFloat("density", density).putBoolean("partial", partial)
             .putString("eraseFilter", eraseFilter.name).putBoolean("eraseArea", eraseArea).putFloat("eraserSize", eraserSize)
             .putBoolean("eraseReturns", eraseReturns).putBoolean("teacherInk", teacherInk).putString("calTool", calTool.name)
-            .putBoolean("finger", finger).putInt("lock", lock).putBoolean("pointer", pointerOn)
+            .putBoolean("straight", straight).putBoolean("finger", finger).putInt("lock", lock).putBoolean("pointer", pointerOn)
             .putString("toolColors", toolColors.entries.joinToString(",") { "${it.key.name}:${it.value.toArgb()}" }).apply()
     }
     LaunchedEffect(bubbleOn, flipOn, eraseMissReturns) {
@@ -222,20 +224,22 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(if (Ui.classic) 0.dp else 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Pill { ToolIcon(Icons.back, "دفاتري", onClick = onBack) }
-                        Pill(Modifier.weight(1f)) {
+                        Pill(Modifier.fillMaxWidth()) {
                             Row(
                                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                ToolIcon(Icons.back, "دفاتري", onClick = onBack)
                                 Box {
                                     Row {
                                         toolIcons.forEach { (t, icon, name) ->
+                                            if (t == Tool.HIGHLIGHTER) ToolIcon(Icons.laser, "ليزر", special == Special.LASER) { special = toggle(special, Special.LASER); erasing = false }
                                             val real = look(t)
                                             val on = drawing && tool == real
                                             ToolIcon(icon, name, on, dot = if (on) color else null,
                                                 onLongClick = { selectTool(real); options = true }) { pen(real) }
                                         }
+                                        ToolIcon(Icons.finger, "الكتابة بالإصبع", finger) { finger = !finger }
                                     }
                                     DropdownMenu(options && !erasing, { options = false }) {
                                         Column(Modifier.width(280.dp).padding(horizontal = 16.dp)) {
@@ -259,6 +263,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                             if (tool == Tool.HIGHLIGHTER) {
                                                 Text("كثافة الهايلايتر: ${(density * 100).toInt()}%")
                                                 Slider(density, { density = it }, valueRange = 0.1f..0.85f)
+                                                Choice("خط مستقيم", straight) { straight = !straight }
                                             }
                                         }
                                     }
@@ -293,17 +298,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 ToolIcon(Icons.snip, "قص لصفحة جديدة", special == Special.SNIP) { special = toggle(special, Special.SNIP); erasing = false }
                                 ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO) { special = toggle(special, Special.LASSO); erasing = false }
                                 ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE) { special = toggle(special, Special.SHAPE); erasing = false }
-                                ToolIcon(Icons.laser, "ليزر", special == Special.LASER) { special = toggle(special, Special.LASER); erasing = false }
                                 Separator()
                                 myColors.list.forEachIndexed { i, value ->
                                     val c = Color(value)
                                     Swatch("لون ${i + 1}", c, color.toArgb() == value, { deletingColor = value }) { color = c }
                                 }
                                 ToolIcon(Icons.plus, "ألوان أكثر") { picking = true }
-                            }
-                        }
-                        Pill {
-                            Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Separator()
                                 TextButton(onClick = { lock = (lock + 1) % 3 }) {
                                     Text(listOf("زوم حر", "تحريك فقط", "مثبتة")[lock], color = if (lock == 0) BarContent else Accent)
                                 }
@@ -416,7 +417,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             AndroidView(
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 factory = { viewContext ->
-                    InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also { view = it }
+                    InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also {
+                        view = it
+                        if (carry[2] != 0f) { it.carry(carry[0], carry[1], carry[2].toInt()); carry[2] = 0f }
+                    }
                 },
                 update = {
                     it.tool = tool
@@ -450,6 +454,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         }
                     }
                     it.fingerDraws = finger
+                    it.straightHighlighter = straight
+                    it.onEdge = { dir, z, x ->
+                        val to = index + dir
+                        if (to in 0..notebook.pages.lastIndex) { carry[0] = z; carry[1] = x; carry[2] = dir.toFloat(); go(to) }
+                    }
                     it.lock = lock
                     it.scribbleErases = scribble
                     it.handErases = hand
@@ -524,7 +533,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             },
             Alignment.TopCenter,
         ) { Box(Modifier.padding(top = 6.dp).size(44.dp, 5.dp).background(Color.Gray.copy(alpha = 0.5f), RoundedCornerShape(3.dp))) }
-        if (flipOn && !quiet) PanStrips { dx, dy -> view?.panBy(dx, dy) }
+        if (flipOn && !quiet) PanStrips { dx, dy -> view?.panBy(-dx, -dy) }
         if (showPages && !quiet) PagesBar(library, notebook, index, { go(it) }, { to ->
             notebook = library.movePage(notebook, index, to)
             index = to

@@ -173,6 +173,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    FilledTonalButton(onClick = { importPdf.launch(arrayOf("application/pdf")) }, Modifier.padding(end = 8.dp)) { Text("إضافة ملف") }
                     Box {
                         Box(
                             Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
