@@ -84,7 +84,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val exportPdf = rememberExporter("application/pdf") { Pdf.export(library, notebook, it) }
     val exportPng = rememberExporter("image/png") { Pdf.exportImage(library, notebook.id, notebook.pages[index], it) }
 
-    val carry = remember { floatArrayOf(0f, 0f, 0f) }
+    val carry = remember { floatArrayOf(0f, 0f, 0f, 0f) }
     fun go(to: Int) {
         index = to.coerceIn(0, notebook.pages.lastIndex)
     }
@@ -419,7 +419,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 factory = { viewContext ->
                     InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also {
                         view = it
-                        if (carry[2] != 0f) { it.carry(carry[0], carry[1], carry[2].toInt()); carry[2] = 0f }
+                        if (carry[2] != 0f) { it.carry(carry[0], carry[1], carry[3], carry[2].toInt()); carry[2] = 0f }
                     }
                 },
                 update = {
@@ -455,9 +455,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     }
                     it.fingerDraws = finger
                     it.straightHighlighter = straight
-                    it.onEdge = { dir, z, x ->
+                    it.setNeighbors(notebook.pages.getOrNull(index - 1), notebook.pages.getOrNull(index + 1))
+                    it.onEdge = { dir, z, x, y ->
                         val to = index + dir
-                        if (to in 0..notebook.pages.lastIndex) { carry[0] = z; carry[1] = x; carry[2] = dir.toFloat(); go(to) }
+                        if (to in 0..notebook.pages.lastIndex) { carry[0] = z; carry[1] = x; carry[2] = dir.toFloat(); carry[3] = y; go(to) }
                     }
                     it.lock = lock
                     it.scribbleErases = scribble

@@ -28,6 +28,13 @@ private val DESK = android.graphics.Color.rgb(226, 228, 236)
 
 internal val io = Executors.newSingleThreadExecutor()
 
+private class Nb(val strokes: List<Stroke>, val backdrop: Bitmap?)
+
+/** Pages next to the open one, kept so scrolling into them is instant. */
+private val nbCache = object : LinkedHashMap<String, Nb>(8, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Nb>) = size > 4
+}
+
 @SuppressLint("ViewConstructor")
 class InkView(
     context: Context,
@@ -50,7 +57,7 @@ class InkView(
     private fun curtainRect(e: RectF) = RectF(e.left, e.bottom - e.height() * curtain, e.right, e.bottom)
 
     private var panning = false
-    private val panEnd = Runnable { panning = false; cacheDirty = true; invalidate() }
+    private val panEnd = Runnable { panning = false; cacheDirty = true; invalidate(); maybeSwitch() }
 
     /** Moves the page under the view while the pen stays as it is (used by the edge strips). */
     fun panBy(dx: Float, dy: Float) {
@@ -88,12 +95,81 @@ class InkView(
     }
     var onSnip: (Bitmap) -> Unit = {}
     var straightHighlighter = false
-    var onEdge: (Int, Float, Float) -> Unit = { _, _, _ -> }
-    private var edgeFired = false
+    var onEdge: (Int, Float, Float, Float) -> Unit = { _, _, _, _ -> }
     private var carryZoom = 0f
     private var carryX = 0f
+    private var carryY = 0f
     private var carryDir = 0
-    fun carry(z: Float, x: Float, dir: Int) { carryZoom = z; carryX = x; carryDir = dir }
+    fun carry(z: Float, x: Float, y: Float, dir: Int) { carryZoom = z; carryX = x; carryY = y; carryDir = dir }
+
+    // neighbouring pages shown above and below the open one, like one long sheet
+    private var prevInfo: PageInfo? = null
+    private var nextInfo: PageInfo? = null
+    private val gap = 14f
+    private val nbRenderer = Renderer().apply { images = Pdf.images(library, notebook) }
+    private fun nbKey(i: PageInfo) = "$notebook/${i.id}"
+
+    fun setNeighbors(p: PageInfo?, n: PageInfo?) {
+        if (infinite) return
+        val p2 = p?.takeIf { it.aspect > 0f }
+        val n2 = n?.takeIf { it.aspect > 0f }
+        if (p2?.id == prevInfo?.id && n2?.id == nextInfo?.id) return
+        prevInfo = p2
+        nextInfo = n2
+        for (i in listOfNotNull(p2, n2)) {
+            if (nbCache[nbKey(i)] != null) continue
+            io.execute {
+                val nb = runCatching {
+                    Nb(
+                        Journal(library.journalFile(notebook, i.id)).load().strokes(),
+                        if (i.pdfPage >= 0) Pdf.background(library, notebook, i, 600) else null,
+                    )
+                }.getOrNull() ?: return@execute
+                post { nbCache[nbKey(i)] = nb; cacheDirty = true; invalidate() }
+            }
+        }
+        clampOffset(); cacheDirty = true; invalidate()
+    }
+
+    private fun drawNeighbors(canvas: Canvas) {
+        if (infinite) return
+        val s = scale
+        prevInfo?.let { i ->
+            val top = -(PAGE_W * i.aspect + gap)
+            if (offY - gap * s > 0f) drawNb(canvas, i, top)
+        }
+        nextInfo?.let { i ->
+            val top = pageH + gap
+            if (offY + top * s < height) drawNb(canvas, i, top)
+        }
+    }
+
+    private fun drawNb(canvas: Canvas, i: PageInfo, top: Float) {
+        val nb = nbCache[nbKey(i)]
+        canvas.save()
+        canvas.translate(0f, top)
+        nbRenderer.view = null
+        nbRenderer.page(canvas, i, nb?.backdrop, nb?.strokes ?: emptyList())
+        canvas.restore()
+    }
+
+    /** After a scroll ends past the middle of the gap, the neighbour becomes the open page. */
+    private fun maybeSwitch() {
+        if (infinite || busy) return
+        val s = scale
+        nextInfo?.let {
+            val y = offY + (pageH + gap) * s
+            if (y < height * 0.5f) { handOver(1, y); return }
+        }
+        prevInfo?.let {
+            if (offY > height * 0.5f) { handOver(-1, offY - (PAGE_W * it.aspect + gap) * s); return }
+        }
+    }
+
+    private fun handOver(dir: Int, newOffY: Float) {
+        page?.let { nbCache[nbKey(info)] = Nb(it.strokes(), backdrop) }
+        onEdge(dir, zoom, offX, newOffY)
+    }
     private fun shown(): List<Point> =
         if (straightHighlighter && liveTool == Tool.HIGHLIGHTER && livePoints.size > 1) listOf(livePoints.first(), livePoints.last()) else livePoints
     var fingerDraws = false
@@ -319,6 +395,7 @@ class InkView(
     private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 
     private fun save(op: Op) {
+        nbCache.remove(nbKey(info))
         io.execute {
             runCatching { journal.append(op) }.onFailure { post { toast("تعذر الحفظ: ${it.message}") } }
         }
@@ -365,7 +442,7 @@ class InkView(
             if (carryDir != 0 && !infinite) {
                 zoom = carryZoom
                 offX = carryX
-                offY = if (carryDir > 0) 0f else height - pageH * scale
+                offY = carryY
                 carryDir = 0
                 clampOffset(); refresh()
             }
@@ -387,6 +464,7 @@ class InkView(
         val sharp = detail?.takeIf { cacheMatrix == detailMatrix }
         renderer.view = if (infinite) viewRect() else null
         renderer.page(canvas, info, backdrop, strokes, revealed, detail = sharp, detailMatrix = cacheMatrix)
+        drawNeighbors(canvas)
         points = strokes.sumOf { it.points.size }
         cacheDirty = false
         sharpenPdf()
@@ -478,6 +556,7 @@ class InkView(
             canvas.save()
             canvas.concat(currentMatrix())
             renderer.page(canvas, info, backdrop, strokes, revealed)
+            drawNeighbors(canvas)
             canvas.restore()
             return
         }
@@ -485,6 +564,7 @@ class InkView(
         canvas.save()
         canvas.concat(currentMatrix())
         renderer.page(canvas, info, backdrop, emptyList())
+        drawNeighbors(canvas)
         canvas.restore()
         val delta = Matrix()
         cacheMatrix.invert(delta)
@@ -884,11 +964,6 @@ class InkView(
             offX = x - (focusX - offX) * k
             offY = y - (focusY - offY) * k
             zoom = newZoom
-            if (!infinite && !edgeFired && pageH * scale > height) {
-                val over = 110f * resources.displayMetrics.density
-                if (offY < height - pageH * scale - over) { edgeFired = true; onEdge(1, zoom, offX) }
-                else if (offY > over) { edgeFired = true; onEdge(-1, zoom, offX) }
-            }
             clampOffset()
         }
         fingers = n
@@ -903,7 +978,13 @@ class InkView(
         val w = PAGE_W * scale
         val h = pageH * scale
         offX = if (w <= width) (width - w) / 2 else offX.coerceIn(width - w, 0f)
-        offY = if (h <= height) (height - h) / 2 else offY.coerceIn(height - h, 0f)
+        val s = scale
+        val up = prevInfo?.let { (PAGE_W * it.aspect + gap) * s } ?: 0f
+        val down = nextInfo?.let { (PAGE_W * it.aspect + gap) * s } ?: 0f
+        offY = if (h <= height) {
+            val c = (height - h) / 2
+            offY.coerceIn(c - down, c + up)
+        } else offY.coerceIn(height - h - down, up)
     }
 
     private fun isStylus(e: MotionEvent, i: Int) =
@@ -973,7 +1054,7 @@ class InkView(
                 }
                 if (e.actionMasked == MotionEvent.ACTION_UP && gesture) {
                     gesture = false
-                    edgeFired = false
+                    maybeSwitch()
                     val tap = e.eventTime - gestureStart < 300 &&
                         travelled < 12f * resources.displayMetrics.density
                     refresh()
