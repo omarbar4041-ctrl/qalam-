@@ -168,6 +168,18 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             }
         }
     }
+    // every pen also keeps its own thickness, smoothing and (highlighter) density
+    fun loadMap(key: String) = mutableStateMapOf<Tool, Float>().apply {
+        runCatching {
+            (prefs.getString(key, "") ?: "").split(',').filter { it.contains(':') }.forEach { e ->
+                val (n, v) = e.split(':')
+                put(Tool.valueOf(n), v.toFloat())
+            }
+        }
+    }
+    val toolWidths = remember { loadMap("toolWidths") }
+    val toolSmooth = remember { loadMap("toolSmooth") }
+    val toolDensity = remember { loadMap("toolDensity") }
     var calTool by remember { mutableStateOf(runCatching { Tool.valueOf(prefs.getString("calTool", "CALLIGRAPHY")!!) }.getOrDefault(Tool.CALLIGRAPHY)) }
     fun look(t: Tool) = when (t) {
         Tool.INK -> if (teacherInk) Tool.TEACHER else Tool.INK
@@ -176,8 +188,14 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     }
     fun selectTool(t: Tool) {
         toolColors[tool] = color
+        toolWidths[tool] = width
+        toolSmooth[tool] = smoothing
+        toolDensity[tool] = density
         tool = t
         color = toolColors[t] ?: color
+        width = toolWidths[t] ?: if (t == Tool.HIGHLIGHTER) 8f else 3f
+        smoothing = toolSmooth[t] ?: 0.3f
+        density = toolDensity[t] ?: 0.35f
         erasing = false
         special = Special.NONE
     }
@@ -198,12 +216,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val exportVideo = rememberExporter("video/mp4") { Video.export(library, notebook.id, notebook.pages[index], it) }
     // everything the user sets is kept until the user changes it
     LaunchedEffect(tool, color, width, smoothing, density, partial, eraseFilter, eraseArea, eraserSize, eraseReturns,
-        teacherInk, calTool, finger, straight, lock, pointerOn, toolColors.toMap()) {
+        teacherInk, calTool, finger, straight, lock, pointerOn, toolColors.toMap(), toolWidths.toMap(), toolSmooth.toMap(), toolDensity.toMap()) {
         prefs.edit().putString("tool", tool.name).putInt("color", color.toArgb()).putFloat("width", width)
             .putFloat("smoothing", smoothing).putFloat("density", density).putBoolean("partial", partial)
             .putString("eraseFilter", eraseFilter.name).putBoolean("eraseArea", eraseArea).putFloat("eraserSize", eraserSize)
             .putBoolean("eraseReturns", eraseReturns).putBoolean("teacherInk", teacherInk).putString("calTool", calTool.name)
             .putBoolean("straight", straight).putBoolean("finger", finger).putInt("lock", lock).putBoolean("pointer", pointerOn)
+            .putString("toolWidths", toolWidths.entries.joinToString(",") { "${it.key.name}:${it.value}" })
+            .putString("toolSmooth", toolSmooth.entries.joinToString(",") { "${it.key.name}:${it.value}" })
+            .putString("toolDensity", toolDensity.entries.joinToString(",") { "${it.key.name}:${it.value}" })
             .putString("toolColors", toolColors.entries.joinToString(",") { "${it.key.name}:${it.value.toArgb()}" }).apply()
     }
     LaunchedEffect(bubbleOn, flipOn, eraseMissReturns) {
