@@ -28,11 +28,11 @@ private val DESK = android.graphics.Color.rgb(226, 228, 236)
 
 internal val io = Executors.newSingleThreadExecutor()
 
-private class Nb(val strokes: List<Stroke>, val backdrop: Bitmap?)
+private class Nb(val page: Page, val backdrop: Bitmap?)
 
 /** Pages next to the open one, kept so scrolling into them is instant. */
 private val nbCache = object : LinkedHashMap<String, Nb>(8, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Nb>) = size > 4
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Nb>) = size > 3
 }
 
 @SuppressLint("ViewConstructor")
@@ -40,12 +40,12 @@ class InkView(
     context: Context,
     private val library: Library,
     private val notebook: String,
-    private val info: PageInfo,
+    private var info: PageInfo,
     private val onHistory: (Boolean, Boolean) -> Unit,
 ) : View(context) {
 
-    private val pageH = PAGE_W * info.aspect
-    private val infinite = info.aspect <= 0f
+    private val pageH get() = PAGE_W * info.aspect
+    private val infinite get() = info.aspect <= 0f
     private val deskColor get() = if (infinite) paperColor(info.paper) else DESK
 
     /** The part of the page on screen, in page units. */
@@ -95,7 +95,6 @@ class InkView(
     }
     var onSnip: (Bitmap) -> Unit = {}
     var straightHighlighter = false
-    var onEdge: (Int, Float, Float, Float) -> Unit = { _, _, _, _ -> }
     private var carryZoom = 0f
     private var carryX = 0f
     private var carryY = 0f
@@ -109,23 +108,34 @@ class InkView(
     private val nbRenderer = Renderer().apply { images = Pdf.images(library, notebook) }
     private fun nbKey(i: PageInfo) = "$notebook/${i.id}"
 
-    fun setNeighbors(p: PageInfo?, n: PageInfo?) {
-        if (infinite) return
-        val p2 = p?.takeIf { it.aspect > 0f }
-        val n2 = n?.takeIf { it.aspect > 0f }
-        if (p2?.id == prevInfo?.id && n2?.id == nextInfo?.id) return
-        prevInfo = p2
-        nextInfo = n2
-        for (i in listOfNotNull(p2, n2)) {
-            if (nbCache[nbKey(i)] != null) continue
+    private var pages: List<PageInfo> = emptyList()
+    private val loading = HashSet<String>()
+    var onSwap: (Int) -> Unit = {}
+
+    fun setPages(list: List<PageInfo>) { pages = list; relink() }
+
+    private fun relink() {
+        if (infinite) { prevInfo = null; nextInfo = null; return }
+        val i = pages.indexOfFirst { it.id == info.id }
+        val p = if (i > 0) pages[i - 1].takeIf { it.aspect > 0f } else null
+        val n = if (i >= 0) pages.getOrNull(i + 1)?.takeIf { it.aspect > 0f } else null
+        if (p?.id == prevInfo?.id && n?.id == nextInfo?.id) return
+        prevInfo = p
+        nextInfo = n
+        for (pi in listOfNotNull(p, n)) {
+            val key = nbKey(pi)
+            if (nbCache[key] != null || !loading.add(key)) continue
             io.execute {
                 val nb = runCatching {
                     Nb(
-                        Journal(library.journalFile(notebook, i.id)).load().strokes(),
-                        if (i.pdfPage >= 0) Pdf.background(library, notebook, i, 600) else null,
+                        Journal(library.journalFile(notebook, pi.id)).load(),
+                        if (pi.pdfPage >= 0) Pdf.background(library, notebook, pi, 700) else null,
                     )
-                }.getOrNull() ?: return@execute
-                post { nbCache[nbKey(i)] = nb; cacheDirty = true; invalidate() }
+                }.getOrNull()
+                post {
+                    loading.remove(key)
+                    if (nb != null && pi.id != info.id) { nbCache[key] = nb; cacheDirty = true; invalidate() }
+                }
             }
         }
         clampOffset(); cacheDirty = true; invalidate()
@@ -149,7 +159,7 @@ class InkView(
         canvas.save()
         canvas.translate(0f, top)
         nbRenderer.view = null
-        nbRenderer.page(canvas, i, nb?.backdrop, nb?.strokes ?: emptyList())
+        nbRenderer.page(canvas, i, nb?.backdrop, nb?.page?.strokes() ?: emptyList())
         canvas.restore()
     }
 
@@ -166,9 +176,45 @@ class InkView(
         }
     }
 
-    private fun handOver(dir: Int, newOffY: Float) {
-        page?.let { nbCache[nbKey(info)] = Nb(it.strokes(), backdrop) }
-        onEdge(dir, zoom, offX, newOffY)
+    /** Makes the neighbouring page the open one without rebuilding the view. */
+    private fun handOver(dir: Int, newOffY: Float): Boolean {
+        val target = (if (dir > 0) nextInfo else prevInfo) ?: return false
+        val nb = nbCache.remove(nbKey(target)) ?: return false
+        val old = info
+        page?.let { nbCache[nbKey(old)] = Nb(it, backdrop) }
+        info = target
+        journal = Journal(library.journalFile(notebook, target.id))
+        page = nb.page
+        backdrop = nb.backdrop
+        revealed.clear()
+        selected = emptyList()
+        spot = null
+        onSelection(false)
+        detail = null
+        offY = newOffY
+        relink()
+        clampOffset()
+        refresh()
+        onSwap(dir)
+        if (target.pdfPage >= 0) io.execute {
+            val image = runCatching { Pdf.background(library, notebook, target) }.getOrNull()
+            if (image != null) post { if (info === target) { backdrop = image; cacheDirty = true; invalidate() } }
+        }
+        return true
+    }
+
+    /** Page buttons: flip to the next or previous page instantly when it is already loaded. */
+    fun openAdjacent(dir: Int): Boolean {
+        if (infinite || busy || !handOver(dir, 0f)) return false
+        resetZoom()
+        return true
+    }
+
+    private fun enterNeighbor(e: MotionEvent, index: Int) {
+        if (infinite) return
+        val y = (e.getY(index) - offY) / scale
+        if (y > pageH + gap && nextInfo != null) handOver(1, offY + (pageH + gap) * scale)
+        else if (y < -gap) prevInfo?.let { handOver(-1, offY - (PAGE_W * it.aspect + gap) * scale) }
     }
     private fun shown(): List<Point> =
         if (straightHighlighter && liveTool == Tool.HIGHLIGHTER && livePoints.size > 1) listOf(livePoints.first(), livePoints.last()) else livePoints
@@ -341,7 +387,7 @@ class InkView(
     fun duplicateSelection() { page?.let { applySelection(Selection.duplicate(it, selected), true) } }
     fun deleteSelection() = applySelection(Change(selected, emptyList()), false)
 
-    private val journal = Journal(library.journalFile(notebook, info.id))
+    private var journal = Journal(library.journalFile(notebook, info.id))
     private var page: Page? = null
 
     // view transform: screen = page * scale + offset
@@ -395,9 +441,9 @@ class InkView(
     private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 
     private fun save(op: Op) {
-        nbCache.remove(nbKey(info))
+        val j = journal
         io.execute {
-            runCatching { journal.append(op) }.onFailure { post { toast("تعذر الحفظ: ${it.message}") } }
+            runCatching { j.append(op) }.onFailure { post { toast("تعذر الحفظ: ${it.message}") } }
         }
     }
 
@@ -584,10 +630,11 @@ class InkView(
         val s = scale
         val x = offX
         val y = offY
+        val inf = info
         io.execute {
-            val image = runCatching { Pdf.region(library, notebook, info, w, h, s, x, y) }.getOrNull() ?: return@execute
+            val image = runCatching { Pdf.region(library, notebook, inf, w, h, s, x, y) }.getOrNull() ?: return@execute
             post {
-                if (matrix == currentMatrix()) {
+                if (inf === info && matrix == currentMatrix()) {
                     detail = image
                     cacheDirty = true
                     invalidate()
@@ -744,6 +791,7 @@ class InkView(
     }
 
     private fun startPen(e: MotionEvent, index: Int) {
+        enterNeighbor(e, index)
         val current = page ?: return
         penId = e.getPointerId(index)
         val type = e.getToolType(index)

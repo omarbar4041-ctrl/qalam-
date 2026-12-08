@@ -79,14 +79,18 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var notebook by remember { mutableStateOf(start) }
     var index by remember { mutableIntStateOf(0) }
     val info = notebook.pages[index]
+    val nav = remember { object { var anchor = info.id; var swapped: String? = null } }
+    if (nav.swapped != info.id) { nav.anchor = info.id; nav.swapped = null }
     BackHandler(onBack = onBack)
     val prefs = paletteSettings(LocalContext.current)
     val exportPdf = rememberExporter("application/pdf") { Pdf.export(library, notebook, it) }
     val exportPng = rememberExporter("image/png") { Pdf.exportImage(library, notebook.id, notebook.pages[index], it) }
 
-    val carry = remember { floatArrayOf(0f, 0f, 0f, 0f) }
+    val flipper = remember { arrayOf<(Int) -> Boolean>({ false }) }
     fun go(to: Int) {
-        index = to.coerceIn(0, notebook.pages.lastIndex)
+        val t = to.coerceIn(0, notebook.pages.lastIndex)
+        if (kotlin.math.abs(t - index) == 1 && flipper[0](t - index)) return
+        index = t
     }
     var tool by remember { mutableStateOf(runCatching { Tool.valueOf(prefs.getString("tool", "TEACHER")!!) }.getOrDefault(Tool.TEACHER)) }
     var color by remember { mutableStateOf(Color(prefs.getInt("color", 0xFF8B0F1A.toInt()))) }
@@ -130,6 +134,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var canUndo by remember { mutableStateOf(false) }
     var canRedo by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<InkView?>(null) }
+    flipper[0] = { d -> view?.openAdjacent(d) == true }
 
     var special by remember { mutableStateOf(Special.NONE) }
     var shape by remember { mutableStateOf(Shape.AUTO) }
@@ -412,15 +417,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         .shadow(12.dp, RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)),
                 ),
             ) {
-            key(notebook.id, info.id, info.paper) {
+            key(notebook.id, nav.anchor, info.paper) {
             DisposableEffect(Unit) { hasSelection = false; curtain = 0f; onDispose {} }
             AndroidView(
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 factory = { viewContext ->
-                    InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also {
-                        view = it
-                        if (carry[2] != 0f) { it.carry(carry[0], carry[1], carry[3], carry[2].toInt()); carry[2] = 0f }
-                    }
+                    InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also { view = it }
                 },
                 update = {
                     it.tool = tool
@@ -455,10 +457,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     }
                     it.fingerDraws = finger
                     it.straightHighlighter = straight
-                    it.setNeighbors(notebook.pages.getOrNull(index - 1), notebook.pages.getOrNull(index + 1))
-                    it.onEdge = { dir, z, x, y ->
+                    it.setPages(notebook.pages)
+                    it.onSwap = { dir ->
                         val to = index + dir
-                        if (to in 0..notebook.pages.lastIndex) { carry[0] = z; carry[1] = x; carry[2] = dir.toFloat(); carry[3] = y; go(to) }
+                        if (to in 0..notebook.pages.lastIndex) { nav.swapped = notebook.pages[to].id; index = to }
                     }
                     it.lock = lock
                     it.scribbleErases = scribble
@@ -534,7 +536,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             },
             Alignment.TopCenter,
         ) { Box(Modifier.padding(top = 6.dp).size(44.dp, 5.dp).background(Color.Gray.copy(alpha = 0.5f), RoundedCornerShape(3.dp))) }
-        if (flipOn && !quiet) PanStrips { dx, dy -> view?.panBy(-dx, -dy) }
+        if (flipOn && !quiet) PanStrips { dx, dy -> view?.panBy(dx, dy) }
         if (showPages && !quiet) PagesBar(library, notebook, index, { go(it) }, { to ->
             notebook = library.movePage(notebook, index, to)
             index = to
