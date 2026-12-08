@@ -79,7 +79,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var notebook by remember { mutableStateOf(start) }
     var index by remember { mutableIntStateOf(0) }
     val info = notebook.pages[index]
-    val nav = remember { object { var anchor = info.id; var swapped: String? = null } }
+    val nav = remember { object { var anchor = info.id; var swapped: Long? = null } }
     if (nav.swapped != info.id) { nav.anchor = info.id; nav.swapped = null }
     BackHandler(onBack = onBack)
     val prefs = paletteSettings(LocalContext.current)
