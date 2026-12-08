@@ -70,7 +70,7 @@ val calTools = listOf(Tool.CALLIGRAPHY, Tool.RUQAA, Tool.THULUTH)
 
 val toolIcons = listOf(
     Triple(Tool.INK, Icons.ink, "حبر"), Triple(Tool.BALLPOINT, Icons.ballpoint, "جاف"),
-    Triple(Tool.PENCIL, Icons.pencil, "رصاص"), Triple(Tool.CALLIGRAPHY, Icons.calligraphy, "خط عربي"),
+    Triple(Tool.CALLIGRAPHY, Icons.calligraphy, "خط عربي"),
     Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر"),
 )
 
@@ -92,7 +92,20 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         if (kotlin.math.abs(t - index) == 1 && flipper[0](t - index)) return
         index = t
     }
-    var tool by remember { mutableStateOf(runCatching { Tool.valueOf(prefs.getString("tool", "TEACHER")!!) }.getOrDefault(Tool.TEACHER)) }
+    var tool by remember { mutableStateOf(runCatching { Tool.valueOf(prefs.getString("tool", "TEACHER")!!) }.getOrDefault(Tool.TEACHER).let { if (it == Tool.PENCIL) Tool.TEACHER else it }) }
+    var full by remember { mutableStateOf(false) }
+    val activity = LocalContext.current as? android.app.Activity
+    DisposableEffect(full) {
+        val w = activity?.window
+        if (w != null) {
+            val c = androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+            c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (full) c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (w != null) androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+    }
     var color by remember { mutableStateOf(Color(prefs.getInt("color", 0xFF8B0F1A.toInt()))) }
     var width by remember { mutableFloatStateOf(prefs.getFloat("width", 3f)) }
     var smoothing by remember { mutableFloatStateOf(prefs.getFloat("smoothing", 0.3f)) }
@@ -220,7 +233,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     // a second tap on the chosen tool opens its settings
                     if (drawing && tool == t) options = true else selectTool(t)
                 }
-                if (!quiet) CompositionLocalProvider(LocalContentColor provides BarContent) {
+                if (!quiet && !full) CompositionLocalProvider(LocalContentColor provides BarContent) {
                     Row(
                         Modifier.fillMaxWidth().then(
                             if (Ui.classic) Modifier.background(BarColor).padding(horizontal = 6.dp)
@@ -244,7 +257,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                             ToolIcon(icon, name, on, dot = if (on) color else null,
                                                 onLongClick = { selectTool(real); options = true }) { pen(real) }
                                         }
-                                        ToolIcon(Icons.finger, "الكتابة بالإصبع", finger) { finger = !finger }
                                     }
                                     DropdownMenu(options && !erasing, { options = false }) {
                                         Column(Modifier.width(280.dp).padding(horizontal = 16.dp)) {
@@ -300,6 +312,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         }
                                     }
                                 }
+                                ToolIcon(Icons.finger, "الكتابة بالإصبع", finger) { finger = !finger }
                                 ToolIcon(Icons.snip, "قص لصفحة جديدة", special == Special.SNIP) { special = toggle(special, Special.SNIP); erasing = false }
                                 ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO) { special = toggle(special, Special.LASSO); erasing = false }
                                 ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE) { special = toggle(special, Special.SHAPE); erasing = false }
@@ -515,13 +528,14 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             }
             }
         }
-        if (bubbleOn && !quiet) Bubble(
+        if ((bubbleOn || full) && !quiet) Bubble(
             tool, erasing, color, myColors.list.map { Color(it) },
             toolIcons.map { Triple(look(it.first), it.second, it.third) },
             width, { width = it },
             Offset(prefs.getFloat("bfx", -1f), prefs.getFloat("bfy", -1f)),
             { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
             { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
+            full, { full = !full },
         )
         if (pointerOn) ReadingPointer()
         if (markMode) MarkOverlay { markMode = false }
@@ -536,7 +550,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             },
             Alignment.TopCenter,
         ) { Box(Modifier.padding(top = 6.dp).size(44.dp, 5.dp).background(Color.Gray.copy(alpha = 0.5f), RoundedCornerShape(3.dp))) }
-        if (flipOn && !quiet) PanStrips { dx, dy -> view?.panBy(dx, dy) }
+        if ((flipOn || full) && !quiet) PanStrips { dx, dy -> view?.panBy(dx, dy) }
         if (showPages && !quiet) PagesBar(library, notebook, index, { go(it) }, { to ->
             notebook = library.movePage(notebook, index, to)
             index = to

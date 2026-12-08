@@ -42,9 +42,10 @@ fun BoxScope.Bubble(
     width: Float, onWidth: (Float) -> Unit,
     start: Offset, moved: (Offset) -> Unit,
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
+    full: Boolean, onFull: () -> Unit,
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(Modifier.fillMaxSize()) {
-        BubbleBody(tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore)
+        BubbleBody(tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull)
     }
 }
 
@@ -59,6 +60,7 @@ private fun BoxScope.BubbleBody(
     width: Float, onWidth: (Float) -> Unit,
     start: Offset, moved: (Offset) -> Unit,
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
+    full: Boolean, onFull: () -> Unit,
 ) {
     val density = LocalDensity.current
     val config = LocalConfiguration.current
@@ -108,7 +110,7 @@ private fun BoxScope.BubbleBody(
             Icon(Icons.plus, "ألوان أكثر", Modifier.size(16.dp), tint = BarContent)
         }
         // pens: an arc beyond the colours
-        val pens = tools.size + 1
+        val pens = tools.size + 2
         tools.forEachIndexed { i, (kind, icon, name) ->
             val chosen = !erasing && kind == tool
             Item(fan(112.dp, i, pens), 38.dp, chosen, BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
@@ -117,6 +119,9 @@ private fun BoxScope.BubbleBody(
         }
         Item(fan(112.dp, tools.size, pens), 38.dp, erasing, BarColor, { onEraser(); sizing = false }) {
             Icon(Icons.eraser, "ممحاة", Modifier.size(22.dp), tint = if (erasing) Accent else BarContent)
+        }
+        Item(fan(112.dp, tools.size + 1, pens), 38.dp, full, BarColor, { onFull(); open = false; sizing = false }) {
+            Icon(Icons.fullscreen, "ملء الشاشة", Modifier.size(22.dp), tint = if (full) Accent else BarContent)
         }
     }
 
