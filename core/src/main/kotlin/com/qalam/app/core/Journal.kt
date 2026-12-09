@@ -22,7 +22,10 @@ sealed interface Op {
  */
 class Journal(private val file: File) {
 
-    fun load(): Page {
+    /** One lock for all journals: a read never sees the half-written end of a record being appended. */
+    fun load(): Page = synchronized(lock) { loadLocked() }
+
+    private fun loadLocked(): Page {
         val page = Page()
         if (!file.exists()) return page
         val bytes = file.readBytes()
@@ -49,7 +52,9 @@ class Journal(private val file: File) {
     }
 
     /** Blocking; call from a single background thread. */
-    fun append(op: Op) {
+    fun append(op: Op) = synchronized(lock) { appendLocked(op) }
+
+    private fun appendLocked(op: Op) {
         val payload = encode(op)
         val record = ByteBuffer.allocate(8 + payload.size)
             .putInt(payload.size).putInt(crcOf(payload, 0, payload.size)).put(payload).array()
@@ -58,6 +63,8 @@ class Journal(private val file: File) {
             it.fd.sync()
         }
     }
+
+    private companion object { val lock = Any() }
 
     private fun crcOf(b: ByteArray, from: Int, length: Int) =
         CRC32().apply { update(b, from, length) }.value.toInt()

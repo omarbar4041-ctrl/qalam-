@@ -77,7 +77,14 @@ val toolIcons = listOf(
 @Composable
 fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var notebook by remember { mutableStateOf(start) }
-    var index by remember { mutableIntStateOf(0) }
+    val resumePrefs = paletteSettings(LocalContext.current)
+    // reopen where the reader stopped: the page, the zoom and the spot
+    val saved = remember {
+        runCatching { resumePrefs.getString("resume_${start.id}", null)!!.split(',') }.getOrNull()
+            ?.takeIf { it.size == 4 }?.let { p -> runCatching { arrayOf(p[0].toLong(), p[1].toFloat(), p[2].toFloat(), p[3].toFloat()) }.getOrNull() }
+    }
+    val pending = remember { arrayOf(saved) }
+    var index by remember { mutableIntStateOf(saved?.let { s -> start.pages.indexOfFirst { it.id == s[0] }.coerceAtLeast(0) } ?: 0) }
     val info = notebook.pages[index]
     val nav = remember { object { var anchor = info.id; var swapped: Long? = null } }
     if (nav.swapped != info.id) { nav.anchor = info.id; nav.swapped = null }
@@ -456,7 +463,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             AndroidView(
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 factory = { viewContext ->
-                    InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also { view = it }
+                    InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also {
+                        view = it
+                        pending[0]?.let { s -> if (s[0] == info.id) it.restoreView(s[1] as Float, s[2] as Float, s[3] as Float) }
+                        pending[0] = null
+                    }
                 },
                 update = {
                     it.tool = tool
@@ -492,6 +503,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.fingerDraws = finger
                     it.straightHighlighter = straight
                     it.setPages(notebook.pages)
+                    it.onView = { pageId, z, cx, cy ->
+                        resumePrefs.edit().putString("resume_${notebook.id}", "$pageId,$z,$cx,$cy").apply()
+                    }
                     it.onSwap = { dir ->
                         val to = index + dir
                         if (to in 0..notebook.pages.lastIndex) { nav.swapped = notebook.pages[to].id; index = to }

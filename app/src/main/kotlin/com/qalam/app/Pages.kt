@@ -25,9 +25,9 @@ import com.qalam.app.core.*
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
-/** Runs on the same thread that writes the pages, so it never reads a half-written file. */
+/** Runs on its own low-priority threads; journal reads are locked against writes, so nothing half-written is read. */
 suspend fun <T> onWriter(block: () -> T): Result<T> = suspendCoroutine { c ->
-    io.execute { c.resume(runCatching(block)) }
+    thumbs.execute { c.resume(runCatching(block)) }
 }
 
 fun thumbnail(library: Library, notebook: String, info: PageInfo, w: Int = 300): Bitmap {

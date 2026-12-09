@@ -28,6 +28,10 @@ private val DESK = android.graphics.Color.rgb(226, 228, 236)
 
 internal val io = Executors.newSingleThreadExecutor()
 
+/** Reading and rendering: kept off the writer thread so opening a page never waits behind covers or thumbnails. */
+internal val work = Executors.newFixedThreadPool(2)
+internal val thumbs = Executors.newFixedThreadPool(2) { r -> Thread(r).apply { priority = Thread.MIN_PRIORITY } }
+
 private class Nb(val page: Page, val backdrop: Bitmap?)
 
 /** Pages next to the open one, kept so scrolling into them is instant. */
@@ -57,7 +61,7 @@ class InkView(
     private fun curtainRect(e: RectF) = RectF(e.left, e.bottom - e.height() * curtain, e.right, e.bottom)
 
     private var panning = false
-    private val panEnd = Runnable { panning = false; cacheDirty = true; invalidate(); maybeSwitch() }
+    private val panEnd = Runnable { panning = false; cacheDirty = true; invalidate(); maybeSwitch(); reportView() }
 
     /** Moves the page under the view while the pen stays as it is (used by the edge strips). */
     fun panBy(dx: Float, dy: Float) {
@@ -112,6 +116,15 @@ class InkView(
     private val loading = HashSet<String>()
     var onSwap: (Int) -> Unit = {}
 
+    /** Where the reader is, so the notebook opens there next time: page, zoom and the centre in page units. */
+    var onView: (Long, Float, Float, Float) -> Unit = { _, _, _, _ -> }
+    private var pendingView: FloatArray? = null
+    fun restoreView(z: Float, cx: Float, cy: Float) { pendingView = floatArrayOf(z, cx, cy) }
+    private fun reportView() {
+        if (width <= 0 || pendingView != null) return
+        onView(info.id, zoom, (width / 2f - offX) / scale, (height / 2f - offY) / scale)
+    }
+
     fun setPages(list: List<PageInfo>) { pages = list; relink() }
 
     private fun relink() {
@@ -125,7 +138,7 @@ class InkView(
         for (pi in listOfNotNull(p, n)) {
             val key = nbKey(pi)
             if (nbCache[key] != null || !loading.add(key)) continue
-            io.execute {
+            work.execute {
                 val nb = runCatching {
                     Nb(
                         Journal(library.journalFile(notebook, pi.id)).load(),
@@ -196,7 +209,8 @@ class InkView(
         clampOffset()
         refresh()
         onSwap(dir)
-        if (target.pdfPage >= 0) io.execute {
+        reportView()
+        if (target.pdfPage >= 0) work.execute {
             val image = runCatching { Pdf.background(library, notebook, target) }.getOrNull()
             if (image != null) post { if (info === target) { backdrop = image; cacheDirty = true; invalidate() } }
         }
@@ -427,13 +441,21 @@ class InkView(
     private var fingers = 0
 
     init {
-        io.execute {
+        val first = info
+        work.execute {
+            // the writing first, so the page is usable at once; the PDF sharpens in behind it
             val result = runCatching { journal.load() }
-            val image = runCatching { Pdf.background(library, notebook, info) }
             post {
-                image.onSuccess { backdrop = it }.onFailure { toast("تعذر عرض صفحة PDF: ${it.message}") }
-                result.onSuccess { page = it; refresh() }
+                result.onSuccess { page = it; relink(); refresh(); reportView() }
                     .onFailure { toast("تعذر فتح الصفحة: ${it.message}") }
+            }
+            if (first.pdfPage >= 0) {
+                runCatching { Pdf.background(library, notebook, first, 700) }.onSuccess { low ->
+                    post { if (info === first && backdrop == null) { backdrop = low; cacheDirty = true; invalidate() } }
+                }
+                runCatching { Pdf.background(library, notebook, first) }
+                    .onSuccess { full -> post { if (info === first) { backdrop = full; cacheDirty = true; invalidate() } } }
+                    .onFailure { post { toast("تعذر عرض صفحة PDF: ${it.message}") } }
             }
         }
     }
@@ -490,6 +512,13 @@ class InkView(
                 offX = carryX
                 offY = carryY
                 carryDir = 0
+                clampOffset(); refresh()
+            }
+            pendingView?.let { v ->
+                pendingView = null
+                zoom = v[0].coerceIn(minZoom, 8f)
+                offX = width / 2f - v[1] * scale
+                offY = height / 2f - v[2] * scale
                 clampOffset(); refresh()
             }
         } else { clampOffset(); refresh() }
@@ -631,7 +660,7 @@ class InkView(
         val x = offX
         val y = offY
         val inf = info
-        io.execute {
+        work.execute {
             val image = runCatching { Pdf.region(library, notebook, inf, w, h, s, x, y) }.getOrNull() ?: return@execute
             post {
                 if (inf === info && matrix == currentMatrix()) {
@@ -945,7 +974,7 @@ class InkView(
         val h = ((bottom - top) * k).toInt()
         val strokes = page?.strokes() ?: return
         val shown = HashSet(revealed)
-        io.execute {
+        work.execute {
             val result = runCatching {
                 // render the PDF part again at full sharpness instead of enlarging pixels
                 val pdf = if (info.pdfPage >= 0) Pdf.region(library, notebook, info, w, h, k, -left * k, -top * k) else null
@@ -1103,6 +1132,7 @@ class InkView(
                 if (e.actionMasked == MotionEvent.ACTION_UP && gesture) {
                     gesture = false
                     maybeSwitch()
+                    reportView()
                     val tap = e.eventTime - gestureStart < 300 &&
                         travelled < 12f * resources.displayMetrics.density
                     refresh()
