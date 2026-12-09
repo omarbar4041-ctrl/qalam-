@@ -17,7 +17,7 @@ class ShapeFixTest {
 
     @Test fun wobblyLineBecomesStraightWithLooserRatio() {
         val raw = (0..40).map { Point(it * 5f, if (it % 2 == 0) 0f else 12f) }
-        assertEquals(2, Shapes.recognize(raw, lineRatio = 0.4f).size)
+        assertEquals(2, Shapes.recognize(raw, lineRatio = 0.3f).size)
         assertTrue(Shapes.recognize(raw).size > 2)
     }
 }
