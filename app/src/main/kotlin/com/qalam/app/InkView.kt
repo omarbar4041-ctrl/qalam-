@@ -99,6 +99,52 @@ class InkView(
     }
     var onSnip: (Bitmap) -> Unit = {}
     var straightHighlighter = false
+    /** 0 = off, 1 = snap a drawing when the pen rests at its end, 2 = snap every large drawing. */
+    var shapeFix = 0
+    private var holdAnchor: Point? = null
+    private var holdAt = 0L
+    private var pendingBg = false
+
+    /** Work finished in the background: rebuild at once, or after the pen lifts if one is writing. */
+    private fun bgRefresh() {
+        if (busy) pendingBg = true else cacheDirty = true
+        invalidate()
+    }
+
+    // flicking: the page keeps going at the speed of the hand and slows down smoothly
+    private var tracker: VelocityTracker? = null
+    private var vx = 0f
+    private var vy = 0f
+    private var flingAt = 0L
+    private val flinger = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            val dt = (now - flingAt).coerceIn(1L, 40L) / 1000f
+            flingAt = now
+            val ox = offX
+            val oy = offY
+            panBy(vx * dt, vy * dt)
+            if (!infinite) {
+                if (kotlin.math.abs(offX - ox) < 0.01f) vx = 0f
+                if (kotlin.math.abs(offY - oy) < 0.01f) vy = 0f
+            }
+            val k = kotlin.math.exp(-dt / 0.35f)
+            vx *= k
+            vy *= k
+            if (hypot(vx, vy) > 40f) postOnAnimation(this)
+        }
+    }
+
+    fun stopFling() { removeCallbacks(flinger); vx = 0f; vy = 0f }
+
+    fun fling(x: Float, y: Float) {
+        stopFling()
+        if (hypot(x, y) < 250f || lock == 2) return
+        vx = x
+        vy = y
+        flingAt = SystemClock.uptimeMillis()
+        postOnAnimation(flinger)
+    }
     private var carryZoom = 0f
     private var carryX = 0f
     private var carryY = 0f
@@ -147,7 +193,7 @@ class InkView(
                 }.getOrNull()
                 post {
                     loading.remove(key)
-                    if (nb != null && pi.id != info.id) { nbCache[key] = nb; cacheDirty = true; invalidate() }
+                    if (nb != null && pi.id != info.id) { nbCache[key] = nb; bgRefresh() }
                 }
             }
         }
@@ -212,7 +258,7 @@ class InkView(
         reportView()
         if (target.pdfPage >= 0) work.execute {
             val image = runCatching { Pdf.background(library, notebook, target) }.getOrNull()
-            if (image != null) post { if (info === target) { backdrop = image; cacheDirty = true; invalidate() } }
+            if (image != null) post { if (info === target) { backdrop = image; bgRefresh() } }
         }
         return true
     }
@@ -451,10 +497,10 @@ class InkView(
             }
             if (first.pdfPage >= 0) {
                 runCatching { Pdf.background(library, notebook, first, 700) }.onSuccess { low ->
-                    post { if (info === first && backdrop == null) { backdrop = low; cacheDirty = true; invalidate() } }
+                    post { if (info === first && backdrop == null) { backdrop = low; bgRefresh() } }
                 }
                 runCatching { Pdf.background(library, notebook, first) }
-                    .onSuccess { full -> post { if (info === first) { backdrop = full; cacheDirty = true; invalidate() } } }
+                    .onSuccess { full -> post { if (info === first) { backdrop = full; bgRefresh() } } }
                     .onFailure { post { toast("تعذر عرض صفحة PDF: ${it.message}") } }
             }
         }
@@ -665,8 +711,7 @@ class InkView(
             post {
                 if (inf === info && matrix == currentMatrix()) {
                     detail = image
-                    cacheDirty = true
-                    invalidate()
+                    bgRefresh()
                 }
             }
         }
@@ -821,6 +866,8 @@ class InkView(
 
     private fun startPen(e: MotionEvent, index: Int) {
         enterNeighbor(e, index)
+        holdAnchor = null
+        holdAt = SystemClock.uptimeMillis()
         val current = page ?: return
         penId = e.getPointerId(index)
         val type = e.getToolType(index)
@@ -873,6 +920,8 @@ class InkView(
         } else {
             val smooth = smoother.add(p)
             livePoints.add(smooth)
+            val anchor = holdAnchor
+            if (anchor == null || hypot(p.x - anchor.x, p.y - anchor.y) * scale > 8f) { holdAnchor = p; holdAt = time }
             // at touch-down the direction is only noise, so predict once the pen has really moved
             val first = livePoints[0]
             predicted = if (livePoints.size < 5 || hypot(p.x - first.x, p.y - first.y) < 10f / scale) null
@@ -880,6 +929,81 @@ class InkView(
         }
         lastRaw = p
         lastTime = time
+    }
+
+    private fun region(y: Float) = when {
+        y > pageH + gap / 2 && nextInfo != null -> 1
+        y < -gap / 2 && prevInfo != null -> -1
+        else -> 0
+    }
+
+    private fun boundary(from: Int, to: Int): Float = if (to > from) {
+        if (from == 0) pageH + gap / 2 else -gap / 2
+    } else {
+        if (from == 0) -gap / 2 else pageH + gap / 2
+    }
+
+    /** A line that runs from one page into the next is cut at the edge: each page keeps its own part. */
+    private fun splitAtPages(pts: List<Point>): List<Pair<Int, List<Point>>> {
+        if (infinite || pts.none { region(it.y) != 0 }) return listOf(0 to pts)
+        val out = ArrayList<Pair<Int, List<Point>>>()
+        var current = region(pts[0].y)
+        var run = ArrayList<Point>().apply { add(pts[0]) }
+        for (i in 1 until pts.size) {
+            val a = pts[i - 1]
+            val b = pts[i]
+            var r = region(b.y)
+            while (current != r) {
+                val step = if (r > current) current + 1 else current - 1
+                val y = boundary(current, step)
+                val t = if (b.y == a.y) 0f else ((y - a.y) / (b.y - a.y)).coerceIn(0f, 1f)
+                val c = Point(a.x + (b.x - a.x) * t, y, a.pressure + (b.pressure - a.pressure) * t, a.tilt)
+                run.add(c)
+                out.add(current to run)
+                run = ArrayList<Point>().apply { add(c) }
+                current = step
+            }
+            run.add(b)
+        }
+        out.add(current to run)
+        return out.filter { it.second.size >= 2 || out.size == 1 }
+    }
+
+    private fun strokeChange(page: Page): Change {
+        var pts = shown().toList()
+        if (shapeFix > 0 && liveTool != Tool.HIGHLIGHTER && liveTool != Tool.TEXT && pts.size >= 6) {
+            val size = maxOf(pts.maxOf { it.x } - pts.minOf { it.x }, pts.maxOf { it.y } - pts.minOf { it.y })
+            val held = SystemClock.uptimeMillis() - holdAt >= 500
+            if ((shapeFix == 1 && held && size >= 20f) || (shapeFix == 2 && size >= 60f)) {
+                pts = Shapes.recognize(pts, lineRatio = 0.9f)
+            }
+        }
+        val parts = splitAtPages(pts)
+        val placeable = parts.size > 1 && parts.all { (dir, _) ->
+            dir == 0 || (if (dir > 0) nextInfo else prevInfo)?.let { nbCache[nbKey(it)] } != null
+        }
+        val mine = ArrayList<Stroke>()
+        if (!placeable) {
+            val id = page.newId()
+            mine.add(Stroke(id, id, liveTool, color, penWidth, pts))
+            return Change(emptyList(), mine)
+        }
+        for ((dir, run) in parts) {
+            if (dir == 0) {
+                val id = page.newId()
+                mine.add(Stroke(id, id, liveTool, color, penWidth, run))
+                continue
+            }
+            val target = (if (dir > 0) nextInfo else prevInfo)!!
+            val nb = nbCache[nbKey(target)]!!
+            val dy = if (dir > 0) -(pageH + gap) else PAGE_W * target.aspect + gap
+            val sid = nb.page.newId()
+            val ch = Change(emptyList(), listOf(Stroke(sid, sid, liveTool, color, penWidth, run.map { it.copy(y = it.y + dy) })))
+            nb.page.commit(ch)
+            val j = Journal(library.journalFile(notebook, target.id))
+            io.execute { runCatching { j.append(Op.Commit(ch)) } }
+        }
+        return Change(emptyList(), mine)
     }
 
     private fun finishPen(cancelled: Boolean) {
@@ -907,8 +1031,7 @@ class InkView(
                 } else emptyList()
                 if (scratched.isNotEmpty()) Change(scratched, emptyList())
                 else {
-                    val id = current.newId()
-                    Change(emptyList(), listOf(Stroke(id, id, liveTool, color, penWidth, shown().toList())))
+                    strokeChange(current)
                 }
             } else null
             if (change != null && !change.isEmpty) {
@@ -929,6 +1052,8 @@ class InkView(
         eraseSession = null
         livePoints.clear()
         predicted = null
+        holdAnchor = null
+        if (pendingBg) { pendingBg = false; cacheDirty = true }
         val added = appended
         if (erased) onErased()
         if (missed) onEraseMiss()
@@ -1075,9 +1200,13 @@ class InkView(
             if (e.actionMasked == MotionEvent.ACTION_UP) stopReplay()
             return true
         }
+        tracker?.addMovement(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                    stopFling()
+                    tracker?.recycle()
+                    tracker = VelocityTracker.obtain()
                     if (busy) finishPen(cancelled = true)
                     gesture = false
                     fingers = 0
@@ -1141,6 +1270,10 @@ class InkView(
                     }
                     if (tap && maxFingers == 2) undo()
                     if (tap && maxFingers == 3) redo()
+                    if (!tap && penId == -1) tracker?.let {
+                        it.computeCurrentVelocity(1000, 9000f)
+                        fling(it.xVelocity, it.yVelocity)
+                    }
                 }
             }
             MotionEvent.ACTION_CANCEL -> {

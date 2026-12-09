@@ -52,13 +52,50 @@ object Shapes {
             listOf(p(x, a.y), p(x, b.y))
         }
 
-    /** Line, rectangle or ellipse; anything else is returned unchanged. */
-    fun recognize(raw: List<Point>): List<Point> {
+    private fun rdp(pts: List<Point>, eps: Float): List<Point> {
+        if (pts.size < 3) return pts
+        val a = pts.first()
+        val b = pts.last()
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val len = hypot(dx, dy)
+        var far = 0f
+        var at = -1
+        for (i in 1 until pts.size - 1) {
+            val d = if (len == 0f) hypot(pts[i].x - a.x, pts[i].y - a.y)
+            else abs(dy * (pts[i].x - a.x) - dx * (pts[i].y - a.y)) / len
+            if (d > far) { far = d; at = i }
+        }
+        if (at < 0 || far <= eps) return listOf(a, b)
+        return rdp(pts.subList(0, at + 1), eps).dropLast(1) + rdp(pts.subList(at, pts.size), eps)
+    }
+
+    /** A closed drawing with three straight sides is a triangle; four sides, a quadrilateral. */
+    private fun corners(raw: List<Point>, length: Float): List<Point>? {
+        val diag = hypot(raw.maxOf { it.x } - raw.minOf { it.x }, raw.maxOf { it.y } - raw.minOf { it.y })
+        if (diag <= 0f) return null
+        var far = 0
+        var best = 0f
+        raw.forEachIndexed { i, q -> val d = hypot(q.x - raw[0].x, q.y - raw[0].y); if (d > best) { best = d; far = i } }
+        if (far < 2 || far > raw.size - 3) return null
+        val eps = 0.07f * diag
+        val vertices = (rdp(raw.subList(0, far + 1), eps) + rdp(raw.subList(far, raw.size), eps).drop(1)).dropLast(1)
+        if (vertices.size != 3 && vertices.size != 4) return null
+        for (i in vertices.indices) {
+            val v = vertices[i]
+            val w = vertices[(i + 1) % vertices.size]
+            if (hypot(w.x - v.x, w.y - v.y) < 0.15f * diag) return null
+        }
+        return (vertices + vertices.first()).map { p(it.x, it.y) }
+    }
+
+    /** Line, rectangle, triangle or ellipse; anything else is returned unchanged. */
+    fun recognize(raw: List<Point>, lineRatio: Float = 0.95f): List<Point> {
         val a = raw.first()
         val b = raw.last()
         val length = (1 until raw.size).sumOf { hypot(raw[it].x - raw[it - 1].x, raw[it].y - raw[it - 1].y).toDouble() }.toFloat()
         val chord = hypot(b.x - a.x, b.y - a.y)
-        if (chord > 0.95f * length) return listOf(p(a.x, a.y), p(b.x, b.y))
+        if (chord > lineRatio * length) return listOf(p(a.x, a.y), p(b.x, b.y))
         if (chord > 0.2f * length) return raw
         val left = raw.minOf { it.x }
         val right = raw.maxOf { it.x }
@@ -69,6 +106,7 @@ object Shapes {
         if (rx < 5 || ry < 5) return raw
         val cx = left + rx
         val cy = top + ry
+        corners(raw, length)?.let { return it }
         // mean distance of the drawing from each candidate, relative to its size
         val ellipseError = raw.map { abs(hypot((it.x - cx) / rx, (it.y - cy) / ry) - 1f) }.average()
         val boxError = raw.map {

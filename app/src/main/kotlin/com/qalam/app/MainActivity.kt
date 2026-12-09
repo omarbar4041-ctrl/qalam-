@@ -74,6 +74,7 @@ val toolIcons = listOf(
     Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر"),
 )
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var notebook by remember { mutableStateOf(start) }
@@ -88,7 +89,17 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val info = notebook.pages[index]
     val nav = remember { object { var anchor = info.id; var swapped: Long? = null } }
     if (nav.swapped != info.id) { nav.anchor = info.id; nav.swapped = null }
-    BackHandler(onBack = onBack)
+    val isTemp = remember { java.io.File(library.dir(start.id), ".temp").exists() }
+    var askTemp by remember { mutableStateOf(false) }
+    val leave = { if (isTemp) askTemp = true else onBack() }
+    BackHandler(onBack = leave)
+    if (askTemp) AlertDialog(
+        onDismissRequest = { askTemp = false },
+        title = { Text("ملف مؤقت") },
+        text = { Text("تحفظه في مكتبتك، أم تخرج وتمسحه من التطبيق؟") },
+        confirmButton = { TextButton({ java.io.File(library.dir(start.id), ".temp").delete(); askTemp = false; onBack() }) { Text("حفظ") } },
+        dismissButton = { TextButton({ askTemp = false; onBack(); io.execute { library.delete(start.id) } }) { Text("خروج بدون حفظ") } },
+    )
     val prefs = paletteSettings(LocalContext.current)
     val exportPdf = rememberExporter("application/pdf") { Pdf.export(library, notebook, it) }
     val exportPng = rememberExporter("image/png") { Pdf.exportImage(library, notebook.id, notebook.pages[index], it) }
@@ -141,14 +152,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var hand by remember { mutableStateOf(prefs.getBoolean("hand", true)) }
     var handSize by remember { mutableFloatStateOf(prefs.getFloat("handSize", 36f)) }
     var scribbleLevel by remember { mutableIntStateOf(prefs.getInt("scribbleLevel", 1)) }
+    var shapeFix by remember { mutableIntStateOf(prefs.getInt("shapeFix", 0)) }
     var laserColor by remember { mutableIntStateOf(prefs.getInt("laserColor", 0xFFFF1744.toInt())) }
     var laserSize by remember { mutableFloatStateOf(prefs.getFloat("laserSize", 7f)) }
     var laserTrail by remember { mutableStateOf(prefs.getBoolean("laserTrail", true)) }
     var laserSeconds by remember { mutableFloatStateOf(prefs.getFloat("laserSeconds", 1.2f)) }
     var deletingColor by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(scribble, hand, handSize, scribbleLevel, laserColor, laserSize, laserTrail, laserSeconds) {
+    LaunchedEffect(shapeFix, scribble, hand, handSize, scribbleLevel, laserColor, laserSize, laserTrail, laserSeconds) {
         prefs.edit().putBoolean("scribble", scribble).putBoolean("hand", hand).putFloat("handSize", handSize)
-            .putInt("scribbleLevel", scribbleLevel).putInt("laserColor", laserColor).putFloat("laserSize", laserSize)
+            .putInt("shapeFix", shapeFix).putInt("scribbleLevel", scribbleLevel).putInt("laserColor", laserColor).putFloat("laserSize", laserSize)
             .putBoolean("laserTrail", laserTrail).putFloat("laserSeconds", laserSeconds).apply()
     }
     var canUndo by remember { mutableStateOf(false) }
@@ -271,11 +283,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Pill(Modifier.fillMaxWidth()) {
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            FlowRow(
+                                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.Start,
                             ) {
-                                ToolIcon(Icons.back, "دفاتري", onClick = onBack)
+                                ToolIcon(Icons.back, "دفاتري", onClick = leave)
                                 Box {
                                     Row {
                                         toolIcons.forEach { (t, icon, name) ->
@@ -421,6 +433,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             Choice(name, scribble && scribbleLevel == i) { scribble = true; scribbleLevel = i }
                         }
                     }
+                    Text("تصحيح الأشكال (مثلث، مستطيل، دائرة، خط مستقيم)", Modifier.padding(top = 8.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+                        listOf("إيقاف", "بتثبيت القلم في آخر الرسم", "تلقائي للأشكال الكبيرة").forEachIndexed { i, name ->
+                            Choice(name, shapeFix == i) { shapeFix = i }
+                        }
+                    }
                     SwitchRow("المسح بظهر اليد", hand) { hand = it }
                     SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
                     SectionTitle("الصفحات")
@@ -512,6 +530,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     }
                     it.lock = lock
                     it.scribbleErases = scribble
+                    it.shapeFix = shapeFix
                     it.handErases = hand
                     it.handSize = handSize
                     it.scribbleLevel = scribbleLevel
@@ -585,7 +604,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             },
             Alignment.TopCenter,
         ) { Box(Modifier.padding(top = 6.dp).size(44.dp, 5.dp).background(Color.Gray.copy(alpha = 0.5f), RoundedCornerShape(3.dp))) }
-        if ((flipOn || full) && !quiet) PanStrips { dx, dy -> view?.panBy(dx, dy) }
+        if ((flipOn || full) && !quiet) PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy) }, { view?.stopFling() })
         if (showPages && !quiet) PagesBar(library, notebook, index, { go(it) }, { to ->
             notebook = library.movePage(notebook, index, to)
             index = to
@@ -660,7 +679,7 @@ private fun ToolIcon(
     icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, dot: Color? = null,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
-    Modifier.size(48.dp).padding(3.dp).clip(RoundedCornerShape(if (Ui.classic) 12.dp else 16.dp))
+    Modifier.size(44.dp).padding(3.dp).clip(RoundedCornerShape(if (Ui.classic) 12.dp else 16.dp))
         .background(if (!selected) Color.Transparent else if (Ui.classic) Accent else Accent.copy(alpha = 0.16f))
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
@@ -672,7 +691,9 @@ private fun ToolIcon(
 }
 
 @Composable
-private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(1.dp, 24.dp).background(BarContent.copy(alpha = 0.25f)))
+private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(13.dp, 44.dp), Alignment.Center) {
+    Box(Modifier.size(1.dp, 24.dp).background(BarContent.copy(alpha = 0.25f)))
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

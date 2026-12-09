@@ -173,12 +173,17 @@ private fun BoxScope.BubbleBody(
  * direction, while the pen stays exactly as it is. They never turn pages.
  */
 @Composable
-fun BoxScope.PanStrips(pan: (Float, Float) -> Unit) {
+fun BoxScope.PanStrips(pan: (Float) -> Unit, fling: (Float) -> Unit, stop: () -> Unit) {
     @Composable
     fun Strip(modifier: Modifier) {
         Box(
             modifier.size(34.dp, 260.dp).pointerInput(Unit) {
-                detectDragGestures { c, d -> c.consume(); pan(d.x, d.y) }
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                detectDragGestures(
+                    onDragStart = { tracker.resetTracking(); stop() },
+                    onDragEnd = { fling(tracker.calculateVelocity().y) },
+                    onDragCancel = { fling(0f) },
+                ) { c, d -> c.consume(); tracker.addPosition(c.uptimeMillis, c.position); pan(d.y) }
             },
             Alignment.Center,
         ) {
