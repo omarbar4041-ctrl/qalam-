@@ -221,7 +221,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var quiet by remember { mutableStateOf(false) }
     var barScroll by remember { mutableStateOf(resumePrefs.getBoolean("barScroll", false)) }
     val barScrollState = rememberScrollState()
-    var folded by remember { mutableStateOf(resumePrefs.getBoolean("barFolded", false)) }
+    var folded by remember { mutableStateOf(false) }
     var pointerOn by remember { mutableStateOf(prefs.getBoolean("pointer", false)) }
     var markMode by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -283,9 +283,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         Pill(Modifier.fillMaxWidth()) {
                             val barItems: @Composable () -> Unit = {
                                 ToolIcon(Icons.back, "دفاتري", onClick = leave)
-                                ToolIcon(if (folded) Icons.chevDown else Icons.chevUp, if (folded) "إظهار الأدوات" else "طي الشريط") {
-                                    folded = !folded; resumePrefs.edit().putBoolean("barFolded", folded).apply()
-                                }
                                 if (!folded) {
                                 Box {
                                     Row {
