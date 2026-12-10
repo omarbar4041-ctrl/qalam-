@@ -220,6 +220,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var flipOn by remember { mutableStateOf(prefs.getBoolean("flip", true)) }
     var quiet by remember { mutableStateOf(false) }
     var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
+    var zoomPct by remember { mutableIntStateOf(100) }
+    var zoomStamp by remember { mutableIntStateOf(0) }
+    var zoomShown by remember { mutableStateOf(false) }
+    LaunchedEffect(zoomStamp) {
+        if (zoomStamp > 0) { zoomShown = true; kotlinx.coroutines.delay(1200); zoomShown = false }
+    }
     var barScroll by remember { mutableStateOf(resumePrefs.getBoolean("barScroll", false)) }
     val barScrollState = rememberScrollState()
     var folded by remember { mutableStateOf(false) }
@@ -527,6 +533,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.eraserSize = eraserSize
                     it.onEraseMiss = { if (eraseMissReturns) { erasing = false; special = Special.NONE } }
                     it.onErased = { if (eraseReturns) erasing = false }
+                    it.onZoom = { z -> zoomPct = (z * 100).toInt(); zoomStamp++ }
                     it.onSnip = { picture ->
                         val from = notebook
                         val at = index
@@ -634,6 +641,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             index = to
         }) { showPages = false }
         if (cameraOn) CameraWindow()
+        if (zoomShown) Box(Modifier.align(Alignment.Center)) {
+            Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.65f)) {
+                Text("$zoomPct%", Modifier.padding(horizontal = 18.dp, vertical = 8.dp), color = Color.White, style = MaterialTheme.typography.titleLarge)
+            }
+        }
         if (presenting) FloatingBar {
             RecordButtons()
             Choice("كاميرا", cameraOn) { toggleCamera() }

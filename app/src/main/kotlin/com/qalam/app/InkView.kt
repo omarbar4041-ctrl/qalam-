@@ -123,11 +123,13 @@ class InkView(
         val k = z / zoom
         offX = width / 2f - (width / 2f - offX) * k
         offY = height / 2f - (height / 2f - offY) * k
+        if (z != zoom) onZoom(z)
         zoom = z
         clampOffset()
         refresh()
     }
     var onSnip: (Bitmap) -> Unit = {}
+    var onZoom: (Float) -> Unit = {}
     var straightHighlighter = false
     /** 0 = off, 1 = snap a drawing when the pen rests at its end, 2 = snap every large drawing. */
     var shapeFix = 0
@@ -1271,6 +1273,7 @@ class InkView(
             val k = newZoom / zoom
             offX = x - (focusX - offX) * k
             offY = y - (focusY - offY) * k
+            if (newZoom != zoom) onZoom(newZoom)
             zoom = newZoom
             clampOffset()
         }

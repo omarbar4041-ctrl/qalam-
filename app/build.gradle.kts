@@ -10,8 +10,8 @@ android {
         applicationId = "com.qalam.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 42
-        versionName = "0.42"
+        versionCode = 43
+        versionName = "0.43"
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
