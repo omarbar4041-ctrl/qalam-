@@ -281,10 +281,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Pill(Modifier.fillMaxWidth()) {
-                            FlowRow(
-                                (if (barScroll) Modifier.horizontalScroll(barScrollState) else Modifier.fillMaxWidth()).padding(horizontal = 4.dp, vertical = 0.dp),
-                                horizontalArrangement = Arrangement.Start,
-                            ) {
+                            val barItems: @Composable () -> Unit = {
                                 ToolIcon(Icons.back, "دفاتري", onClick = leave)
                                 ToolIcon(if (folded) Icons.chevDown else Icons.chevUp, if (folded) "إظهار الأدوات" else "طي الشريط") {
                                     folded = !folded; resumePrefs.edit().putBoolean("barFolded", folded).apply()
@@ -406,6 +403,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 }
                                 }
                             }
+                            if (barScroll) Row(Modifier.horizontalScroll(barScrollState).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { barItems() }
+                            else FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) { barItems() }
                         }
                     }
                 }
