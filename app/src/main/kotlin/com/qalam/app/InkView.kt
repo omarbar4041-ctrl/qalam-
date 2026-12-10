@@ -96,6 +96,8 @@ class InkView(
         offX += dx
         offY += dy
         clampOffset()
+        // a page reached by dragging takes over as soon as the hand is past its middle, so the scroll never waits
+        if (!infinite && !busy) maybeSwitch()
         panning = true
         removeCallbacks(panEnd)
         postDelayed(panEnd, 160)
@@ -302,7 +304,7 @@ class InkView(
     /** Makes the neighbouring page the open one without rebuilding the view. */
     private fun handOver(dir: Int, newOffY: Float): Boolean {
         val target = (if (dir > 0) nextInfo else prevInfo) ?: return false
-        val nb = nbCache.remove(nbKey(target)) ?: (if (flinging) Nb(Page().also { placeholder = it }, null) else return false)
+        val nb = nbCache.remove(nbKey(target)) ?: Nb(runCatching { Journal(library.journalFile(notebook, target.id)).load() }.getOrElse { return false }, null)
         val old = info
         val oldBackdrop = backdrop
         page?.let { nbCache[nbKey(old)] = Nb(it, oldBackdrop) }
