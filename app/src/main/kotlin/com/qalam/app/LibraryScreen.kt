@@ -110,18 +110,9 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     var deleting by remember { mutableStateOf<Notebook?>(null) }
     val notebooks = remember(version, query) { library.search(query) }
 
-    var tempImport by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        // a temporary file left over from an earlier visit is removed
-        io.execute {
-            library.list().filter { File(library.dir(it.id), ".temp").exists() }.forEach { library.delete(it.id) }
-        }
-    }
     val importPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        val temp = tempImport
-        tempImport = false
         if (uri == null) return@rememberLauncherForActivityResult
-        val name = if (temp) "ملف مؤقت" else title.ifBlank { "ملف PDF" }
+        val name = title.ifBlank { "ملف PDF" }
         val group = folder
         io.execute {
             val id = library.newNotebookId()
@@ -131,7 +122,6 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                 }
                 val made = Notebook(id, name, group, Pdf.pages(library.pdfFile(id)))
                 library.save(made)
-                if (temp) File(library.dir(id), ".temp").createNewFile()
                 made
             }
             context.mainExecutor.execute {
@@ -204,7 +194,6 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    OutlinedButton(onClick = { tempImport = true; importPdf.launch(arrayOf("application/pdf")) }, Modifier.padding(end = 8.dp)) { Text("فتح مؤقت") }
                     FilledTonalButton(onClick = { importPdf.launch(arrayOf("application/pdf")) }, Modifier.padding(end = 8.dp)) { Text("إضافة ملف") }
                     Box {
                         Box(

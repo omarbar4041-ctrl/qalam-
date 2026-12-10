@@ -52,7 +52,7 @@ internal fun preloadNotebook(library: Library, n: Notebook, pageId: Long): List<
         val i = n.pages.getOrNull(idx + d)?.takeIf { it.aspect > 0f && idx + d >= 0 } ?: continue
         runCatching {
             out.add(Loaded("${n.id}/${i.id}", Journal(library.journalFile(n.id, i.id)).load(),
-                if (i.pdfPage >= 0) Pdf.background(library, n.id, i, 700) else null, false))
+                if (i.pdfPage >= 0) Pdf.background(library, n.id, i, 1400) else null, false))
         }
     }
     return out
@@ -221,7 +221,7 @@ class InkView(
                 val nb = runCatching {
                     Nb(
                         Journal(library.journalFile(notebook, pi.id)).load(),
-                        if (pi.pdfPage >= 0) Pdf.background(library, notebook, pi, 700) else null,
+                        if (pi.pdfPage >= 0) Pdf.background(library, notebook, pi, 1400) else null,
                     )
                 }.getOrNull()
                 post {
@@ -275,8 +275,8 @@ class InkView(
         val old = info
         val oldBackdrop = backdrop
         page?.let { nbCache[nbKey(old)] = Nb(it, oldBackdrop) }
-        if (oldBackdrop != null && oldBackdrop.width > 900) work.execute {
-            val small = runCatching { Bitmap.createScaledBitmap(oldBackdrop, 700, (700f * oldBackdrop.height / oldBackdrop.width).toInt().coerceAtLeast(1), true) }.getOrNull()
+        if (oldBackdrop != null && oldBackdrop.width > 1500) work.execute {
+            val small = runCatching { Bitmap.createScaledBitmap(oldBackdrop, 1400, (1400f * oldBackdrop.height / oldBackdrop.width).toInt().coerceAtLeast(1), true) }.getOrNull()
             if (small != null) post { nbCache[nbKey(old)]?.let { if (it.backdrop === oldBackdrop) nbCache[nbKey(old)] = Nb(it.page, small) } }
         }
         info = target
@@ -294,7 +294,7 @@ class InkView(
         refresh()
         onSwap(dir)
         reportView()
-        if (target.pdfPage >= 0) work.execute {
+        if (target.pdfPage >= 0 && (backdrop?.width ?: 0) < 1400) work.execute {
             val image = runCatching { Pdf.background(library, notebook, target) }.getOrNull()
             if (image != null) post { if (info === target) { backdrop = image; bgRefresh() } }
         }

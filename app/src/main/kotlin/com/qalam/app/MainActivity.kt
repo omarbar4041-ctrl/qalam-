@@ -89,21 +89,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val info = notebook.pages[index]
     val nav = remember { object { var anchor = info.id; var swapped: Long? = null } }
     if (nav.swapped != info.id) { nav.anchor = info.id; nav.swapped = null }
-    val isTemp = remember { java.io.File(library.dir(start.id), ".temp").exists() }
-    var askTemp by remember { mutableStateOf(false) }
     // tools taken off the bar with a long press; "إرجاع كل الأدوات" in the menu brings them back
     val hidden = remember { mutableStateListOf<String>().apply { addAll((resumePrefs.getString("hiddenTools", "") ?: "").split(',').filter { it.isNotEmpty() }) } }
     var askHide by remember { mutableStateOf<Pair<String, String>?>(null) }
     LaunchedEffect(hidden.toList()) { resumePrefs.edit().putString("hiddenTools", hidden.joinToString(",")).apply() }
-    val leave = { if (isTemp) askTemp = true else onBack() }
+    val leave = { onBack() }
     BackHandler(onBack = leave)
-    if (askTemp) AlertDialog(
-        onDismissRequest = { askTemp = false },
-        title = { Text("ملف مؤقت") },
-        text = { Text("تحفظه في مكتبتك، أم تخرج وتمسحه من التطبيق؟") },
-        confirmButton = { TextButton({ java.io.File(library.dir(start.id), ".temp").delete(); askTemp = false; onBack() }) { Text("حفظ") } },
-        dismissButton = { TextButton({ askTemp = false; onBack(); io.execute { library.delete(start.id) } }) { Text("خروج بدون حفظ") } },
-    )
     val prefs = paletteSettings(LocalContext.current)
     val exportPdf = rememberExporter("application/pdf") { Pdf.export(library, notebook, it) }
     val exportPng = rememberExporter("image/png") { Pdf.exportImage(library, notebook.id, notebook.pages[index], it) }
@@ -228,6 +219,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var bubbleOn by remember { mutableStateOf(prefs.getBoolean("bubble", true)) }
     var flipOn by remember { mutableStateOf(prefs.getBoolean("flip", true)) }
     var quiet by remember { mutableStateOf(false) }
+    var folded by remember { mutableStateOf(resumePrefs.getBoolean("barFolded", false)) }
     var pointerOn by remember { mutableStateOf(prefs.getBoolean("pointer", false)) }
     var markMode by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -281,17 +273,21 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     Row(
                         Modifier.fillMaxWidth().then(
                             if (Ui.classic) Modifier.background(BarColor).padding(horizontal = 6.dp)
-                            else Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            else Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         ),
                         horizontalArrangement = Arrangement.spacedBy(if (Ui.classic) 0.dp else 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Pill(Modifier.fillMaxWidth()) {
                             FlowRow(
-                                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 0.dp),
                                 horizontalArrangement = Arrangement.Start,
                             ) {
                                 ToolIcon(Icons.back, "دفاتري", onClick = leave)
+                                ToolIcon(if (folded) Icons.chevDown else Icons.chevUp, if (folded) "إظهار الأدوات" else "طي الشريط") {
+                                    folded = !folded; resumePrefs.edit().putBoolean("barFolded", folded).apply()
+                                }
+                                if (!folded) {
                                 Box {
                                     Row {
                                         toolIcons.forEach { (t, icon, name) ->
@@ -405,6 +401,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         )
                                         DropdownMenuItem({ Text("حذف الصفحة") }, pick { confirm = true }, enabled = notebook.pages.size > 1)
                                     }
+                                }
                                 }
                             }
                         }
@@ -702,20 +699,20 @@ private fun ToolIcon(
     icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, dot: Color? = null,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
-    Modifier.size(44.dp).padding(3.dp).clip(RoundedCornerShape(if (Ui.classic) 12.dp else 16.dp))
+    Modifier.size(38.dp).padding(3.dp).clip(RoundedCornerShape(if (Ui.classic) 12.dp else 16.dp))
         .background(if (!selected) Color.Transparent else if (Ui.classic) Accent else Accent.copy(alpha = 0.16f))
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {
-    Icon(icon, name, Modifier.size(24.dp), tint = if (selected) (if (Ui.classic) BarColor else Accent) else BarContent.copy(alpha = if (enabled) 1f else 0.35f))
+    Icon(icon, name, Modifier.size(22.dp), tint = if (selected) (if (Ui.classic) BarColor else Accent) else BarContent.copy(alpha = if (enabled) 1f else 0.35f))
     if (dot != null && !Ui.classic) {
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(9.dp).background(dot, CircleShape).border(1.5.dp, Color.White, CircleShape))
     }
 }
 
 @Composable
-private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(13.dp, 44.dp), Alignment.Center) {
-    Box(Modifier.size(1.dp, 24.dp).background(BarContent.copy(alpha = 0.25f)))
+private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(11.dp, 38.dp), Alignment.Center) {
+    Box(Modifier.size(1.dp, 20.dp).background(BarContent.copy(alpha = 0.25f)))
 }
 
 @OptIn(ExperimentalFoundationApi::class)

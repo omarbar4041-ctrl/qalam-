@@ -34,6 +34,8 @@ object Icons {
     val finger = icon("finger", "M9 11 L9 5 C9 3.5 12 3.5 12 5 L12 10 M12 9 C12 7.5 15 7.5 15 9 L15 11 M15 10 C15 8.5 18 8.5 18 10 L18 15 C18 19 15 21 12 21 C9 21 7 19 6 16 L4 12 C3.5 10.5 5.5 10 6.5 11.5 L9 14")
     val addPage = icon("addPage", "M6 3 L14 3 L19 8 L19 21 L6 21 Z M14 3 L14 8 L19 8 M12.5 11 L12.5 18 M9 14.5 L16 14.5")
     val present = icon("present", "M7 4 L20 12 L7 20 Z")
+    val chevUp = icon("chevUp", "M6 15 L12 9 L18 15")
+    val chevDown = icon("chevDown", "M6 9 L12 15 L18 9")
     val more = icon("more", "M12 5 L12 5.1 M12 12 L12 12.1 M12 19 L12 19.1")
     val settings = icon("settings", "M4 7 L20 7 M4 17 L20 17 M9 4 L9 10 M15 14 L15 20")
     val plus = icon("plus", "M12 5 L12 19 M5 12 L19 12")
