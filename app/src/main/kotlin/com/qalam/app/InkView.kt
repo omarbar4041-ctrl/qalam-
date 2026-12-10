@@ -141,6 +141,8 @@ class InkView(
 
     // flicking: the page keeps going at the speed of the hand and slows down smoothly
     private var tracker: VelocityTracker? = null
+    private var flinging = false
+    private var placeholder: Page? = null
     private var vx = 0f
     private var vy = 0f
     private var flingAt = 0L
@@ -152,22 +154,43 @@ class InkView(
             val ox = offX
             val oy = offY
             panBy(vx * dt, vy * dt)
+            maybeSwitch()
             if (!infinite) {
                 if (kotlin.math.abs(offX - ox) < 0.01f) vx = 0f
                 if (kotlin.math.abs(offY - oy) < 0.01f) vy = 0f
             }
-            val k = kotlin.math.exp(-dt / 0.55f)
+            val k = kotlin.math.exp(-dt / (if (infinite) 0.55f else 1.0f))
             vx *= k
             vy *= k
-            if (hypot(vx, vy) > 40f) postOnAnimation(this)
+            if (hypot(vx, vy) > (if (infinite) 40f else 120f)) postOnAnimation(this) else { vx = 0f; vy = 0f; settle() }
         }
     }
 
-    fun stopFling() { removeCallbacks(flinger); vx = 0f; vy = 0f }
+    fun stopFling() { removeCallbacks(flinger); vx = 0f; vy = 0f; if (flinging) settle() }
+
+    /** The flick is over: the page it landed on gets its writing and picture, and the pages around it load. */
+    private fun settle() {
+        flinging = false
+        val ph = placeholder
+        val target = info
+        if (ph != null && page === ph) {
+            val j = journal
+            work.execute {
+                val r = runCatching { j.load() }.getOrNull()
+                post { if (r != null && info === target && page === ph) { page = r; placeholder = null; cacheDirty = true; invalidate() } }
+            }
+        }
+        if (target.pdfPage >= 0 && (backdrop?.width ?: 0) < 1400) work.execute {
+            val image = runCatching { Pdf.background(library, notebook, target) }.getOrNull()
+            if (image != null) post { if (info === target) { backdrop = image; bgRefresh() } }
+        }
+        loadAhead()
+    }
 
     fun fling(x: Float, y: Float) {
         stopFling()
         if (hypot(x, y) < 150f || lock == 2) return
+        flinging = true
         vx = x
         vy = y
         flingAt = SystemClock.uptimeMillis()
@@ -209,6 +232,15 @@ class InkView(
         if (p?.id == prevInfo?.id && n?.id == nextInfo?.id) return
         prevInfo = p
         nextInfo = n
+        if (!flinging) loadAhead()
+        clampOffset(); cacheDirty = true; invalidate()
+    }
+
+    private fun loadAhead() {
+        if (infinite) return
+        val i = pages.indexOfFirst { it.id == info.id }
+        val p = prevInfo
+        val n = nextInfo
         val ahead = listOfNotNull(
             p, n,
             if (i >= 2) pages[i - 2].takeIf { it.aspect > 0f } else null,
@@ -230,7 +262,6 @@ class InkView(
                 }
             }
         }
-        clampOffset(); cacheDirty = true; invalidate()
     }
 
     private fun drawNeighbors(canvas: Canvas, withStrokes: Boolean = true) {
@@ -271,7 +302,7 @@ class InkView(
     /** Makes the neighbouring page the open one without rebuilding the view. */
     private fun handOver(dir: Int, newOffY: Float): Boolean {
         val target = (if (dir > 0) nextInfo else prevInfo) ?: return false
-        val nb = nbCache.remove(nbKey(target)) ?: return false
+        val nb = nbCache.remove(nbKey(target)) ?: (if (flinging) Nb(Page().also { placeholder = it }, null) else return false)
         val old = info
         val oldBackdrop = backdrop
         page?.let { nbCache[nbKey(old)] = Nb(it, oldBackdrop) }
@@ -294,7 +325,7 @@ class InkView(
         refresh()
         onSwap(dir)
         reportView()
-        if (target.pdfPage >= 0 && (backdrop?.width ?: 0) < 1400) work.execute {
+        if (!flinging && target.pdfPage >= 0 && (backdrop?.width ?: 0) < 1400) work.execute {
             val image = runCatching { Pdf.background(library, notebook, target) }.getOrNull()
             if (image != null) post { if (info === target) { backdrop = image; bgRefresh() } }
         }
@@ -1241,7 +1272,10 @@ class InkView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (page == null) return true
+        if (page == null || (placeholder != null && page === placeholder)) {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) stopFling()
+            return true
+        }
         val index = e.actionIndex
         if (replay != null) {
             if (e.actionMasked == MotionEvent.ACTION_UP) stopReplay()
@@ -1319,7 +1353,7 @@ class InkView(
                     if (tap && maxFingers == 3) redo()
                     if (!tap && penId == -1) tracker?.let {
                         it.computeCurrentVelocity(1000, 12000f)
-                        fling(it.xVelocity * 1.25f, it.yVelocity * 1.25f)
+                        fling(it.xVelocity * 1.6f, it.yVelocity * 1.6f)
                     }
                 }
             }
