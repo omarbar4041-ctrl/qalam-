@@ -363,7 +363,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 }
                                 ToolIcon(Icons.plus, "ألوان أكثر") { picking = true }
                                 Separator()
-                                TextButton(onClick = { lock = (lock + 1) % 3 }) {
+                                TextButton(onClick = { lock = (lock + 1) % 3 }, Modifier.height(34.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
                                     Text(listOf("زوم حر", "تحريك فقط", "مثبتة")[lock], color = if (lock == 0) BarContent else Accent)
                                 }
                                 if ("UNDO" !in hidden) ToolIcon(Icons.undo, "تراجع", enabled = canUndo, onLongClick = { askHide = "UNDO" to "التراجع" }) { view?.undo() }
@@ -624,7 +624,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             },
             Alignment.TopCenter,
         ) { Box(Modifier.padding(top = 6.dp).size(44.dp, 5.dp).background(Color.Gray.copy(alpha = 0.5f), RoundedCornerShape(3.dp))) }
-        if ((flipOn || full) && !quiet) PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.25f) }, { view?.stopFling() })
+        if ((flipOn || full) && !quiet) PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() })
         if (showPages && !quiet) PagesBar(library, notebook, index, { go(it) }, { to ->
             notebook = library.movePage(notebook, index, to)
             index = to
@@ -699,20 +699,20 @@ private fun ToolIcon(
     icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, dot: Color? = null,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
-    Modifier.size(38.dp).padding(3.dp).clip(RoundedCornerShape(if (Ui.classic) 12.dp else 16.dp))
+    Modifier.size(34.dp).padding(2.dp).clip(RoundedCornerShape(if (Ui.classic) 12.dp else 16.dp))
         .background(if (!selected) Color.Transparent else if (Ui.classic) Accent else Accent.copy(alpha = 0.16f))
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {
-    Icon(icon, name, Modifier.size(22.dp), tint = if (selected) (if (Ui.classic) BarColor else Accent) else BarContent.copy(alpha = if (enabled) 1f else 0.35f))
+    Icon(icon, name, Modifier.size(21.dp), tint = if (selected) (if (Ui.classic) BarColor else Accent) else BarContent.copy(alpha = if (enabled) 1f else 0.35f))
     if (dot != null && !Ui.classic) {
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(9.dp).background(dot, CircleShape).border(1.5.dp, Color.White, CircleShape))
     }
 }
 
 @Composable
-private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(11.dp, 38.dp), Alignment.Center) {
-    Box(Modifier.size(1.dp, 20.dp).background(BarContent.copy(alpha = 0.25f)))
+private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(9.dp, 34.dp), Alignment.Center) {
+    Box(Modifier.size(1.dp, 18.dp).background(BarContent.copy(alpha = 0.25f)))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -720,15 +720,15 @@ private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(11.dp, 38
 private fun Swatch(
     name: String, color: Color, selected: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
-    Modifier.size(40.dp).combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    Modifier.size(30.dp).combinedClickable(onClick = onClick, onLongClick = onLongClick)
         .semantics { contentDescription = name },
     contentAlignment = Alignment.Center,
 ) {
     val ring = if (selected) Accent else Color.Gray.copy(alpha = 0.6f)
     Box(
-        Modifier.size(if (selected) 32.dp else 24.dp)
+        Modifier.size(if (selected) 26.dp else 20.dp)
             .border(if (selected) 3.dp else 1.dp, ring, CircleShape)
-            .padding(if (selected) 5.dp else 1.dp)
+            .padding(if (selected) 4.dp else 1.dp)
             .background(color, CircleShape)
     )
 }
