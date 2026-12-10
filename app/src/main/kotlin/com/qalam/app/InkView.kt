@@ -35,9 +35,36 @@ internal val thumbs = Executors.newFixedThreadPool(2) { r -> Thread(r).apply { p
 
 private class Nb(val page: Page, val backdrop: Bitmap?)
 
+/** A page read in advance, so the notebook opens already showing it. */
+internal class Loaded(val key: String, val page: Page, val backdrop: Bitmap?, val current: Boolean)
+
+internal object Preload { val ready = HashMap<String, Pair<Page, Bitmap?>>() }
+
+/** Blocking: reads the page to open and the pages around it. Call off the main thread, then [applyPreload]. */
+internal fun preloadNotebook(library: Library, n: Notebook, pageId: Long): List<Loaded> {
+    val idx = n.pages.indexOfFirst { it.id == pageId }.coerceAtLeast(0)
+    val info = n.pages[idx]
+    val out = ArrayList<Loaded>()
+    val page = Journal(library.journalFile(n.id, info.id)).load()
+    val bg = if (info.pdfPage >= 0) runCatching { Pdf.background(library, n.id, info) }.getOrNull() else null
+    out.add(Loaded("${n.id}/${info.id}", page, bg, true))
+    if (info.aspect > 0f) for (d in listOf(1, -1, 2, -2)) {
+        val i = n.pages.getOrNull(idx + d)?.takeIf { it.aspect > 0f && idx + d >= 0 } ?: continue
+        runCatching {
+            out.add(Loaded("${n.id}/${i.id}", Journal(library.journalFile(n.id, i.id)).load(),
+                if (i.pdfPage >= 0) Pdf.background(library, n.id, i, 700) else null, false))
+        }
+    }
+    return out
+}
+
+internal fun applyPreload(list: List<Loaded>) {
+    for (l in list) if (l.current) Preload.ready[l.key] = l.page to l.backdrop else nbCache[l.key] = Nb(l.page, l.backdrop)
+}
+
 /** Pages next to the open one, kept so scrolling into them is instant. */
 private val nbCache = object : LinkedHashMap<String, Nb>(8, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Nb>) = size > 3
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Nb>) = size > 6
 }
 
 @SuppressLint("ViewConstructor")
@@ -129,7 +156,7 @@ class InkView(
                 if (kotlin.math.abs(offX - ox) < 0.01f) vx = 0f
                 if (kotlin.math.abs(offY - oy) < 0.01f) vy = 0f
             }
-            val k = kotlin.math.exp(-dt / 0.35f)
+            val k = kotlin.math.exp(-dt / 0.55f)
             vx *= k
             vy *= k
             if (hypot(vx, vy) > 40f) postOnAnimation(this)
@@ -140,7 +167,7 @@ class InkView(
 
     fun fling(x: Float, y: Float) {
         stopFling()
-        if (hypot(x, y) < 250f || lock == 2) return
+        if (hypot(x, y) < 150f || lock == 2) return
         vx = x
         vy = y
         flingAt = SystemClock.uptimeMillis()
@@ -182,7 +209,12 @@ class InkView(
         if (p?.id == prevInfo?.id && n?.id == nextInfo?.id) return
         prevInfo = p
         nextInfo = n
-        for (pi in listOfNotNull(p, n)) {
+        val ahead = listOfNotNull(
+            p, n,
+            if (i >= 2) pages[i - 2].takeIf { it.aspect > 0f } else null,
+            pages.getOrNull(i + 2)?.takeIf { it.aspect > 0f && i >= 0 },
+        )
+        for (pi in ahead) {
             val key = nbKey(pi)
             if (nbCache[key] != null || !loading.add(key)) continue
             work.execute {
@@ -201,25 +233,25 @@ class InkView(
         clampOffset(); cacheDirty = true; invalidate()
     }
 
-    private fun drawNeighbors(canvas: Canvas) {
+    private fun drawNeighbors(canvas: Canvas, withStrokes: Boolean = true) {
         if (infinite) return
         val s = scale
         prevInfo?.let { i ->
             val top = -(PAGE_W * i.aspect + gap)
-            if (offY - gap * s > 0f) drawNb(canvas, i, top)
+            if (offY - gap * s > 0f) drawNb(canvas, i, top, withStrokes)
         }
         nextInfo?.let { i ->
             val top = pageH + gap
-            if (offY + top * s < height) drawNb(canvas, i, top)
+            if (offY + top * s < height) drawNb(canvas, i, top, withStrokes)
         }
     }
 
-    private fun drawNb(canvas: Canvas, i: PageInfo, top: Float) {
+    private fun drawNb(canvas: Canvas, i: PageInfo, top: Float, withStrokes: Boolean = true) {
         val nb = nbCache[nbKey(i)]
         canvas.save()
         canvas.translate(0f, top)
         nbRenderer.view = null
-        nbRenderer.page(canvas, i, nb?.backdrop, nb?.page?.strokes() ?: emptyList())
+        nbRenderer.page(canvas, i, nb?.backdrop, if (withStrokes) nb?.page?.strokes() ?: emptyList() else emptyList())
         canvas.restore()
     }
 
@@ -241,7 +273,12 @@ class InkView(
         val target = (if (dir > 0) nextInfo else prevInfo) ?: return false
         val nb = nbCache.remove(nbKey(target)) ?: return false
         val old = info
-        page?.let { nbCache[nbKey(old)] = Nb(it, backdrop) }
+        val oldBackdrop = backdrop
+        page?.let { nbCache[nbKey(old)] = Nb(it, oldBackdrop) }
+        if (oldBackdrop != null && oldBackdrop.width > 900) work.execute {
+            val small = runCatching { Bitmap.createScaledBitmap(oldBackdrop, 700, (700f * oldBackdrop.height / oldBackdrop.width).toInt().coerceAtLeast(1), true) }.getOrNull()
+            if (small != null) post { nbCache[nbKey(old)]?.let { if (it.backdrop === oldBackdrop) nbCache[nbKey(old)] = Nb(it.page, small) } }
+        }
         info = target
         journal = Journal(library.journalFile(notebook, target.id))
         page = nb.page
@@ -460,6 +497,7 @@ class InkView(
 
     private var cache: Bitmap? = null
     private var cacheDirty = true
+    private var cacheScale = 0f
     private var points = 0
     private var detail: Bitmap? = null
     private val detailMatrix = Matrix()
@@ -489,7 +527,12 @@ class InkView(
 
     init {
         val first = info
-        work.execute {
+        val ready = Preload.ready.remove(nbKey(first))
+        if (ready != null) {
+            page = ready.first
+            backdrop = ready.second
+            post { relink(); refresh(); reportView() }
+        } else work.execute {
             // the writing first, so the page is usable at once; the PDF sharpens in behind it
             val result = runCatching { journal.load() }
             post {
@@ -581,6 +624,7 @@ class InkView(
         val canvas = Canvas(bitmap)
         canvas.drawColor(deskColor)
         cacheMatrix.set(currentMatrix())
+        cacheScale = scale
         canvas.concat(cacheMatrix)
         val strokes = eraseSession?.visible() ?: page?.strokes() ?: emptyList()
         val sharp = detail?.takeIf { cacheMatrix == detailMatrix }
@@ -674,7 +718,9 @@ class InkView(
         canvas.drawColor(deskColor)
         val strokes = page?.strokes() ?: emptyList()
         renderer.view = if (infinite) viewRect() else null
-        if (points < 60_000) {
+        // a plain slide keeps the picture already drawn; only a zoom (or a page this full) is drawn from the vectors
+        val sliding = !cacheDirty && kotlin.math.abs(scale - cacheScale) < 1e-4f
+        if (points < 60_000 && !sliding) {
             canvas.save()
             canvas.concat(currentMatrix())
             renderer.page(canvas, info, backdrop, strokes, revealed)
@@ -686,7 +732,7 @@ class InkView(
         canvas.save()
         canvas.concat(currentMatrix())
         renderer.page(canvas, info, backdrop, emptyList())
-        drawNeighbors(canvas)
+        drawNeighbors(canvas, withStrokes = false)
         canvas.restore()
         val delta = Matrix()
         cacheMatrix.invert(delta)
@@ -1272,8 +1318,8 @@ class InkView(
                     if (tap && maxFingers == 2) undo()
                     if (tap && maxFingers == 3) redo()
                     if (!tap && penId == -1) tracker?.let {
-                        it.computeCurrentVelocity(1000, 9000f)
-                        fling(it.xVelocity, it.yVelocity)
+                        it.computeCurrentVelocity(1000, 12000f)
+                        fling(it.xVelocity * 1.25f, it.yVelocity * 1.25f)
                     }
                 }
             }

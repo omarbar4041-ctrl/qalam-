@@ -140,7 +140,7 @@ private fun BoxScope.BubbleBody(
                 Box(Modifier.size(28.dp), Alignment.Center) {
                     Box(Modifier.size((4 + width * 1.8f).dp).background(color, CircleShape))
                 }
-                Slider(width, onWidth, Modifier.weight(1f), valueRange = 1f..12f)
+                Slider(width, onWidth, Modifier.weight(1f), valueRange = 0.5f..6f)
             }
         }
     }

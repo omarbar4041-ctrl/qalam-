@@ -91,6 +91,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     if (nav.swapped != info.id) { nav.anchor = info.id; nav.swapped = null }
     val isTemp = remember { java.io.File(library.dir(start.id), ".temp").exists() }
     var askTemp by remember { mutableStateOf(false) }
+    // tools taken off the bar with a long press; "إرجاع كل الأدوات" in the menu brings them back
+    val hidden = remember { mutableStateListOf<String>().apply { addAll((resumePrefs.getString("hiddenTools", "") ?: "").split(',').filter { it.isNotEmpty() }) } }
+    var askHide by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(hidden.toList()) { resumePrefs.edit().putString("hiddenTools", hidden.joinToString(",")).apply() }
     val leave = { if (isTemp) askTemp = true else onBack() }
     BackHandler(onBack = leave)
     if (askTemp) AlertDialog(
@@ -125,7 +129,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         }
     }
     var color by remember { mutableStateOf(Color(prefs.getInt("color", 0xFF8B0F1A.toInt()))) }
-    var width by remember { mutableFloatStateOf(prefs.getFloat("width", 3f)) }
+    var width by remember { mutableFloatStateOf(prefs.getFloat("width", 2f).coerceIn(0.5f, 6f)) }
     var smoothing by remember { mutableFloatStateOf(prefs.getFloat("smoothing", 0.3f)) }
     var erasing by remember { mutableStateOf(false) }
     var partial by remember { mutableStateOf(prefs.getBoolean("partial", false)) }
@@ -212,7 +216,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         toolDensity[tool] = density
         tool = t
         color = toolColors[t] ?: color
-        width = toolWidths[t] ?: if (t == Tool.HIGHLIGHTER) 8f else 3f
+        width = (toolWidths[t] ?: if (t == Tool.HIGHLIGHTER) 4f else 2f).coerceIn(0.5f, 6f)
         smoothing = toolSmooth[t] ?: 0.3f
         density = toolDensity[t] ?: 0.35f
         erasing = false
@@ -291,11 +295,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 Box {
                                     Row {
                                         toolIcons.forEach { (t, icon, name) ->
-                                            if (t == Tool.HIGHLIGHTER) ToolIcon(Icons.laser, "ليزر", special == Special.LASER) { special = toggle(special, Special.LASER); erasing = false }
+                                            if (t == Tool.HIGHLIGHTER && "LASER" !in hidden) ToolIcon(Icons.laser, "ليزر", special == Special.LASER, onLongClick = { askHide = "LASER" to "ليزر" }) { special = toggle(special, Special.LASER); erasing = false }
                                             val real = look(t)
                                             val on = drawing && tool == real
-                                            ToolIcon(icon, name, on, dot = if (on) color else null,
-                                                onLongClick = { selectTool(real); options = true }) { pen(real) }
+                                            if (t.name !in hidden) ToolIcon(icon, name, on, dot = if (on) color else null,
+                                                onLongClick = { askHide = t.name to name }) { pen(real) }
                                         }
                                     }
                                     DropdownMenu(options && !erasing, { options = false }) {
@@ -314,7 +318,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                                 }
                                             }
                                             Text("السمك")
-                                            Slider(width, { width = it }, valueRange = 1f..12f)
+                                            Slider(width, { width = it }, valueRange = 0.5f..6f)
                                             Text("التنعيم")
                                             Slider(smoothing, { smoothing = it })
                                             if (tool == Tool.HIGHLIGHTER) {
@@ -326,7 +330,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     }
                                 }
                                 Box {
-                                    ToolIcon(Icons.eraser, "ممحاة", erasing, onLongClick = { erasing = true; special = Special.NONE; options = true }) {
+                                    if ("ERASER" !in hidden) ToolIcon(Icons.eraser, "ممحاة", erasing, onLongClick = { askHide = "ERASER" to "ممحاة" }) {
                                         if (erasing) options = true else { erasing = true; special = Special.NONE }
                                     }
                                     DropdownMenu(options && erasing, { options = false }) {
@@ -352,10 +356,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         }
                                     }
                                 }
-                                ToolIcon(Icons.finger, "الكتابة بالإصبع", finger) { finger = !finger }
-                                ToolIcon(Icons.snip, "قص لصفحة جديدة", special == Special.SNIP) { special = toggle(special, Special.SNIP); erasing = false }
-                                ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO) { special = toggle(special, Special.LASSO); erasing = false }
-                                ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE) { special = toggle(special, Special.SHAPE); erasing = false }
+                                if ("FINGER" !in hidden) ToolIcon(Icons.finger, "الكتابة بالإصبع", finger, onLongClick = { askHide = "FINGER" to "الكتابة بالإصبع" }) { finger = !finger }
+                                if ("SNIP" !in hidden) ToolIcon(Icons.snip, "قص لصفحة جديدة", special == Special.SNIP, onLongClick = { askHide = "SNIP" to "القص" }) { special = toggle(special, Special.SNIP); erasing = false }
+                                if ("LASSO" !in hidden) ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO, onLongClick = { askHide = "LASSO" to "التحديد" }) { special = toggle(special, Special.LASSO); erasing = false }
+                                if ("SHAPE" !in hidden) ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE, onLongClick = { askHide = "SHAPE" to "الأشكال" }) { special = toggle(special, Special.SHAPE); erasing = false }
                                 Separator()
                                 myColors.list.forEachIndexed { i, value ->
                                     val c = Color(value)
@@ -366,8 +370,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 TextButton(onClick = { lock = (lock + 1) % 3 }) {
                                     Text(listOf("زوم حر", "تحريك فقط", "مثبتة")[lock], color = if (lock == 0) BarContent else Accent)
                                 }
-                                ToolIcon(Icons.undo, "تراجع", enabled = canUndo) { view?.undo() }
-                                ToolIcon(Icons.redo, "إعادة", enabled = canRedo) { view?.redo() }
+                                if ("UNDO" !in hidden) ToolIcon(Icons.undo, "تراجع", enabled = canUndo, onLongClick = { askHide = "UNDO" to "التراجع" }) { view?.undo() }
+                                if ("REDO" !in hidden) ToolIcon(Icons.redo, "إعادة", enabled = canRedo, onLongClick = { askHide = "REDO" to "الإعادة" }) { view?.redo() }
                                 Separator()
                                 ToolIcon(Icons.previous, "السابقة", enabled = index > 0) { go(index - 1) }
                                 Text(
@@ -377,17 +381,18 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     color = Accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
                                 )
                                 ToolIcon(Icons.next, "التالية", enabled = index < notebook.pages.lastIndex) { go(index + 1) }
-                                ToolIcon(Icons.addPage, "صفحة جديدة") {
+                                if ("ADD" !in hidden) ToolIcon(Icons.addPage, "صفحة جديدة", onLongClick = { askHide = "ADD" to "صفحة جديدة" }) {
                                     notebook = library.addPage(notebook, index, if (info.pdfPage < 0) info.paper else Paper.WHITE)
                                     go(index + 1)
                                 }
-                                ToolIcon(Icons.present, "وضع الشرح") { presenting = true }
+                                if ("PRESENT" !in hidden) ToolIcon(Icons.present, "وضع الشرح", onLongClick = { askHide = "PRESENT" to "وضع الشرح" }) { presenting = true }
                                 ToolIcon(Icons.settings, "الإعدادات") { showSettings = true }
                                 Box {
                                     ToolIcon(Icons.more, "المزيد") { menu = true }
                                     DropdownMenu(menu, { menu = false }) {
                                         fun pick(action: () -> Unit): () -> Unit = { menu = false; action() }
                                         DropdownMenuItem({ Text("ملء العرض") }, pick { view?.resetZoom() })
+                                        DropdownMenuItem({ Text("إرجاع كل الأدوات") }, pick { hidden.clear() }, enabled = hidden.isNotEmpty())
                                         DropdownMenuItem(
                                             { Text("حساسية الشخبطة: " + listOf("قليلة", "متوسطة", "عالية")[scribbleLevel]) },
                                             { scribbleLevel = (scribbleLevel + 1) % 3 },
@@ -404,6 +409,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             }
                         }
                     }
+                }
+                askHide?.let { (id, label) ->
+                    AlertDialog(
+                        onDismissRequest = { askHide = null },
+                        title = { Text("حذف «$label» من الشريط؟") },
+                        text = { Text("ترجع من قائمة «المزيد» ← «إرجاع كل الأدوات».") },
+                        confirmButton = { TextButton({ hidden.add(id); askHide = null }) { Text("حذف") } },
+                        dismissButton = { TextButton({ askHide = null }) { Text("إلغاء") } },
+                    )
                 }
                 deletingColor?.let { gone ->
                     Confirm("حذف هذا اللون من الشريط؟", { deletingColor = null }) { myColors.remove(gone) }
@@ -424,6 +438,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SwitchRow("مؤشر القراءة (شريط ملوّن تحرّكه)", pointerOn) { pointerOn = it }
                     ActionRow("وضع الصمت: إخفاء كل الأدوات (اسحب من الحافة العليا لإظهارها)", close { quiet = true })
                     ActionRow("وضع علامة «مهم» تلمع بلمسة", close { markMode = true })
+                    SectionTitle("أدوات الشريط (أطفئ ما لا تحتاجه، وفعّله وقتما شئت)")
+                    listOf(
+                        "INK" to "حبر", "BALLPOINT" to "جاف", "CALLIGRAPHY" to "خط عربي", "LASER" to "ليزر",
+                        "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الكتابة بالإصبع", "SNIP" to "قص لصفحة جديدة",
+                        "LASSO" to "تحديد", "SHAPE" to "أشكال", "UNDO" to "تراجع", "REDO" to "إعادة",
+                        "ADD" to "صفحة جديدة", "PRESENT" to "وضع الشرح",
+                    ).forEach { (id, name) ->
+                        SwitchRow(name, id !in hidden) { on -> if (on) hidden.remove(id) else if (id !in hidden) hidden.add(id) }
+                    }
                     SectionTitle("الكتابة والمسح")
                     SwitchRow("الكتابة بالإصبع", finger) { finger = it }
                     Text("المسح بالشخبطة (لا يعمل مع الهايلايتر)", Modifier.padding(top = 8.dp))
@@ -604,7 +627,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             },
             Alignment.TopCenter,
         ) { Box(Modifier.padding(top = 6.dp).size(44.dp, 5.dp).background(Color.Gray.copy(alpha = 0.5f), RoundedCornerShape(3.dp))) }
-        if ((flipOn || full) && !quiet) PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy) }, { view?.stopFling() })
+        if ((flipOn || full) && !quiet) PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.25f) }, { view?.stopFling() })
         if (showPages && !quiet) PagesBar(library, notebook, index, { go(it) }, { to ->
             notebook = library.movePage(notebook, index, to)
             index = to

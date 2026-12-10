@@ -76,9 +76,27 @@ fun App() {
         }
     }
     var open by remember { mutableStateOf<Notebook?>(null) }
+    var loading by remember { mutableStateOf<Notebook?>(null) }
+    // everything the notebook needs is read first, so it opens with the page already there
+    LaunchedEffect(loading) {
+        val n = loading ?: return@LaunchedEffect
+        val saved = context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE)
+            .getString("resume_${n.id}", null)?.substringBefore(',')?.toLongOrNull()
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { preloadNotebook(library, n, saved ?: n.pages.first().id) }.getOrNull()
+        }
+        if (loaded != null) applyPreload(loaded)
+        open = n
+        loading = null
+    }
     val current = open
-    if (current == null) LibraryScreen(library) { open = it }
-    else Editor(library, current) { open = null }
+    if (current == null) {
+        LibraryScreen(library) { if (loading == null) loading = it }
+        if (loading != null) Box(
+            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)).clickable(enabled = true) {},
+            Alignment.Center,
+        ) { CircularProgressIndicator() }
+    } else Editor(library, current) { open = null; Preload.ready.clear() }
 }
 
 @Composable
