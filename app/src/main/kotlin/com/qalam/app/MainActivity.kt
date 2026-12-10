@@ -591,8 +591,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
                 }
                 if (hasSelection) Dock {
-                    TextButton(onClick = { view?.scaleSelection(1.25f) }) { Text("تكبير") }
-                    TextButton(onClick = { view?.scaleSelection(0.8f) }) { Text("تصغير") }
+                    Text("اسحب الدائرة في ركن المحدد لتكبيره أو تصغيره", Modifier.padding(horizontal = 8.dp))
                     TextButton(onClick = { view?.recolorSelection(color.toArgb()) }) { Text("تطبيق اللون") }
                     TextButton(onClick = { view?.duplicateSelection() }) { Text("نسخ") }
                     TextButton(onClick = { view?.deleteSelection() }) { Text("حذف المحدد") }

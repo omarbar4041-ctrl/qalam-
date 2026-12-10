@@ -402,6 +402,8 @@ class InkView(
     private val gesturePoints = ArrayList<Point>() // lasso, shape, laser or temporary ink
     private var gestureSpecial = Special.NONE
     private var moving = false
+    private var resizing = false
+    private var resizeK = 1f
     private var moveX = 0f
     private var moveY = 0f
     private var spot: Point? = null
@@ -896,7 +898,20 @@ class InkView(
             overlay.style = Paint.Style.STROKE
             overlay.strokeWidth = density / scale
             overlay.color = android.graphics.Color.rgb(21, 101, 192)
-            canvas.drawRect(box.left + moveX, box.top + moveY, box.right + moveX, box.bottom + moveY, overlay)
+            val k = if (resizing) resizeK else 1f
+            val hw = (box.right - box.left) / 2f * k
+            val hh = (box.bottom - box.top) / 2f * k
+            val cx = box.centerX + moveX
+            val cy = box.centerY + moveY
+            canvas.drawRect(cx - hw, cy - hh, cx + hw, cy + hh, overlay)
+            if (special == Special.LASSO) {
+                // the corner to drag: the size is whatever the hand leaves it at
+                overlay.style = Paint.Style.FILL
+                overlay.color = android.graphics.Color.rgb(21, 101, 192)
+                canvas.drawCircle(cx + hw, cy + hh, 9f * density / scale, overlay)
+                overlay.color = android.graphics.Color.WHITE
+                canvas.drawCircle(cx + hw, cy + hh, 4f * density / scale, overlay)
+            }
         }
         if (curtain > 0f) {
             overlay.style = Paint.Style.FILL
@@ -968,8 +983,11 @@ class InkView(
         } else if (special != Special.NONE) {
             gestureSpecial = special
             val p = point(e, index)
-            moving = special == Special.LASSO && Selection.bounds(selected)?.contains(p.x, p.y) == true
-            if (special == Special.LASSO && !moving) clearSelection()
+            val box = Selection.bounds(selected)
+            resizing = special == Special.LASSO && box != null &&
+                kotlin.math.hypot(p.x - box.right, p.y - box.bottom) <= 30f * resources.displayMetrics.density / scale
+            moving = !resizing && special == Special.LASSO && box?.contains(p.x, p.y) == true
+            if (special == Special.LASSO && !moving && !resizing) clearSelection()
         } else {
             liveTool = tool
             smoother = Smoother(smoothing)
@@ -995,6 +1013,10 @@ class InkView(
             gesturePoints.add(p)
             if (gestureSpecial == Special.SPOTLIGHT) spot = p
             if (moving) { moveX = p.x - gesturePoints[0].x; moveY = p.y - gesturePoints[0].y }
+            if (resizing) Selection.bounds(selected)?.let { b ->
+                val start = kotlin.math.hypot(b.right - b.centerX, b.bottom - b.centerY).coerceAtLeast(1f)
+                resizeK = (kotlin.math.hypot(p.x - b.centerX, p.y - b.centerY) / start).coerceIn(0.1f, 10f)
+            }
         } else {
             val smooth = smoother.add(p)
             livePoints.add(smooth)
@@ -1124,6 +1146,8 @@ class InkView(
         gestureSpecial = Special.NONE
         gesturePoints.clear()
         moving = false
+        resizing = false
+        resizeK = 1f
         moveX = 0f
         moveY = 0f
         spot = null
@@ -1197,7 +1221,9 @@ class InkView(
         val points = gesturePoints.toList()
         if (points.isEmpty()) return
         when (gestureSpecial) {
-            Special.LASSO -> if (moving) {
+            Special.LASSO -> if (resizing) {
+                if (kotlin.math.abs(resizeK - 1f) > 0.02f) applySelection(Selection.scale(current, selected, resizeK), true)
+            } else if (moving) {
                 if (moveX != 0f || moveY != 0f) applySelection(Selection.move(current, selected, moveX, moveY), true)
             } else {
                 selected = Selection.lasso(current.strokes(), points)
