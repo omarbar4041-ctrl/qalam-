@@ -220,6 +220,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var flipOn by remember { mutableStateOf(prefs.getBoolean("flip", true)) }
     var quiet by remember { mutableStateOf(false) }
     var pdfInf by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
+    var lassoBox by remember { mutableStateOf(resumePrefs.getBoolean("lassoBox", false)) }
     var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
     var zoomPct by remember { mutableIntStateOf(100) }
     var zoomStamp by remember { mutableIntStateOf(0) }
@@ -569,6 +570,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.lock = lock
                     it.scribbleErases = scribble
                     it.shapeFix = shapeFix
+                    it.lassoBox = lassoBox
                     it.handErases = hand
                     it.handSize = handSize
                     it.scribbleLevel = scribbleLevel
@@ -607,6 +609,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     Choice("قوس", shape == Shape.BRACKET) { shape = Shape.BRACKET }
                     Choice("سهم ربط", shape == Shape.LINK) { shape = Shape.LINK }
                     Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
+                }
+                if (special == Special.LASSO && !hasSelection) Dock {
+                    Choice("تحديد حر", !lassoBox) { lassoBox = false; resumePrefs.edit().putBoolean("lassoBox", false).apply() }
+                    Choice("تحديد مربع", lassoBox) { lassoBox = true; resumePrefs.edit().putBoolean("lassoBox", true).apply() }
                 }
                 if (hasSelection) Dock {
                     Text("اسحب الدائرة في ركن المحدد لتكبيره أو تصغيره", Modifier.padding(horizontal = 8.dp))

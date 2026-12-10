@@ -119,7 +119,7 @@ class InkView(
     var onEraseMiss: () -> Unit = {}
 
     fun zoomTo(target: Float) {
-        val z = target.coerceIn(minZoom, 8f)
+        val z = target.coerceIn(minZoom, 20f)
         val k = z / zoom
         offX = width / 2f - (width / 2f - offX) * k
         offY = height / 2f - (height / 2f - offY) * k
@@ -133,6 +133,7 @@ class InkView(
     var straightHighlighter = false
     /** 0 = off, 1 = snap a drawing when the pen rests at its end, 2 = snap every large drawing. */
     var shapeFix = 0
+    var lassoBox = false
     private var holdAnchor: Point? = null
     private var holdAt = 0L
     private var pendingBg = false
@@ -643,7 +644,7 @@ class InkView(
             }
             pendingView?.let { v ->
                 pendingView = null
-                zoom = v[0].coerceIn(minZoom, 8f)
+                zoom = v[0].coerceIn(minZoom, 20f)
                 offX = width / 2f - v[1] * scale
                 offY = height / 2f - v[2] * scale
                 clampOffset(); refresh()
@@ -885,7 +886,16 @@ class InkView(
                     lines.forEach { renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, it) }
                 }
                                 Special.TEMP_INK -> renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
-                Special.LASSO -> { if (!moving) renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.GRAY, 1.5f / zoom, gesturePoints) }
+                Special.LASSO -> if (!moving && !resizing && gesturePoints.isNotEmpty()) {
+                    if (lassoBox) {
+                        val a = gesturePoints.first()
+                        val b = gesturePoints.last()
+                        overlay.style = Paint.Style.STROKE
+                        overlay.strokeWidth = 1.5f * density / scale
+                        overlay.color = android.graphics.Color.GRAY
+                        canvas.drawRect(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y), overlay)
+                    } else renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.GRAY, 1.5f / zoom, gesturePoints)
+                }
                 Special.ERASE_AREA -> renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.RED, 1.5f / zoom, gesturePoints)
                 Special.SNIP -> {
                     val a = gesturePoints.first()
@@ -1230,7 +1240,13 @@ class InkView(
             } else if (moving) {
                 if (moveX != 0f || moveY != 0f) applySelection(Selection.move(current, selected, moveX, moveY), true)
             } else {
-                selected = Selection.lasso(current.strokes(), points)
+                val region = if (lassoBox) {
+                    val a = points.first()
+                    val b = points.last()
+                    val l = minOf(a.x, b.x); val r = maxOf(a.x, b.x); val t = minOf(a.y, b.y); val d = maxOf(a.y, b.y)
+                    listOf(a.copy(x = l, y = t), a.copy(x = r, y = t), a.copy(x = r, y = d), a.copy(x = l, y = d))
+                } else points
+                selected = Selection.lasso(current.strokes(), region)
                 onSelection(selected.isNotEmpty())
             }
             Special.SHAPE -> {
@@ -1269,7 +1285,7 @@ class InkView(
         if (n == fingers) {
             travelled += hypot(x - focusX, y - focusY) + kotlin.math.abs(s - span)
             if (lock == 2) { fingers = n; focusX = x; focusY = y; span = s; return }
-            val newZoom = if (lock == 0 && n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(minZoom, 8f) else zoom
+            val newZoom = if (lock == 0 && n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(minZoom, 20f) else zoom
             val k = newZoom / zoom
             offX = x - (focusX - offX) * k
             offY = y - (focusY - offY) * k
