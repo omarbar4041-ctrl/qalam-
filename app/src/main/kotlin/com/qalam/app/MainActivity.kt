@@ -219,6 +219,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var bubbleOn by remember { mutableStateOf(prefs.getBoolean("bubble", true)) }
     var flipOn by remember { mutableStateOf(prefs.getBoolean("flip", true)) }
     var quiet by remember { mutableStateOf(false) }
+    var barScroll by remember { mutableStateOf(resumePrefs.getBoolean("barScroll", false)) }
+    val barScrollState = rememberScrollState()
     var folded by remember { mutableStateOf(resumePrefs.getBoolean("barFolded", false)) }
     var pointerOn by remember { mutableStateOf(prefs.getBoolean("pointer", false)) }
     var markMode by remember { mutableStateOf(false) }
@@ -280,7 +282,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     ) {
                         Pill(Modifier.fillMaxWidth()) {
                             FlowRow(
-                                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 0.dp),
+                                (if (barScroll) Modifier.horizontalScroll(barScrollState) else Modifier.fillMaxWidth()).padding(horizontal = 4.dp, vertical = 0.dp),
                                 horizontalArrangement = Arrangement.Start,
                             ) {
                                 ToolIcon(Icons.back, "دفاتري", onClick = leave)
@@ -429,6 +431,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     fun close(action: () -> Unit): () -> Unit = { showSettings = false; action() }
                     SectionTitle("الشاشة")
                     SwitchRow("التصميم الجديد (كبسولات عايمة)", !Ui.classic) { Ui.classic = !it; prefs.edit().putBoolean("classic", !it).apply() }
+                    SwitchRow("الشريط العلوي في سطر واحد يتحرك بالسحب", barScroll) { barScroll = it; prefs.edit().putBoolean("barScroll", it).apply() }
                     SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
                     SwitchRow("دائرة الأقلام والألوان", bubbleOn) { bubbleOn = it }
                     SwitchRow("أشرطة تحريك الصفحة على الجانبين", flipOn) { flipOn = it }
