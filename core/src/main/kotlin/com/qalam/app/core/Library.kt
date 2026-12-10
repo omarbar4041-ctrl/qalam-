@@ -21,6 +21,9 @@ data class Notebook(val id: String, val title: String, val folder: String, val p
 class Library(private val root: File) {
     /** Shape of new blank pages: 0 is the endless page, 1.4142 is A4. */
     var newPageAspect = 0f
+
+    /** Same, for pages added to a notebook made from a PDF. */
+    var newPdfPageAspect = 1.4142f
     fun dir(id: String) = File(root, id).apply { mkdirs() }
     fun journalFile(notebook: String, page: Long) = File(dir(notebook), "p$page.qlm")
     fun pdfFile(notebook: String) = File(dir(notebook), "source.pdf")
@@ -41,7 +44,7 @@ class Library(private val root: File) {
 
     fun addPage(n: Notebook, afterIndex: Int, paper: Paper): Notebook {
         val id = (n.pages.maxOfOrNull { it.id } ?: 0) + 1
-        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper, aspect = newPageAspect)) }
+        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper, aspect = if (n.pages.any { it.pdfPage >= 0 }) newPdfPageAspect else newPageAspect)) }
         return n.copy(pages = pages).also(::save)
     }
 

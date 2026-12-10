@@ -219,6 +219,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var bubbleOn by remember { mutableStateOf(prefs.getBoolean("bubble", true)) }
     var flipOn by remember { mutableStateOf(prefs.getBoolean("flip", true)) }
     var quiet by remember { mutableStateOf(false) }
+    var pdfInf by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
     var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
     var zoomPct by remember { mutableIntStateOf(100) }
     var zoomStamp by remember { mutableIntStateOf(0) }
@@ -435,7 +436,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SectionTitle("الشاشة")
                     SwitchRow("التصميم الجديد (كبسولات عايمة)", !Ui.classic) { Ui.classic = !it; prefs.edit().putBoolean("classic", !it).apply() }
                     SwitchRow("الشريط العلوي في سطر واحد يتحرك بالسحب", barScroll) { barScroll = it; prefs.edit().putBoolean("barScroll", it).apply() }
-                    SwitchRow("الصفحات الجديدة بحجم A4 (وإلا فهي لانهائية)", a4) { on ->
+                    SwitchRow("صفحات جديدة في ملفات PDF لانهائية (وإلا A4)", pdfInf) { on ->
+                        pdfInf = on
+                        library.newPdfPageAspect = if (on) 0f else 1.4142f
+                        prefs.edit().putBoolean("pdfInf", on).apply()
+                    }
+                    SwitchRow("صفحات جديدة في الدفاتر العادية بحجم A4 (وإلا لانهائية)", a4) { on ->
                         a4 = on
                         library.newPageAspect = if (on) 1.4142f else 0f
                         prefs.edit().putBoolean("a4", on).apply()
