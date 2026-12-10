@@ -19,6 +19,8 @@ data class Notebook(val id: String, val title: String, val folder: String, val p
 
 /** One directory per notebook: a "meta" index, one journal per page, and an optional source.pdf. */
 class Library(private val root: File) {
+    /** Shape of new blank pages: 0 is the endless page, 1.4142 is A4. */
+    var newPageAspect = 0f
     fun dir(id: String) = File(root, id).apply { mkdirs() }
     fun journalFile(notebook: String, page: Long) = File(dir(notebook), "p$page.qlm")
     fun pdfFile(notebook: String) = File(dir(notebook), "source.pdf")
@@ -33,13 +35,13 @@ class Library(private val root: File) {
     fun search(query: String) = list().filter { query.isBlank() || query.trim() in it.title || query.trim() in it.folder }
 
     fun create(title: String, folder: String, paper: Paper, id: String = newNotebookId()): Notebook =
-        Notebook(id, title, folder, listOf(PageInfo(1, paper, aspect = 0f))).also(::save)
+        Notebook(id, title, folder, listOf(PageInfo(1, paper, aspect = newPageAspect))).also(::save)
 
     fun newNotebookId() = "n" + System.currentTimeMillis().toString(36) + (0..999).random()
 
     fun addPage(n: Notebook, afterIndex: Int, paper: Paper): Notebook {
         val id = (n.pages.maxOfOrNull { it.id } ?: 0) + 1
-        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper, aspect = 0f)) }
+        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper, aspect = newPageAspect)) }
         return n.copy(pages = pages).also(::save)
     }
 

@@ -219,6 +219,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var bubbleOn by remember { mutableStateOf(prefs.getBoolean("bubble", true)) }
     var flipOn by remember { mutableStateOf(prefs.getBoolean("flip", true)) }
     var quiet by remember { mutableStateOf(false) }
+    var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
     var barScroll by remember { mutableStateOf(resumePrefs.getBoolean("barScroll", false)) }
     val barScrollState = rememberScrollState()
     var folded by remember { mutableStateOf(false) }
@@ -428,6 +429,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SectionTitle("الشاشة")
                     SwitchRow("التصميم الجديد (كبسولات عايمة)", !Ui.classic) { Ui.classic = !it; prefs.edit().putBoolean("classic", !it).apply() }
                     SwitchRow("الشريط العلوي في سطر واحد يتحرك بالسحب", barScroll) { barScroll = it; prefs.edit().putBoolean("barScroll", it).apply() }
+                    SwitchRow("الصفحات الجديدة بحجم A4 (وإلا فهي لانهائية)", a4) { on ->
+                        a4 = on
+                        library.newPageAspect = if (on) 1.4142f else 0f
+                        prefs.edit().putBoolean("a4", on).apply()
+                    }
                     SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
                     SwitchRow("دائرة الأقلام والألوان", bubbleOn) { bubbleOn = it }
                     SwitchRow("أشرطة تحريك الصفحة على الجانبين", flipOn) { flipOn = it }

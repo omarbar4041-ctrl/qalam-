@@ -67,6 +67,7 @@ fun App() {
     val context = LocalContext.current
     val library = remember {
         Library(File(context.filesDir, "notebooks")).also { library ->
+            if (context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE).getBoolean("a4", false)) library.newPageAspect = 1.4142f
             // carry over the single page saved by version 0.1
             val old = File(context.filesDir, "page1.qlm")
             if (old.exists()) {
