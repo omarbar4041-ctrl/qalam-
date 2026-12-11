@@ -4,6 +4,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -64,6 +65,42 @@ fun rememberExporter(mime: String, write: (OutputStream) -> Unit): (String) -> U
 
 @Composable
 fun App() {
+    var splash by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    Box(Modifier.fillMaxSize()) {
+        AppBody()
+        androidx.compose.animation.AnimatedVisibility(
+            splash,
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(450)),
+        ) { Splash { splash = false } }
+    }
+}
+
+/** The opening picture: the logo fades in softly on white, stays a moment, and fades away (a tap skips it). */
+@Composable
+private fun Splash(done: () -> Unit) {
+    val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        alpha.animateTo(1f, androidx.compose.animation.core.tween(550))
+        kotlinx.coroutines.delay(900)
+        done()
+    }
+    Box(
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White).clickable(
+            indication = null,
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+        ) { done() },
+        Alignment.Center,
+    ) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(R.drawable.logo_omarino),
+            contentDescription = "omarino",
+            modifier = Modifier.size(230.dp).graphicsLayer { this.alpha = alpha.value },
+        )
+    }
+}
+
+@Composable
+private fun AppBody() {
     val context = LocalContext.current
     val library = remember {
         Library(File(context.filesDir, "notebooks")).also { library ->
