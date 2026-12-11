@@ -7,10 +7,17 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -20,6 +27,16 @@ import org.json.JSONObject
 private const val LATEST = "https://api.github.com/repos/omarbar4041-ctrl/qalam-/releases/latest"
 
 private class Release(val code: Long, val url: String)
+
+/** What the update dialog shows: nothing, a download with its progress (-1 = unknown), the install, or a failure. */
+private sealed interface Phase {
+    object Idle : Phase
+    class Downloading(val percent: Int) : Phase
+    object Installing : Phase
+    class Failed(val text: String) : Phase
+}
+
+private var phase by mutableStateOf<Phase>(Phase.Idle)
 
 private fun connect(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
     connectTimeout = 15_000
@@ -37,6 +54,7 @@ private fun newer(context: Context): Release? = runCatching {
 
 /** Downloads the APK into an install session; Android then installs it over this app, keeping the notebooks. */
 private fun install(context: Context, url: String) {
+    phase = Phase.Downloading(0)
     val installer = context.packageManager.packageInstaller
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
     params.setAppPackageName(context.packageName)
@@ -45,9 +63,25 @@ private fun install(context: Context, url: String) {
     try {
         installer.openSession(id).use { session ->
             session.openWrite("qalam.apk", 0, -1).use { out ->
-                connect(url).inputStream.use { it.copyTo(out) }
+                val connection = connect(url)
+                val total = connection.contentLengthLong
+                var done = 0L
+                var last = -1
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        done += n
+                        val percent = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else -1
+                        if (percent != last) { last = percent; phase = Phase.Downloading(percent) }
+                    }
+                }
+                if (total > 0 && done != total) throw java.io.IOException("incomplete download")
                 session.fsync(out)
             }
+            phase = Phase.Installing
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
             val done = PendingIntent.getBroadcast(context, id, Intent(context, UpdateReceiver::class.java), flags)
             session.commit(done.intentSender)
@@ -62,12 +96,14 @@ class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                phase = Phase.Installing
                 @Suppress("DEPRECATION")
                 val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
-            else -> Toast.makeText(context, "تعذر تثبيت التحديث", Toast.LENGTH_LONG).show()
+            PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_FAILURE_ABORTED -> phase = Phase.Idle
+            else -> phase = Phase.Failed("تعذر تثبيت التحديث. جرّب تاني بعد شوية.")
         }
     }
 }
@@ -83,6 +119,36 @@ fun UpdatePrompt() {
             context.mainExecutor.execute { found = release }
         }
     }
+    // the progress stays in the middle of the screen until the install ends, so it is clear nothing is lost
+    when (val p = phase) {
+        Phase.Idle -> Unit
+        is Phase.Failed -> AlertDialog(
+            onDismissRequest = { phase = Phase.Idle },
+            title = { Text("التحديث ما كملش") },
+            text = { Text(p.text) },
+            confirmButton = { TextButton({ phase = Phase.Idle }) { Text("تمام") } },
+        )
+        else -> AlertDialog(
+            onDismissRequest = {},
+            title = { Text(if (p is Phase.Downloading) "جاري تنزيل التحديث" else "جاري التثبيت") },
+            text = {
+                Column {
+                    if (p is Phase.Downloading && p.percent >= 0) {
+                        LinearProgressIndicator(progress = { p.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(10.dp))
+                        Text("${p.percent}%")
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(10.dp))
+                        Text(if (p is Phase.Downloading) "استنى شوية..." else "التطبيق هيقفل ويفتح تاني. دفاترك محفوظة.")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("متقفلش التطبيق لحد ما يخلص.")
+                }
+            },
+            confirmButton = {},
+        )
+    }
     val release = found ?: return
     AlertDialog(
         onDismissRequest = { found = null },
@@ -91,10 +157,10 @@ fun UpdatePrompt() {
         confirmButton = {
             TextButton({
                 found = null
-                Toast.makeText(context, "جاري تنزيل التحديث...", Toast.LENGTH_LONG).show()
+                phase = Phase.Downloading(0)
                 thread {
                     runCatching { install(context, release.url) }.onFailure {
-                        context.mainExecutor.execute { Toast.makeText(context, "تعذر تنزيل التحديث", Toast.LENGTH_LONG).show() }
+                        phase = Phase.Failed("تعذر تنزيل التحديث. اتأكد إن النت شغال وجرّب تاني.")
                     }
                 }
             }) { Text("حدّث") }
