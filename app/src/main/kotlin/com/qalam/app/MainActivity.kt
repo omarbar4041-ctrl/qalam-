@@ -171,6 +171,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var curtain by remember { mutableFloatStateOf(0f) }
     var hasSelection by remember { mutableStateOf(false) }
     var presenting by remember { mutableStateOf(false) }
+    // laser and selection settings open on a second tap, like the pens, instead of sitting over the page
+    var laserOpts by remember { mutableStateOf(false) }
+    var lassoOpts by remember { mutableStateOf(false) }
     var arabic by remember { mutableStateOf(false) }
     var cameraOn by remember { mutableStateOf(false) }
     val toggleCamera = rememberCameraToggle(cameraOn) { cameraOn = it }
@@ -224,7 +227,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var quiet by remember { mutableStateOf(false) }
     var pdfInf by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
     var lassoBox by remember { mutableStateOf(resumePrefs.getBoolean("lassoBox", false)) }
-    var toolDock by remember { mutableStateOf(false) }
     var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
     var zoomPct by remember { mutableIntStateOf(100) }
     var zoomStamp by remember { mutableIntStateOf(0) }
@@ -300,7 +302,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 Box {
                                     Row {
                                         toolIcons.forEach { (t, icon, name) ->
-                                            if (t == Tool.HIGHLIGHTER && "LASER" !in hidden) ToolIcon(Icons.laser, "ليزر", special == Special.LASER, onLongClick = { askHide = "LASER" to "ليزر" }) { if (special == Special.LASER) toolDock = !toolDock else { special = Special.LASER; toolDock = false }; erasing = false }
+                                            if (t == Tool.HIGHLIGHTER && "LASER" !in hidden) Box {
+                                                ToolIcon(Icons.laser, "ليزر", special == Special.LASER, onLongClick = { askHide = "LASER" to "ليزر" }) {
+                                                    if (special == Special.LASER) laserOpts = true else { special = Special.LASER; erasing = false; laserOpts = false }
+                                                }
+                                                DropdownMenu(laserOpts && special == Special.LASER, { laserOpts = false }) { LaserSettings(laserTrail, { laserTrail = it }, laserColor, { laserColor = it }, laserSize, { laserSize = it }, laserSeconds, { laserSeconds = it }) }
+                                            }
                                             val real = look(t)
                                             val on = drawing && tool == real
                                             if (t.name !in hidden) ToolIcon(icon, name, on, dot = if (on) color else null,
@@ -363,7 +370,17 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 }
                                 if ("FINGER" !in hidden) ToolIcon(Icons.finger, "الكتابة بالإصبع", finger, onLongClick = { askHide = "FINGER" to "الكتابة بالإصبع" }) { finger = !finger }
                                 if ("SNIP" !in hidden) ToolIcon(Icons.snip, "قص لصفحة جديدة", special == Special.SNIP, onLongClick = { askHide = "SNIP" to "القص" }) { special = toggle(special, Special.SNIP); erasing = false }
-                                if ("LASSO" !in hidden) ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO, onLongClick = { askHide = "LASSO" to "التحديد" }) { if (special == Special.LASSO) toolDock = !toolDock else { special = Special.LASSO; toolDock = false }; erasing = false }
+                                if ("LASSO" !in hidden) Box {
+                                    ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO, onLongClick = { askHide = "LASSO" to "التحديد" }) {
+                                        if (special == Special.LASSO) lassoOpts = true else { special = Special.LASSO; erasing = false; lassoOpts = false }
+                                    }
+                                    DropdownMenu(lassoOpts && special == Special.LASSO, { lassoOpts = false }) {
+                                        Column(Modifier.width(220.dp).padding(horizontal = 16.dp)) {
+                                            Choice("تحديد حر", !lassoBox) { lassoBox = false; resumePrefs.edit().putBoolean("lassoBox", false).apply() }
+                                            Choice("تحديد مربع", lassoBox) { lassoBox = true; resumePrefs.edit().putBoolean("lassoBox", true).apply() }
+                                        }
+                                    }
+                                }
                                 if ("SHAPE" !in hidden) ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE, onLongClick = { askHide = "SHAPE" to "الأشكال" }) { special = toggle(special, Special.SHAPE); erasing = false }
                                 Separator()
                                 myColors.list.forEachIndexed { i, value ->
@@ -591,19 +608,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             }
             if (Ui.night) Box(Modifier.fillMaxSize().background(Color(0x55000000)))
             if (!quiet) Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) {
-                // laser controls stay available while presenting
-                if (special == Special.LASER && (toolDock || presenting)) Dock {
-                    Choice("خط", laserTrail) { laserTrail = true }
-                    Choice("نقطة", !laserTrail) { laserTrail = false }
-                    listOf(0xFFFF1744, 0xFF00E676, 0xFF2979FF, 0xFFD500F9, 0xFFFF9100).forEachIndexed { i, v ->
-                        Swatch("ليزر ${i + 1}", Color(v), laserColor == v.toInt()) { laserColor = v.toInt() }
-                    }
-                    Text("الحجم")
-                    Slider(laserSize, { laserSize = it }, valueRange = 3f..18f, modifier = Modifier.width(110.dp))
-                    if (laserTrail) {
-                        Text("يختفي بعد %.1f ث".format(laserSeconds))
-                        Slider(laserSeconds, { laserSeconds = it }, valueRange = 0.3f..5f, modifier = Modifier.width(110.dp))
-                    }
+                // while presenting there is no toolbar, so the laser settings open here on a second tap
+                if (presenting && laserOpts && special == Special.LASER) Dock {
+                    LaserSettings(laserTrail, { laserTrail = it }, laserColor, { laserColor = it }, laserSize, { laserSize = it }, laserSeconds, { laserSeconds = it })
+                    TextButton(onClick = { laserOpts = false }) { Text("تم") }
                 }
                 if (!presenting) {
                 if (special == Special.SHAPE) Dock {
@@ -613,10 +621,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     Choice("قوس", shape == Shape.BRACKET) { shape = Shape.BRACKET }
                     Choice("سهم ربط", shape == Shape.LINK) { shape = Shape.LINK }
                     Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
-                }
-                if (special == Special.LASSO && toolDock && !hasSelection) Dock {
-                    Choice("تحديد حر", !lassoBox) { lassoBox = false; resumePrefs.edit().putBoolean("lassoBox", false).apply() }
-                    Choice("تحديد مربع", lassoBox) { lassoBox = true; resumePrefs.edit().putBoolean("lassoBox", true).apply() }
                 }
                 if (hasSelection) Dock {
                     Text("اسحب الدائرة في ركن المحدد لتكبيره أو تصغيره", Modifier.padding(horizontal = 8.dp))
@@ -681,7 +685,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }
             }
             Choice("ممحاة", erasing) { erasing = true; special = Special.NONE }
-            Choice("ليزر", special == Special.LASER) { special = toggle(special, Special.LASER); erasing = false }
+            Choice("ليزر", special == Special.LASER) {
+                if (special == Special.LASER) laserOpts = !laserOpts else { special = Special.LASER; erasing = false; laserOpts = false }
+            }
             Choice("بقعة ضوء", special == Special.SPOTLIGHT) { special = toggle(special, Special.SPOTLIGHT); erasing = false }
             Choice("حبر مؤقت", special == Special.TEMP_INK) { special = toggle(special, Special.TEMP_INK); erasing = false }
             Choice("ستارة", curtain > 0f) { curtain = if (curtain > 0f) 0f else 0.75f }
@@ -773,3 +779,30 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) = Filt
     shape = MaterialTheme.shapes.large,
     modifier = Modifier.heightIn(min = 48.dp),
 )
+
+/** The laser's options, shown inside a menu or a dock. */
+@Composable
+private fun LaserSettings(
+    trail: Boolean, setTrail: (Boolean) -> Unit,
+    color: Int, setColor: (Int) -> Unit,
+    size: Float, setSize: (Float) -> Unit,
+    seconds: Float, setSeconds: (Float) -> Unit,
+) {
+    Column(Modifier.width(280.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("خط", trail) { setTrail(true) }
+            Choice("نقطة", !trail) { setTrail(false) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0xFFFF1744, 0xFF00E676, 0xFF2979FF, 0xFFD500F9, 0xFFFF9100).forEachIndexed { i, v ->
+                Swatch("ليزر ${i + 1}", Color(v), color == v.toInt()) { setColor(v.toInt()) }
+            }
+        }
+        Text("الحجم")
+        Slider(size, setSize, valueRange = 3f..18f)
+        if (trail) {
+            Text("يختفي بعد %.1f ث".format(seconds))
+            Slider(seconds, setSeconds, valueRange = 0.3f..5f)
+        }
+    }
+}
