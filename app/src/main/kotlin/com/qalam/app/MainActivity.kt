@@ -49,7 +49,10 @@ class MainActivity : ComponentActivity() {
         Ui.classic = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("classic", true)
         setContent {
             QalamTheme {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { App() }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    App()
+                    UpdatePrompt()
+                }
             }
         }
     }
