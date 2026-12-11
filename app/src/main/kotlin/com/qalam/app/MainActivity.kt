@@ -407,7 +407,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     notebook = library.addPage(notebook, index, if (info.pdfPage < 0) info.paper else Paper.WHITE)
                                     go(index + 1)
                                 }
-                                if ("PRESENT" !in hidden) ToolIcon(Icons.present, "وضع الشرح", onLongClick = { askHide = "PRESENT" to "وضع الشرح" }) { presenting = true }
                                 ToolIcon(Icons.settings, "الإعدادات") { showSettings = true }
                                 Box {
                                     ToolIcon(Icons.more, "المزيد") { menu = true }
@@ -479,7 +478,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         "INK" to "حبر", "BALLPOINT" to "جاف", "CALLIGRAPHY" to "خط عربي", "LASER" to "ليزر",
                         "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الكتابة بالإصبع", "SNIP" to "قص لصفحة جديدة",
                         "LASSO" to "تحديد", "SHAPE" to "أشكال", "UNDO" to "تراجع", "REDO" to "إعادة",
-                        "ADD" to "صفحة جديدة", "PRESENT" to "وضع الشرح",
+                        "ADD" to "صفحة جديدة",
                     ).forEach { (id, name) ->
                         SwitchRow(name, id !in hidden) { on -> if (on) hidden.remove(id) else if (id !in hidden) hidden.add(id) }
                     }
