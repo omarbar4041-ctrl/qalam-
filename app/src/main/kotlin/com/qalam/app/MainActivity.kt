@@ -224,6 +224,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var quiet by remember { mutableStateOf(false) }
     var pdfInf by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
     var lassoBox by remember { mutableStateOf(resumePrefs.getBoolean("lassoBox", false)) }
+    var toolDock by remember { mutableStateOf(false) }
     var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
     var zoomPct by remember { mutableIntStateOf(100) }
     var zoomStamp by remember { mutableIntStateOf(0) }
@@ -299,7 +300,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 Box {
                                     Row {
                                         toolIcons.forEach { (t, icon, name) ->
-                                            if (t == Tool.HIGHLIGHTER && "LASER" !in hidden) ToolIcon(Icons.laser, "ليزر", special == Special.LASER, onLongClick = { askHide = "LASER" to "ليزر" }) { special = toggle(special, Special.LASER); erasing = false }
+                                            if (t == Tool.HIGHLIGHTER && "LASER" !in hidden) ToolIcon(Icons.laser, "ليزر", special == Special.LASER, onLongClick = { askHide = "LASER" to "ليزر" }) { if (special == Special.LASER) toolDock = !toolDock else { special = Special.LASER; toolDock = false }; erasing = false }
                                             val real = look(t)
                                             val on = drawing && tool == real
                                             if (t.name !in hidden) ToolIcon(icon, name, on, dot = if (on) color else null,
@@ -362,7 +363,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 }
                                 if ("FINGER" !in hidden) ToolIcon(Icons.finger, "الكتابة بالإصبع", finger, onLongClick = { askHide = "FINGER" to "الكتابة بالإصبع" }) { finger = !finger }
                                 if ("SNIP" !in hidden) ToolIcon(Icons.snip, "قص لصفحة جديدة", special == Special.SNIP, onLongClick = { askHide = "SNIP" to "القص" }) { special = toggle(special, Special.SNIP); erasing = false }
-                                if ("LASSO" !in hidden) ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO, onLongClick = { askHide = "LASSO" to "التحديد" }) { special = toggle(special, Special.LASSO); erasing = false }
+                                if ("LASSO" !in hidden) ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO, onLongClick = { askHide = "LASSO" to "التحديد" }) { if (special == Special.LASSO) toolDock = !toolDock else { special = Special.LASSO; toolDock = false }; erasing = false }
                                 if ("SHAPE" !in hidden) ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE, onLongClick = { askHide = "SHAPE" to "الأشكال" }) { special = toggle(special, Special.SHAPE); erasing = false }
                                 Separator()
                                 myColors.list.forEachIndexed { i, value ->
@@ -591,7 +592,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             if (Ui.night) Box(Modifier.fillMaxSize().background(Color(0x55000000)))
             if (!quiet) Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) {
                 // laser controls stay available while presenting
-                if (special == Special.LASER) Dock {
+                if (special == Special.LASER && (toolDock || presenting)) Dock {
                     Choice("خط", laserTrail) { laserTrail = true }
                     Choice("نقطة", !laserTrail) { laserTrail = false }
                     listOf(0xFFFF1744, 0xFF00E676, 0xFF2979FF, 0xFFD500F9, 0xFFFF9100).forEachIndexed { i, v ->
@@ -613,7 +614,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     Choice("سهم ربط", shape == Shape.LINK) { shape = Shape.LINK }
                     Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
                 }
-                if (special == Special.LASSO && !hasSelection) Dock {
+                if (special == Special.LASSO && toolDock && !hasSelection) Dock {
                     Choice("تحديد حر", !lassoBox) { lassoBox = false; resumePrefs.edit().putBoolean("lassoBox", false).apply() }
                     Choice("تحديد مربع", lassoBox) { lassoBox = true; resumePrefs.edit().putBoolean("lassoBox", true).apply() }
                 }
