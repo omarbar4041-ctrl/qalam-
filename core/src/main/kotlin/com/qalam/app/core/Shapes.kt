@@ -5,6 +5,25 @@ import kotlin.math.*
 enum class Shape { AUTO, ARROW, TABLE, BRACKET, LINK, COVER }
 
 object Shapes {
+    /**
+     * A nearly horizontal line becomes exactly horizontal, at the height it was mostly drawn.
+     * Anything steeper than about 10 degrees, or not a line, is returned unchanged.
+     */
+    fun level(points: List<Point>): List<Point> {
+        if (points.size < 2) return points
+        val a = points.first()
+        val b = points.last()
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val length = kotlin.math.hypot(dx, dy)
+        if (length < 20f || kotlin.math.abs(dy) > kotlin.math.abs(dx) * 0.18f) return points
+        val wobble = maxOf(8f, length * 0.05f)
+        if (points.any { kotlin.math.abs(dx * (it.y - a.y) - dy * (it.x - a.x)) / length > wobble }) return points
+        // the middle of the chord for a straight line, the average height for a shaky hand
+        val y = if (points.size == 2) (a.y + b.y) / 2 else points.map { it.y }.average().toFloat()
+        return listOf(a.copy(y = y), b.copy(y = y))
+    }
+
     private fun p(x: Float, y: Float) = Point(x, y)
 
     /** Turns a drag or freehand drawing into one or more polylines. */

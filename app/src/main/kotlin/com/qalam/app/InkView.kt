@@ -131,6 +131,8 @@ class InkView(
     var onSnip: (Bitmap) -> Unit = {}
     var onZoom: (Float) -> Unit = {}
     var straightHighlighter = false
+    /** Lays a slightly slanted highlight flat along the line of writing. */
+    var levelHighlighter = false
     /** 0 = off, 1 = snap a drawing when the pen rests at its end, 2 = snap every large drawing. */
     var shapeFix = 0
     var lassoBox = false
@@ -1093,6 +1095,7 @@ class InkView(
 
     private fun strokeChange(page: Page): Change {
         var pts = shown().toList()
+        if (levelHighlighter && liveTool == Tool.HIGHLIGHTER) pts = Shapes.level(pts)
         if (shapeFix > 0 && liveTool != Tool.HIGHLIGHTER && liveTool != Tool.TEXT && pts.size >= 6) {
             val size = maxOf(pts.maxOf { it.x } - pts.minOf { it.x }, pts.maxOf { it.y } - pts.minOf { it.y })
             val held = SystemClock.uptimeMillis() - holdAt >= 500
@@ -1203,6 +1206,17 @@ class InkView(
         canvas.concat(cacheMatrix)
         renderer.stroke(canvas, s.tool, s.color, s.width, s.points)
         return true
+    }
+
+    /** Reads the pages again after their files were changed from outside this view. */
+    fun reload() {
+        if (busy) finishPen(cancelled = true)
+        nbCache.clear()
+        Preload.ready.clear()
+        clearSelection()
+        page = runCatching { journal.load() }.getOrNull() ?: page
+        loadAhead()
+        refresh()
     }
 
     /** Removes everything on the page except pasted pictures; one undo brings it back. */

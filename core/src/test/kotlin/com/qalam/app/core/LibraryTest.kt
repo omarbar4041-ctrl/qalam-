@@ -63,4 +63,31 @@ class LibraryTest {
         lib.dir("broken").resolve("meta").writeText("??")
         assertEquals(listOf(good), lib.list())
     }
+
+    @org.junit.Test fun clearingAFileClearsEveryPageAndCanBeUndone() {
+        val root = java.nio.file.Files.createTempDirectory("clear").toFile()
+        val library = Library(root)
+        var n = library.create("x", "", Paper.WHITE)
+        n = library.addPage(n, 0, Paper.WHITE)
+        val stroke = Stroke(1, 1, Tool.INK, 0, 2f, listOf(Point(0f, 0f), Point(5f, 5f)))
+        n.pages.forEach { Journal(library.journalFile(n.id, it.id)).append(Op.Commit(Change(emptyList(), listOf(stroke)))) }
+        org.junit.Assert.assertEquals(2, clearWriting(library, n))
+        val page = Journal(library.journalFile(n.id, n.pages[1].id)).load()
+        org.junit.Assert.assertTrue(page.strokes().isEmpty())
+        page.undo()
+        org.junit.Assert.assertEquals(1, page.strokes().size)
+        root.deleteRecursively()
+    }
+
+    @org.junit.Test fun theSamePdfIsFoundAgain() {
+        val root = java.nio.file.Files.createTempDirectory("pdf").toFile()
+        val library = Library(root)
+        val n = library.create("x", "", Paper.WHITE)
+        library.pdfFile(n.id).writeText("abc")
+        val same = java.io.File(root, "same").apply { writeText("abc") }
+        val other = java.io.File(root, "other").apply { writeText("abd") }
+        org.junit.Assert.assertEquals(n.id, library.withPdf(same)?.id)
+        org.junit.Assert.assertNull(library.withPdf(other))
+        root.deleteRecursively()
+    }
 }

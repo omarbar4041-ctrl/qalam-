@@ -20,4 +20,17 @@ class ShapeFixTest {
         assertEquals(2, Shapes.recognize(raw, lineRatio = 0.3f).size)
         assertTrue(Shapes.recognize(raw).size > 2)
     }
+
+    @org.junit.Test fun aSlightSlantIsLevelled() {
+        val flat = Shapes.level(listOf(Point(0f, 0f), Point(100f, 8f)))
+        org.junit.Assert.assertEquals(4f, flat.first().y, 0.01f)
+        org.junit.Assert.assertEquals(4f, flat.last().y, 0.01f)
+    }
+
+    @org.junit.Test fun aSteepOrBentHighlightStays() {
+        val steep = listOf(Point(0f, 0f), Point(100f, 40f))
+        val bent = listOf(Point(0f, 0f), Point(50f, 40f), Point(100f, 0f))
+        org.junit.Assert.assertEquals(steep, Shapes.level(steep))
+        org.junit.Assert.assertEquals(bent, Shapes.level(bent))
+    }
 }

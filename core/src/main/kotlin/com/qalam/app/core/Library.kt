@@ -32,6 +32,20 @@ class Library(private val root: File) {
         .mapNotNull { runCatching { read(File(it, "meta"), it.name) }.getOrNull() }
         .sortedWith(compareBy<Notebook>({ it.folder }, { it.title }))
 
+    /** The notebook already made from exactly this PDF, if there is one. */
+    fun withPdf(file: File): Notebook? = list().firstOrNull {
+        val own = File(File(root, it.id), "source.pdf")
+        own.isFile && own.length() == file.length() && sameBytes(own, file)
+    }
+
+    private fun sameBytes(a: File, b: File): Boolean = a.inputStream().buffered().use { x ->
+        b.inputStream().buffered().use { y ->
+            var same: Int
+            do { same = x.read(); if (same != y.read()) return false } while (same != -1)
+            true
+        }
+    }
+
     /** When something in the notebook was last written. */
     fun modified(n: Notebook): Long = (dir(n.id).listFiles() ?: emptyArray()).maxOfOrNull { it.lastModified() } ?: 0L
 
@@ -132,4 +146,12 @@ class Library(private val root: File) {
         }
         Notebook(id, title, folder, pages)
     }
+}
+
+/** Removes the writing from every page (pictures stay). Each page can undo it. Returns the pages changed. */
+fun clearWriting(library: Library, notebook: Notebook): Int = notebook.pages.count { page ->
+    val journal = Journal(library.journalFile(notebook.id, page.id))
+    val writing = journal.load().strokes().filter { it.tool != Tool.IMAGE }
+    if (writing.isNotEmpty()) journal.append(Op.Commit(Change(writing, emptyList())))
+    writing.isNotEmpty()
 }

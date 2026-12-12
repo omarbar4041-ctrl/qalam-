@@ -21,6 +21,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import com.qalam.app.core.*
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -46,6 +52,8 @@ fun thumbnail(library: Library, notebook: String, info: PageInfo, w: Int = 300):
 @Composable
 fun BoxScope.PagesBar(library: Library, notebook: Notebook, current: Int, pick: (Int) -> Unit, move: (Int) -> Unit, close: () -> Unit) {
     val state = rememberLazyListState()
+    var asking by remember { mutableStateOf(false) }
+    if (asking) PageNumberDialog(notebook.pages.size, { asking = false }) { pick(it); close() }
     LaunchedEffect(current) { state.animateScrollToItem(current) }
     Surface(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
@@ -55,6 +63,7 @@ fun BoxScope.PagesBar(library: Library, notebook: Notebook, current: Int, pick: 
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("الصفحات", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                TextButton(onClick = { asking = true }) { Text("اذهب لرقم صفحة") }
                 TextButton(onClick = { move(current - 1) }, enabled = current > 0) { Text("قدّم الصفحة") }
                 TextButton(onClick = { move(current + 1) }, enabled = current < notebook.pages.lastIndex) { Text("أخّر الصفحة") }
                 TextButton(onClick = close) { Text("إغلاق") }
@@ -74,4 +83,30 @@ fun BoxScope.PagesBar(library: Library, notebook: Notebook, current: Int, pick: 
             }
         }
     }
+}
+
+@Composable
+private fun PageNumberDialog(count: Int, dismiss: () -> Unit, go: (Int) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    // Arabic and Latin digits are both accepted
+    val number = text.toIntOrNull()?.takeIf { it in 1..count }
+    fun submit() { number?.let { dismiss(); go(it - 1) } }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("اذهب إلى صفحة") },
+        text = {
+            OutlinedTextField(
+                text, { new -> text = new.mapNotNull { it.digitToIntOrNull() }.joinToString("").take(5) },
+                Modifier.focusRequester(focus), singleLine = true,
+                label = { Text("رقم من 1 إلى $count") },
+                isError = text.isNotEmpty() && number == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { submit() }),
+            )
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        },
+        confirmButton = { TextButton({ submit() }, enabled = number != null) { Text("اذهب") } },
+        dismissButton = { TextButton(dismiss) { Text("إلغاء") } },
+    )
 }

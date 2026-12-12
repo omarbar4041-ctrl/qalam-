@@ -4,6 +4,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -100,6 +102,8 @@ private fun BoxScope.BubbleBody(
         )
     }
 
+    if (open) Box(Modifier.fillMaxSize().onTouchOutside { open = false; sizing = false })
+
     if (t > 0.01f) {
         // colours: a full circle around the bubble
         val shown = colors.take(10)
@@ -192,4 +196,12 @@ fun BoxScope.PanStrips(pan: (Float) -> Unit, fling: (Float) -> Unit, stop: () ->
     }
     Strip(Modifier.align(Alignment.CenterStart))
     Strip(Modifier.align(Alignment.CenterEnd))
+}
+
+/** A clear layer behind a floating panel: touching it closes the panel without drawing. */
+fun Modifier.onTouchOutside(close: () -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown().consume()
+        close()
+    }
 }

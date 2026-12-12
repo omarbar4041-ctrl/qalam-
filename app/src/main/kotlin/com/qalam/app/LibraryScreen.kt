@@ -128,6 +128,18 @@ private fun AppBody() {
         open = n
         loading = null
     }
+    // a PDF sent from another app opens straight away, from wherever the app happens to be
+    val incoming = Incoming.pdf
+    LaunchedEffect(incoming) {
+        val uri = incoming ?: return@LaunchedEffect
+        val app = context.applicationContext
+        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { openPdf(app, library, uri) }
+        }
+        result.onSuccess { open = null; Preload.ready.clear(); loading = it }
+            .onFailure { Toast.makeText(app, "تعذر فتح الملف: ${it.message}", Toast.LENGTH_LONG).show() }
+        Incoming.pdf = null
+    }
     val current = open
     if (current == null) {
         LibraryScreen(library) { if (loading == null) loading = it }
@@ -135,7 +147,31 @@ private fun AppBody() {
             Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)).clickable(enabled = true) {},
             Alignment.Center,
         ) { CircularProgressIndicator() }
-    } else Editor(library, current) { open = null; Preload.ready.clear() }
+    } else key(current.id) { Editor(library, current) { open = null; Preload.ready.clear() } }
+}
+
+/**
+ * The notebook for a PDF handed over by another app. The same file opened again goes back to
+ * its notebook, with the writing on it, instead of making another copy.
+ */
+private fun openPdf(context: android.content.Context, library: Library, uri: Uri): Notebook {
+    val temp = File(context.cacheDir, "incoming.pdf")
+    try {
+        context.contentResolver.openInputStream(uri)!!.use { input -> temp.outputStream().use { input.copyTo(it) } }
+        library.withPdf(temp)?.let { return it }
+        val name = runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
+        val id = library.newNotebookId()
+        return runCatching {
+            temp.copyTo(library.pdfFile(id), overwrite = true)
+            val title = name?.replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), "")?.ifBlank { null } ?: "ملف PDF"
+            Notebook(id, title, "", Pdf.pages(library.pdfFile(id))).also(library::save)
+        }.onFailure { library.delete(id) }.getOrThrow()
+    } finally {
+        temp.delete()
+    }
 }
 
 @Composable
