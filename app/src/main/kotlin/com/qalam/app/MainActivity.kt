@@ -240,6 +240,17 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         mutableStateOf(runCatching { Tool.valueOf(prefs.getString("penKind", null)!!) }.getOrNull()
             ?: tool.takeIf { it != Tool.HIGHLIGHTER } ?: Tool.TEACHER)
     }
+    // the circle can show the pens as one button or separately; each family remembers its last kind
+    var bubbleOnePen by remember { mutableStateOf(resumePrefs.getBoolean("bubbleOnePen", true)) }
+    fun remembered(key: String, start: Tool) =
+        runCatching { Tool.valueOf(resumePrefs.getString(key, null)!!) }.getOrNull() ?: start
+    var inkKind by remember { mutableStateOf(remembered("inkKind", penKind.takeIf { it == Tool.INK } ?: Tool.TEACHER)) }
+    var calKind by remember { mutableStateOf(remembered("calKind", penKind.takeIf { it in calTools } ?: Tool.CALLIGRAPHY)) }
+    LaunchedEffect(penKind) {
+        if (penKind == Tool.INK || penKind == Tool.TEACHER) inkKind = penKind
+        if (penKind in calTools) calKind = penKind
+        resumePrefs.edit().putString("inkKind", inkKind.name).putString("calKind", calKind.name).apply()
+    }
     // the order of the bar as the user arranged it; anything added by an update joins at its usual place
     val barOrder = remember {
         mutableStateListOf<String>().apply {
@@ -528,6 +539,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     }
                     SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
                     SwitchRow("دائرة الأقلام والألوان", bubbleOn) { bubbleOn = it }
+                    SwitchRow("الأقلام في أيقونة واحدة داخل الدائرة", bubbleOnePen) {
+                        bubbleOnePen = it
+                        resumePrefs.edit().putBoolean("bubbleOnePen", it).apply()
+                    }
                     SwitchRow("أشرطة تحريك الصفحة على الجانبين", flipOn) { flipOn = it }
                     SwitchRow("مؤشر القراءة (شريط ملوّن تحرّكه)", pointerOn) { pointerOn = it }
                     ActionRow("وضع الصمت: إخفاء كل الأدوات (اسحب من الحافة العليا لإظهارها)", close { quiet = true })
@@ -713,7 +728,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         }
         if ((bubbleOn || full) && !quiet) Bubble(
             tool, erasing, color, myColors.list.map { Color(it) },
-            listOf(Triple(penKind, penIcon(penKind), "القلم"), Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر")),
+            (if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), "القلم")) else listOf(
+                Triple(inkKind, Icons.ink, "حبر"), Triple(Tool.BALLPOINT, Icons.ballpoint, "جاف"),
+                Triple(calKind, Icons.calligraphy, "خط عربي"),
+            )) + Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر"),
             width, { width = it },
             Offset(prefs.getFloat("bfx", -1f), prefs.getFloat("bfy", -1f)),
             { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
