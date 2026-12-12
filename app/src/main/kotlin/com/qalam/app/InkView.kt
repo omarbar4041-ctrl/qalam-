@@ -136,6 +136,8 @@ class InkView(
     var lassoBox = false
     private var holdAnchor: Point? = null
     private var holdAt = 0L
+    /** When the pen really started to move, for measuring how fast a scribble is. */
+    private var moveStart = 0L
     private var pendingBg = false
 
     /** Work finished in the background: rebuild at once, or after the pen lifts if one is writing. */
@@ -975,6 +977,7 @@ class InkView(
         enterNeighbor(e, index)
         holdAnchor = null
         holdAt = SystemClock.uptimeMillis()
+        moveStart = 0L
         val current = page ?: return
         penId = e.getPointerId(index)
         val type = e.getToolType(index)
@@ -1035,7 +1038,12 @@ class InkView(
             val smooth = smoother.add(p)
             livePoints.add(smooth)
             val anchor = holdAnchor
-            if (anchor == null || hypot(p.x - anchor.x, p.y - anchor.y) * scale > 8f) { holdAnchor = p; holdAt = time }
+            if (anchor == null || hypot(p.x - anchor.x, p.y - anchor.y) * scale > 8f) {
+                // resting the pen before scratching must not count against its speed
+                if (anchor != null && moveStart == 0L) moveStart = lastTime
+                holdAnchor = p
+                holdAt = time
+            }
             // at touch-down the direction is only noise, so predict once the pen has really moved
             val first = livePoints[0]
             predicted = if (livePoints.size < 5 || hypot(p.x - first.x, p.y - first.y) < 10f / scale) null
@@ -1140,7 +1148,10 @@ class InkView(
             } else if (livePoints.isNotEmpty()) {
                 // end exactly where the pen lifted
                 lastRaw?.let { if (it != livePoints.last()) livePoints.add(it) }
-                val scratched = if (scribbleErases && liveTool != Tool.HIGHLIGHTER && Scribble.isScribble(livePoints, minSize = 16f / zoom, level = scribbleLevel)) {
+                val scratched = if (scribbleErases && moveStart > 0L && liveTool != Tool.HIGHLIGHTER && Scribble.isScribble(
+                        livePoints, durationMs = holdAt - moveStart, dpPerUnit = scale / resources.displayMetrics.density,
+                        minSize = 16f / zoom, level = scribbleLevel,
+                    )) {
                     Scribble.covered(current.strokes(), livePoints, liveTool)
                 } else emptyList()
                 if (scratched.isNotEmpty()) Change(scratched, emptyList())

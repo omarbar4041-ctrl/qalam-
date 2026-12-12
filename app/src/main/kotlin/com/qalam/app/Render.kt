@@ -162,26 +162,6 @@ class Renderer {
     }
 
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
-    /** Thin, smooth marker line like the teachers' recordings, with a softly tapered end. */
-    private fun teacher(canvas: Canvas, width: Float, points: List<Point>) {
-        val total = (1 until points.size).sumOf {
-            hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
-        }.toFloat()
-        var travelled = 0f
-        var smooth = width * 0.8f
-        for (i in 1 until points.size) {
-            val a = points[i - 1]
-            val b = points[i]
-            travelled += hypot(b.x - a.x, b.y - a.y)
-            val wanted = width * 0.8f * (0.75f + b.pressure * 0.5f)
-            smooth = smooth * 0.9f + wanted * 0.1f
-            val head = (0.6f + 0.4f * travelled / 8f).coerceAtMost(1f)
-            val tail = if (live || total < 16f) 1f else (0.55f + 0.45f * (total - travelled) / 8f).coerceAtMost(1f)
-            paint.strokeWidth = smooth * head * tail
-            canvas.drawLine(a.x, a.y, b.x, b.y, paint)
-        }
-    }
-
     private fun fountain(canvas: Canvas, width: Float, points: List<Point>) {
         val total = (1 until points.size).sumOf {
             hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
@@ -245,6 +225,7 @@ class Renderer {
         }
         fun widthAt(p: Point) = when (tool) {
             Tool.BALLPOINT -> width
+            Tool.TEACHER -> width * 0.8f
             Tool.PENCIL -> width * (0.5f + p.pressure * 0.5f + p.tilt)
             else -> width * (0.35f + p.pressure * 1.3f)
         }
@@ -274,22 +255,19 @@ class Renderer {
             return
         }
         paint.style = Paint.Style.STROKE
-        if (tool == Tool.TEACHER) {
-            teacher(canvas, width, Curve.smooth(if (live) points else Curve.steady(points), step))
-            return
-        }
         if (tool == Tool.INK) {
             fountain(canvas, width, Curve.smooth(points, step))
             return
         }
-        if (tool == Tool.BALLPOINT) {
-            // one path of constant width: no joints and no pressure, like a real ballpoint
-            val smooth = Curve.smooth(points, step)
+        if (tool == Tool.BALLPOINT || tool == Tool.TEACHER) {
+            // one path of constant width: the size is the same from the first touch to the last
+            val teacher = tool == Tool.TEACHER
+            val smooth = Curve.smooth(if (teacher && !live) Curve.steady(points) else points, step)
             val path = Path().apply {
                 moveTo(smooth[0].x, smooth[0].y)
                 for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)
             }
-            paint.strokeWidth = width
+            paint.strokeWidth = widthAt(points[0])
             canvas.drawPath(path, paint)
             return
         }
