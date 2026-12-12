@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
@@ -32,7 +31,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.qalam.app.core.Tool
+import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.exp
+import kotlin.math.hypot
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -46,8 +51,12 @@ fun BoxScope.Bubble(
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
     full: Boolean, onFull: () -> Unit,
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    Box(Modifier.fillMaxSize()) {
-        BubbleBody(tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull)
+    // the real size of the screen area, so a thrown circle bounces exactly at its edges
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        BubbleBody(
+            constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(),
+            tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull,
+        )
     }
 }
 
@@ -58,6 +67,7 @@ fun BoxScope.Bubble(
  */
 @Composable
 private fun BoxScope.BubbleBody(
+    w: Float, h: Float,
     tool: Tool, erasing: Boolean, color: Color, colors: List<Color>, tools: List<Triple<Tool, ImageVector, String>>,
     width: Float, onWidth: (Float) -> Unit,
     start: Offset, moved: (Offset) -> Unit,
@@ -65,9 +75,6 @@ private fun BoxScope.BubbleBody(
     full: Boolean, onFull: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val config = LocalConfiguration.current
-    val w = with(density) { config.screenWidthDp.dp.toPx() }
-    val h = with(density) { config.screenHeightDp.dp.toPx() }
     var frac by remember {
         mutableStateOf(if (start.x in 0f..1f && start.y in 0f..1f) start else Offset(0.94f, 0.5f))
     }
@@ -76,6 +83,44 @@ private fun BoxScope.BubbleBody(
     var open by remember { mutableStateOf(false) }
     var sizing by remember { mutableStateOf(false) }
     val t by animateFloatAsState(if (open) 1f else 0f, label = "bubble")
+    val scope = rememberCoroutineScope()
+    var flight by remember { mutableStateOf<Job?>(null) }
+    val saveAt by rememberUpdatedState(moved)
+
+    /** Lets a thrown circle fly on, bouncing off the edges and slowing until it rests. */
+    fun throwIt(vx0: Float, vy0: Float) {
+        val dp = density.density
+        // a gentle release just leaves the circle where it was put
+        if (hypot(vx0, vy0) < 500f * dp) { saveAt(frac); return }
+        flight = scope.launch {
+            var vx = vx0
+            var vy = vy0
+            var last = withFrameNanos { it }
+            while (hypot(vx, vy) > 60f * dp) {
+                val now = withFrameNanos { it }
+                val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
+                last = now
+                val m = 22f * dp
+                val sw = size.x
+                val sh = size.y
+                val right = (sw - m).coerceAtLeast(m)
+                val bottom = (sh - m).coerceAtLeast(m)
+                var x = frac.x * sw + vx * dt
+                var y = frac.y * sh + vy * dt
+                // each knock keeps most of the speed, like a ball
+                if (x < m) { x = m; vx = abs(vx) * 0.82f }
+                if (x > right) { x = right; vx = -abs(vx) * 0.82f }
+                if (y < m) { y = m; vy = abs(vy) * 0.82f }
+                if (y > bottom) { y = bottom; vy = -abs(vy) * 0.82f }
+                val slow = exp(-1.1f * dt)
+                vx *= slow
+                vy *= slow
+                frac = Offset(x / sw, y / sh)
+            }
+            saveAt(frac)
+        }
+    }
+
     val toCentre = atan2(h / 2 - pos.y, w / 2 - pos.x)
 
     fun ring(radius: Dp, i: Int, n: Int): Offset {
@@ -155,8 +200,21 @@ private fun BoxScope.BubbleBody(
             .absoluteOffset { IntOffset(pos.x.roundToInt() - half.roundToPx(), pos.y.roundToInt() - half.roundToPx()) }
             .size(half * 2).shadow(8.dp, CircleShape).background(color, CircleShape).border(3.dp, Color.White, CircleShape)
             .pointerInput(Unit) {
-                detectDragGestures(onDragEnd = { moved(frac) }) { c, d ->
+                val tracker = VelocityTracker()
+                var total = Offset.Zero
+                detectDragGestures(
+                    onDragStart = { flight?.cancel(); tracker.resetTracking(); total = Offset.Zero },
+                    onDragEnd = {
+                        val v = tracker.calculateVelocity()
+                        val most = 5000.dp.toPx()
+                        throwIt(v.x.coerceIn(-most, most), v.y.coerceIn(-most, most))
+                    },
+                    onDragCancel = { saveAt(frac) },
+                ) { c, d ->
                     c.consume()
+                    // measured from the finger's own path, because the circle moves under it
+                    total += d
+                    tracker.addPosition(c.uptimeMillis, total)
                     val m = 22.dp.toPx()
                     val (sw, sh) = size.let { it.x to it.y }
                     val x = (frac.x * sw + d.x).coerceIn(m, (sw - m).coerceAtLeast(m))
@@ -164,7 +222,17 @@ private fun BoxScope.BubbleBody(
                     frac = Offset(x / sw, y / sh)
                 }
             }
-            .pointerInput(Unit) { detectTapGestures { open = !open; if (!open) sizing = false } },
+            .pointerInput(Unit) {
+                var caught = false
+                detectTapGestures(
+                    onPress = {
+                        // touching a flying circle catches it instead of opening it
+                        caught = flight?.isActive == true
+                        if (caught) { flight?.cancel(); saveAt(frac) }
+                    },
+                    onTap = { if (!caught) { open = !open; if (!open) sizing = false } },
+                )
+            },
         Alignment.Center,
     ) {
         val icon = if (erasing) Icons.eraser else tools.firstOrNull { it.first == tool }?.second
