@@ -1,6 +1,15 @@
 package com.qalam.app
 
 import android.content.Context
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -92,12 +101,12 @@ private fun DrawScope.cursor(at: Offset) {
 
 /** Every hue from side to side, light at the top to dark at the bottom; greys have their own strip. */
 @Composable
-private fun ColorSquare(picked: Color, select: (Color) -> Unit) {
+private fun ColorSquare(picked: Color, height: Dp, select: (Color) -> Unit) {
     val current by rememberUpdatedState(select)
     val hsl = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(picked.toArgb(), it) }
     val grey = hsl[1] < 0.04f
     Canvas(
-        Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(12.dp))
             .drag2d { x, y -> current(Color.hsl(x * 359.9f, 1f, 1f - y)) },
     ) {
         drawRect(Brush.horizontalGradient(rainbow))
@@ -114,78 +123,128 @@ private fun ColorSquare(picked: Color, select: (Color) -> Unit) {
     }
 }
 
-/** Drag on the square, then adjust the red, green and blue amounts; keep the colour or remove it. */
+/**
+ * Drag on the square, then adjust the red, green and blue amounts; keep the colour or remove it.
+ * The panel moves when dragged by any empty part of it, and a touch outside it closes it.
+ */
 @Composable
 fun ColorDialog(colors: MyColors, current: Color, close: () -> Unit, choose: (Color) -> Unit) {
     var picked by remember { mutableStateOf(current) }
+    val setup = LocalConfiguration.current
+    val wide = setup.screenWidthDp > setup.screenHeightDp
 
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("الألوان") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                // colour tools read from left to right everywhere
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ColorSquare(picked) { picked = it }
+    val square: @Composable () -> Unit = {
+        // colour tools read from left to right everywhere
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ColorSquare(picked, if (wide) 150.dp else 230.dp) { picked = it }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(56.dp).background(picked, RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)))
+                    var hex by remember(picked) { mutableStateOf("%06X".format(picked.toArgb() and 0xFFFFFF)) }
+                    OutlinedTextField(
+                        hex,
+                        { typed ->
+                            hex = typed.uppercase().filter { it in "0123456789ABCDEF" }.take(6)
+                            if (hex.length == 6) picked = Color(0xFF000000.toInt() or hex.toInt(16))
+                        },
+                        Modifier.padding(start = 12.dp).weight(1f),
+                        label = { Text("#") }, singleLine = true,
+                    )
+                }
+            }
+        }
+    }
+    val amounts: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (wide) 2.dp else 8.dp)) {
+                listOf("R" to Color(0xFFE53935), "G" to Color(0xFF43A047), "B" to Color(0xFF1E88E5))
+                    .forEachIndexed { channel, (name, tint) ->
+                        val amount = when (channel) { 0 -> picked.red; 1 -> picked.green; else -> picked.blue }
+                        val number = (amount * 255).roundToInt()
+                        fun set(v: Float) {
+                            picked = when (channel) {
+                                0 -> picked.copy(red = v)
+                                1 -> picked.copy(green = v)
+                                else -> picked.copy(blue = v)
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(56.dp).background(picked, RoundedCornerShape(12.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)))
-                            var hex by remember(picked) { mutableStateOf("%06X".format(picked.toArgb() and 0xFFFFFF)) }
+                            Text(name, Modifier.width(18.dp), color = tint, fontWeight = FontWeight.Bold)
+                            Slider(amount, { set(it) }, Modifier.weight(1f).padding(horizontal = 6.dp),
+                                colors = SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint))
+                            var text by remember(number) { mutableStateOf(number.toString()) }
                             OutlinedTextField(
-                                hex,
+                                text,
                                 { typed ->
-                                    hex = typed.uppercase().filter { it in "0123456789ABCDEF" }.take(6)
-                                    if (hex.length == 6) picked = Color(0xFF000000.toInt() or hex.toInt(16))
+                                    text = typed.mapNotNull { it.digitToIntOrNull() }.joinToString("").take(3)
+                                    text.toIntOrNull()?.let { set(it.coerceAtMost(255) / 255f) }
                                 },
-                                Modifier.padding(start = 12.dp).weight(1f),
-                                label = { Text("#") }, singleLine = true,
+                                Modifier.width(76.dp), singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             )
                         }
-                        listOf("R" to Color(0xFFE53935), "G" to Color(0xFF43A047), "B" to Color(0xFF1E88E5))
-                            .forEachIndexed { channel, (name, tint) ->
-                                val amount = when (channel) { 0 -> picked.red; 1 -> picked.green; else -> picked.blue }
-                                val number = (amount * 255).roundToInt()
-                                fun set(v: Float) {
-                                    picked = when (channel) {
-                                        0 -> picked.copy(red = v)
-                                        1 -> picked.copy(green = v)
-                                        else -> picked.copy(blue = v)
-                                    }
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(name, Modifier.width(18.dp), color = tint, fontWeight = FontWeight.Bold)
-                                    Slider(amount, { set(it) }, Modifier.weight(1f).padding(horizontal = 6.dp),
-                                        colors = SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint))
-                                    var text by remember(number) { mutableStateOf(number.toString()) }
-                                    OutlinedTextField(
-                                        text,
-                                        { typed ->
-                                            text = typed.mapNotNull { it.digitToIntOrNull() }.joinToString("").take(3)
-                                            text.toIntOrNull()?.let { set(it.coerceAtMost(255) / 255f) }
-                                        },
-                                        Modifier.width(76.dp), singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    )
-                                }
-                            }
                     }
-                }
-                Text("ألواني (المس لوناً لاختياره)")
-                colors.list.chunked(6).forEach { row ->
-                    Row { row.forEach { c -> Dot(Color(c), 44, picked.toArgb() == c) { picked = Color(c) } } }
-                }
-                if (picked.toArgb() in colors.list) {
-                    TextButton(onClick = { colors.remove(picked.toArgb()) }, enabled = colors.list.size > 1) {
-                        Text("حذف هذا اللون من ألواني")
-                    }
-                }
-                TextButton(onClick = { colors.reset() }) { Text("رجّع الألوان الزاهية الأساسية") }
             }
-        },
-        confirmButton = {
-            Button(onClick = { colors.add(picked.toArgb()); choose(picked); close() }) { Text("استخدم واحفظ") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("إلغاء") } },
+        }
+    }
+    val saved: @Composable () -> Unit = {
+        Text("ألواني (المس لوناً لاختياره)")
+        colors.list.chunked(6).forEach { row ->
+            Row { row.forEach { c -> Dot(Color(c), 44, picked.toArgb() == c) { picked = Color(c) } } }
+        }
+        if (picked.toArgb() in colors.list) {
+            TextButton(onClick = { colors.remove(picked.toArgb()) }, enabled = colors.list.size > 1) {
+                Text("حذف هذا اللون من ألواني")
+            }
+        }
+        TextButton(onClick = { colors.reset() }) { Text("رجّع الألوان الزاهية الأساسية") }
+    }
+
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        var at by remember { mutableStateOf(Offset.Zero) }
+        var screen by remember { mutableStateOf(IntSize.Zero) }
+        var panel by remember { mutableStateOf(IntSize.Zero) }
+        // it may be pushed to any side but never off the screen
+        fun held(p: Offset): Offset {
+            val x = ((screen.width - panel.width) / 2f).coerceAtLeast(0f)
+            val y = ((screen.height - panel.height) / 2f).coerceAtLeast(0f)
+            return Offset(p.x.coerceIn(-x, x), p.y.coerceIn(-y, y))
+        }
+        Box(Modifier.fillMaxSize().onSizeChanged { screen = it }, Alignment.Center) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } })
+            Surface(
+                Modifier.absoluteOffset { held(at).let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }
+                    .padding(8.dp).widthIn(max = if (wide) 640.dp else 360.dp).onSizeChanged { panel = it }
+                    // sliders, the square and buttons take their own touches first; the rest moves the panel
+                    .pointerInput(Unit) { detectDragGestures { change, by -> change.consume(); at = held(at + by) } },
+                shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 12.dp,
+            ) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(3.dp)))
+                    Text("الألوان", style = MaterialTheme.typography.titleLarge)
+                    if (wide) Row(Modifier.weight(1f, fill = false), Arrangement.spacedBy(20.dp)) {
+                        Scrolling(Modifier.weight(1f)) { square() }
+                        Scrolling(Modifier.weight(1f)) { amounts(); saved() }
+                    } else Scrolling(Modifier.weight(1f, fill = false)) { square(); amounts(); saved() }
+                    Row(Modifier.align(Alignment.End), Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = close) { Text("إلغاء") }
+                        Button(onClick = { colors.add(picked.toArgb()); choose(picked); close() }) { Text("استخدم واحفظ") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A column that scrolls only when it does not fit, so that otherwise dragging it moves the panel. */
+@Composable
+private fun Scrolling(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val state = rememberScrollState()
+    Column(
+        modifier.verticalScroll(state, enabled = state.maxValue in 1 until Int.MAX_VALUE),
+        Arrangement.spacedBy(8.dp), content = content,
     )
 }
