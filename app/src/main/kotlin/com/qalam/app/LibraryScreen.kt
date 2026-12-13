@@ -1,6 +1,8 @@
 package com.qalam.app
 
 import android.net.Uri
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.border
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -65,7 +67,10 @@ fun rememberExporter(mime: String, write: (OutputStream) -> Unit): (String) -> U
 
 @Composable
 fun App() {
-    var splash by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    val context = LocalContext.current
+    var splash by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE).getBoolean("splash", true))
+    }
     Box(Modifier.fillMaxSize()) {
         AppBody()
         androidx.compose.animation.AnimatedVisibility(
@@ -181,7 +186,8 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     var query by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("") }
-    var paper by remember { mutableStateOf(Paper.WHITE) }
+    val prefs = remember { context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE) }
+    var paper by remember { mutableStateOf(runCatching { Paper.valueOf(prefs.getString("newPaper", "WHITE")!!) }.getOrDefault(Paper.WHITE)) }
     var deleting by remember { mutableStateOf<Notebook?>(null) }
     val notebooks = remember(version, query) { library.search(query) }
 
@@ -227,143 +233,156 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     }
 
     var creating by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
 
+    // how the screen looks and what it lists; all of it is remembered
+    var lookAt by remember { mutableIntStateOf(prefs.getInt("look", 0).coerceIn(looks.indices)) }
+    val look = looks[lookAt]
+    var colorAt by remember(lookAt) { mutableIntStateOf(prefs.getInt("lookColor$lookAt", 0).coerceIn(look.palettes.indices)) }
+    var coverSize by remember { mutableIntStateOf(prefs.getInt("coverSize", 1)) }
+    var asList by remember { mutableStateOf(prefs.getBoolean("asList", false)) }
+    var sort by remember { mutableIntStateOf(prefs.getInt("sort", 0)) }
+    var showContinue by remember { mutableStateOf(prefs.getBoolean("showContinue", true)) }
+    var showDetails by remember { mutableStateOf(prefs.getBoolean("showDetails", true)) }
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val palette = look.palettes[colorAt].let { if (systemDark || Ui.night) it.atNight() else it }
+
+    // 0 everything (where the app opens), 1 PDF files, 2 notes
+    var kind by remember { mutableIntStateOf(0) }
     var group by remember { mutableStateOf<String?>(null) }
     val folders = remember(version) { library.list().map { it.folder }.filter { it.isNotBlank() }.distinct() }
     if (group != null && group !in folders) group = null
-    val shown = notebooks.filter { group == null || it.folder == group }
+    val shown = notebooks.filter { (group == null || it.folder == group) && (kind == 0 || it.isPdf == (kind == 1)) }
+    val sorted = remember(shown, version, sort) {
+        when (sort) {
+            1 -> shown.sortedBy { it.title }
+            2 -> shown.sortedByDescending { it.pages.size }
+            else -> shown.sortedByDescending { library.modified(it) }
+        }
+    }
 
-    var menu by remember { mutableStateOf(false) }
-    val sorted = remember(shown, version) { shown.sortedByDescending { library.modified(it) } }
-    val dark = androidx.compose.foundation.isSystemInDarkTheme() || Ui.night
-    val coral = Color(0xFFFF6B4A)
-    val violet = Color(0xFF7B61FF)
-    Surface(Modifier.fillMaxSize()) {
-        Box(
-            Modifier.fillMaxSize().drawBehind {
-                drawRect(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        if (dark) listOf(Color(0xFF0B0C14), Color(0xFF15111F)) else listOf(Color(0xFFF8F7FF), Color(0xFFECEFFB)),
-                    ),
-                )
-                drawRect(androidx.compose.ui.graphics.Brush.radialGradient(
-                    listOf(coral.copy(alpha = if (dark) 0.30f else 0.22f), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.92f, 0f), radius = size.width * 0.75f))
-                drawRect(androidx.compose.ui.graphics.Brush.radialGradient(
-                    listOf(violet.copy(alpha = if (dark) 0.30f else 0.18f), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(0f, size.height * 0.4f), radius = size.width * 0.85f))
-            },
-        ) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
-                Row(Modifier.padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "قلم",
-                            style = androidx.compose.ui.text.TextStyle(
-                                brush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(coral, violet)),
-                                fontSize = 58.sp, fontWeight = FontWeight.Black,
-                            ),
-                        )
-                        Text(
-                            "${notebooks.size} دفتر · ${notebooks.sumOf { it.pages.size }} صفحة",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    FilledTonalButton(onClick = { importPdf.launch(arrayOf("application/pdf")) }, Modifier.padding(end = 8.dp)) { Text("إضافة ملف") }
-                    Box {
+    MaterialTheme(colorScheme = schemeOf(palette)) {
+        Surface(Modifier.fillMaxSize(), color = palette.top, contentColor = palette.ink) {
+            Box(Modifier.fillMaxSize().drawBehind { backdrop(look.style, palette) }) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
+                    Row(Modifier.padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "قلم",
+                                style = androidx.compose.ui.text.TextStyle(
+                                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                        if (look.style == Style.GLASS) listOf(Color.White, Color.White) else listOf(palette.a, palette.b),
+                                    ),
+                                    fontSize = 58.sp, fontWeight = FontWeight.Black, fontFamily = look.font,
+                                ),
+                            )
+                            Text(
+                                "${notebooks.size} دفتر · ${notebooks.sumOf { it.pages.size }} صفحة",
+                                color = palette.ink.copy(alpha = 0.75f), fontFamily = look.font,
+                            )
+                        }
+                        FilledTonalButton(onClick = { importPdf.launch(arrayOf("application/pdf")) }, Modifier.padding(end = 8.dp)) { Text("إضافة ملف") }
                         Box(
                             Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)).clickable { menu = true },
+                                .background(palette.ink.copy(alpha = 0.10f)).clickable { settings = true },
                             Alignment.Center,
-                        ) { Icon(Icons.more, "المزيد", Modifier.size(26.dp)) }
-                        DropdownMenu(menu, { menu = false }) {
-                            // the system file picker can save to Google Drive when it is installed
-                            DropdownMenuItem({ Text("نسخة احتياطية") }, { menu = false; backup("qalam-backup-${java.time.LocalDate.now()}.zip") })
-                            DropdownMenuItem({ Text("استعادة نسخة") }, { menu = false; restore.launch(arrayOf("application/zip", "application/octet-stream")) })
+                        ) { Icon(Icons.settings, "الإعدادات", Modifier.size(26.dp)) }
+                    }
+                    OutlinedTextField(
+                        query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp),
+                        placeholder = { Text("ابحث في دفاترك") }, singleLine = true,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(look.corner.coerceAtMost(30).dp),
+                    )
+                    Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(8.dp)) {
+                        listOf("الكل", "PDF", "الملاحظات").forEachIndexed { i, name ->
+                            val on = kind == i
+                            val count = notebooks.count { i == 0 || it.isPdf == (i == 1) }
+                            Text(
+                                "$name ($count)",
+                                Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(look.corner.coerceAtMost(24).dp))
+                                    .background(if (on) palette.a else palette.ink.copy(alpha = 0.10f))
+                                    .clickable { kind = i }.padding(vertical = 12.dp),
+                                color = if (on) on(palette.a) else palette.ink, fontWeight = FontWeight.Bold,
+                                fontFamily = look.font, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
                         }
                     }
-                }
-                OutlinedTextField(
-                    query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp),
-                    placeholder = { Text("ابحث في دفاترك") }, singleLine = true,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(30.dp),
-                )
-                Row(Modifier.padding(vertical = 14.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    FilterChip(group == null, { group = null }, { Text("كل الدفاتر") },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-                    folders.forEach { f ->
-                        FilterChip(group == f, { group = f }, { Text(f) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-                    }
-                }
-                LazyVerticalGrid(
-                    GridCells.Adaptive(170.dp), Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 28.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(22.dp),
-                ) {
-                    if (query.isBlank() && group == null && sorted.isNotEmpty()) {
-                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                            ContinueCard(library, sorted.first(), coral, violet) { onOpen(sorted.first()) }
+                    Row(Modifier.padding(vertical = 10.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                        if (folders.isNotEmpty()) {
+                            FilterChip(group == null, { group = null }, { Text("كل المجلدات") })
+                            folders.forEach { f -> FilterChip(group == f, { group = f }, { Text(f) }) }
                         }
                     }
-                    item {
-                        Column(
-                            Modifier.fillMaxWidth().aspectRatio(0.75f)
-                                .shadow(14.dp, androidx.compose.foundation.shape.RoundedCornerShape(24.dp), ambientColor = violet, spotColor = violet)
-                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
-                                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(coral, violet)))
-                                .clickable { creating = true },
-                            Arrangement.Center, Alignment.CenterHorizontally,
-                        ) {
-                            Icon(Icons.plus, null, Modifier.size(52.dp), tint = Color.White)
-                            Text("دفتر جديد", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    val cell = listOf(130, 170, 240)[coverSize.coerceIn(0, 2)]
+                    LazyVerticalGrid(
+                        if (asList) GridCells.Fixed(1) else GridCells.Adaptive(cell.dp), Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = 28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(22.dp),
+                    ) {
+                        if (showContinue && query.isBlank() && group == null && sorted.isNotEmpty()) {
+                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                                val last = sorted.maxBy { library.modified(it) }
+                                ContinueCard(library, last, look, palette) { onOpen(last) }
+                            }
+                        }
+                        // a new notebook is not a PDF, so the PDF tab offers adding a file instead
+                        item {
+                            NewCard(look, palette, asList, if (kind == 1) "إضافة ملف PDF" else "دفتر جديد") {
+                                if (kind == 1) importPdf.launch(arrayOf("application/pdf")) else creating = true
+                            }
+                        }
+                        items(sorted, key = { it.id }) { n ->
+                            NotebookCard(library, n, look, palette, asList, showDetails, { onOpen(n) }, { deleting = n })
                         }
                     }
-                    items(sorted, key = { it.id }) { n -> NotebookCard(library, n, { onOpen(n) }, { deleting = n }) }
                 }
             }
         }
-    }
-    if (creating) AlertDialog(
-        onDismissRequest = { creating = false },
-        title = { Text("دفتر جديد") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("اسم الدفتر") }, singleLine = true)
-                OutlinedTextField(folder, { folder = it }, label = { Text("المجلد (الصف أو الفرع)") }, singleLine = true)
-                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    paperNames.forEach { (p, name) -> FilterChip(paper == p, { paper = p }, { Text(name) }) }
+        if (settings) LibrarySettings(
+            library, prefs, lookAt, { lookAt = it; prefs.edit().putInt("look", it).apply() },
+            colorAt, { colorAt = it; prefs.edit().putInt("lookColor$lookAt", it).apply() },
+            coverSize, { coverSize = it; prefs.edit().putInt("coverSize", it).apply() },
+            asList, { asList = it; prefs.edit().putBoolean("asList", it).apply() },
+            sort, { sort = it; prefs.edit().putInt("sort", it).apply() },
+            showContinue, { showContinue = it; prefs.edit().putBoolean("showContinue", it).apply() },
+            showDetails, { showDetails = it; prefs.edit().putBoolean("showDetails", it).apply() },
+            paper, { paper = it; prefs.edit().putString("newPaper", it.name).apply() },
+            { backup("qalam-backup-${java.time.LocalDate.now()}.zip") },
+            { restore.launch(arrayOf("application/zip", "application/octet-stream")) },
+        ) { settings = false }
+        if (creating) AlertDialog(
+            onDismissRequest = { creating = false },
+            title = { Text("دفتر جديد") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(title, { title = it }, label = { Text("اسم الدفتر") }, singleLine = true)
+                    OutlinedTextField(folder, { folder = it }, label = { Text("المجلد (الصف أو الفرع)") }, singleLine = true)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                        paperNames.forEach { (p, name) -> FilterChip(paper == p, { paper = p }, { Text(name) }) }
+                    }
+                    OutlinedButton(onClick = { creating = false; importPdf.launch(arrayOf("application/pdf")) }) {
+                        Text("أو استيراد PDF")
+                    }
                 }
-                OutlinedButton(onClick = { creating = false; importPdf.launch(arrayOf("application/pdf")) }) {
-                    Text("أو استيراد PDF")
-                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    creating = false
+                    onOpen(library.create(title.ifBlank { "دفتر جديد" }, folder.trim(), paper))
+                }) { Text("إنشاء") }
+            },
+            dismissButton = { TextButton(onClick = { creating = false }) { Text("إلغاء") } },
+        )
+        deleting?.let { n ->
+            Confirm("حذف دفتر «${n.title}» نهائياً؟", { deleting = null }) {
+                library.delete(n.id)
+                version++
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                creating = false
-                onOpen(library.create(title.ifBlank { "دفتر جديد" }, folder.trim(), paper))
-            }) { Text("إنشاء") }
-        },
-        dismissButton = { TextButton(onClick = { creating = false }) { Text("إلغاء") } },
-    )
-    deleting?.let { n ->
-        Confirm("حذف دفتر «${n.title}» نهائياً؟", { deleting = null }) {
-            library.delete(n.id)
-            version++
         }
     }
 }
 
-private val coverColors = listOf(0xFF3D4DB7, 0xFFE0603F, 0xFF00897B, 0xFF7E57C2, 0xFF546E7A, 0xFFC2185B)
-
-@Composable
-private fun SideItem(label: String, selected: Boolean, onClick: () -> Unit) = Text(
-    label,
-    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-        .background(if (selected) Accent else Color.Transparent)
-        .clickable(onClick = onClick).padding(12.dp),
-    color = if (selected) Color.White else BarContent,
-)
+private val Notebook.isPdf get() = pages.any { it.pdfPage >= 0 }
 
 private object Covers {
     private val cache = android.util.LruCache<String, android.graphics.Bitmap>(24)
@@ -382,70 +401,196 @@ private fun rememberCover(library: Library, n: Notebook, width: Int = 360): andr
     }
 }
 
-/** The big card at the top: the notebook worked on last. */
+private fun shapeOf(look: Look, most: Int = 40) =
+    androidx.compose.foundation.shape.RoundedCornerShape(look.corner.coerceAtMost(most).dp)
+
+/** A cover with the trimming of the chosen design around it. */
 @Composable
-private fun ContinueCard(library: Library, n: Notebook, coral: Color, violet: Color, open: () -> Unit) {
-    val image by rememberCover(library, n, 300)
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(30.dp)
-    Row(
-        Modifier.fillMaxWidth().shadow(16.dp, shape, ambientColor = violet, spotColor = coral).clip(shape)
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(coral, violet)))
-            .clickable(onClick = open).padding(18.dp),
-        Arrangement.spacedBy(18.dp), Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(96.dp).aspectRatio(0.75f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(Color.White)) {
-            image?.let {
-                androidx.compose.foundation.Image(it.asImageBitmap(), null, Modifier.fillMaxSize(),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter)
+private fun CoverBox(image: android.graphics.Bitmap?, look: Look, p: Palette, modifier: Modifier) {
+    val shape = shapeOf(look)
+    val glow = if (look.style == Style.NEON || look.style == Style.AURORA) p.a else Color.Black
+    Box(
+        modifier.aspectRatio(0.75f)
+            .drawBehind {
+                // the wooden plank the book stands on
+                if (look.style == Style.SHELF) {
+                    val out = 9.dp.toPx()
+                    drawRect(p.a, androidx.compose.ui.geometry.Offset(-out, size.height), androidx.compose.ui.geometry.Size(size.width + out * 2, 7.dp.toPx()))
+                    drawRect(Color.Black.copy(alpha = 0.25f), androidx.compose.ui.geometry.Offset(-out, size.height + 7.dp.toPx()),
+                        androidx.compose.ui.geometry.Size(size.width + out * 2, 4.dp.toPx()))
+                }
             }
-        }
-        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-            Text("تابع من حيث وقفت", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
-            Text(n.title, color = Color.White, fontWeight = FontWeight.Black, maxLines = 2, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                android.text.format.DateUtils.getRelativeTimeSpanString(library.modified(n)).toString() + " · ${n.pages.size} صفحة",
-                color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium,
+            .shadow(if (look.style == Style.MINIMAL) 0.dp else 12.dp, shape, ambientColor = glow, spotColor = glow)
+            .clip(shape).background(Color.White)
+            .drawWithContent { drawContent(); coverTrim(look.style, p, look.corner.coerceAtMost(40).dp.toPx()) },
+    ) {
+        image?.let {
+            androidx.compose.foundation.Image(
+                it.asImageBitmap(), null, Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter,
             )
         }
     }
 }
 
+/** The big card at the top: the notebook worked on last. */
+@Composable
+private fun ContinueCard(library: Library, n: Notebook, look: Look, p: Palette, open: () -> Unit) {
+    val image by rememberCover(library, n, 300)
+    val shape = shapeOf(look, 30)
+    val text = on(p.a)
+    Row(
+        Modifier.fillMaxWidth().shadow(14.dp, shape, ambientColor = p.b, spotColor = p.a).clip(shape)
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(p.a, p.b)))
+            .clickable(onClick = open).padding(18.dp),
+        Arrangement.spacedBy(18.dp), Alignment.CenterVertically,
+    ) {
+        CoverBox(image, look, p, Modifier.width(96.dp))
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Text("تابع من حيث وقفت", color = text.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
+            Text(n.title, color = text, fontWeight = FontWeight.Black, fontFamily = look.font, maxLines = 2, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                android.text.format.DateUtils.getRelativeTimeSpanString(library.modified(n)).toString() + " · ${n.pages.size} صفحة",
+                color = text.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NewCard(look: Look, p: Palette, asList: Boolean, label: String, onClick: () -> Unit) {
+    val shape = shapeOf(look)
+    Column(
+        Modifier.fillMaxWidth().then(if (asList) Modifier.height(72.dp) else Modifier.aspectRatio(0.75f))
+            .shadow(10.dp, shape, ambientColor = p.b, spotColor = p.b).clip(shape)
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(p.a, p.b)))
+            .clickable(onClick = onClick),
+        Arrangement.Center, Alignment.CenterHorizontally,
+    ) {
+        if (!asList) Icon(Icons.plus, null, Modifier.size(52.dp), tint = on(p.a))
+        Text(label, color = on(p.a), fontWeight = FontWeight.Bold, fontFamily = look.font, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
 /** The cover is the notebook's first page, with the name it was saved under. */
 @Composable
-private fun NotebookCard(library: Library, n: Notebook, open: () -> Unit, delete: () -> Unit) {
+private fun NotebookCard(
+    library: Library, n: Notebook, look: Look, p: Palette, asList: Boolean, details: Boolean,
+    open: () -> Unit, delete: () -> Unit,
+) {
     val image by rememberCover(library, n)
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
-    Column {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(0.75f).shadow(12.dp, shape).clip(shape)
-                .background(Color.White).clickable(onClick = open),
-        ) {
-            image?.let {
-                androidx.compose.foundation.Image(
-                    it.asImageBitmap(), n.title, Modifier.fillMaxSize(),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter,
-                )
-            }
-            if (n.folder.isNotBlank()) {
-                Text(
-                    n.folder,
-                    Modifier.align(Alignment.TopStart).padding(10.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    color = Color.White, style = MaterialTheme.typography.labelSmall,
-                )
-            }
+    val info = "${n.pages.size} صفحة" + (if (n.isPdf) " · PDF" else "") + (if (n.folder.isNotBlank()) " · ${n.folder}" else "")
+    val name: @Composable () -> Unit = {
+        Text(n.title, maxLines = 2, fontWeight = FontWeight.Bold, fontFamily = look.font, style = MaterialTheme.typography.titleSmall)
+    }
+    val small: @Composable (Modifier) -> Unit = {
+        Text(info, it, style = MaterialTheme.typography.bodySmall, color = p.ink.copy(alpha = 0.7f), maxLines = 1)
+    }
+    if (asList) Row(
+        Modifier.fillMaxWidth().clip(shapeOf(look, 24)).background(p.ink.copy(alpha = 0.08f)).clickable(onClick = open).padding(12.dp),
+        Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+    ) {
+        CoverBox(image, look, p, Modifier.width(56.dp))
+        Column(Modifier.weight(1f)) {
+            name()
+            if (details) small(Modifier)
         }
-        Text(
-            n.title, Modifier.padding(top = 10.dp), maxLines = 2, fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.titleSmall,
-        )
+        TextButton(onClick = delete) { Text("حذف") }
+    } else Column {
+        CoverBox(image, look, p, Modifier.fillMaxWidth().clickable(onClick = open))
+        Box(Modifier.padding(top = 14.dp)) { name() }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${n.pages.size} صفحة", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (details) small(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
             TextButton(onClick = delete) { Text("حذف") }
         }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun LibrarySettings(
+    library: Library, prefs: android.content.SharedPreferences,
+    lookAt: Int, setLook: (Int) -> Unit, colorAt: Int, setColor: (Int) -> Unit,
+    coverSize: Int, setCoverSize: (Int) -> Unit, asList: Boolean, setList: (Boolean) -> Unit,
+    sort: Int, setSort: (Int) -> Unit, showContinue: Boolean, setContinue: (Boolean) -> Unit,
+    showDetails: Boolean, setDetails: (Boolean) -> Unit, paper: Paper, setPaper: (Paper) -> Unit,
+    backup: () -> Unit, restore: () -> Unit, close: () -> Unit,
+) {
+    var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
+    var pdfEndless by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
+    var splash by remember { mutableStateOf(prefs.getBoolean("splash", true)) }
+    var finger by remember { mutableStateOf(prefs.getBoolean("finger", false)) }
+    fun keep(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
+    @Composable
+    fun Pick(names: List<String>, at: Int, set: (Int) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        names.forEachIndexed { i, name -> FilterChip(at == i, { set(i) }, { Text(name) }) }
+    }
+    SettingsDialog(close) {
+        SectionTitle("التصميم")
+        looks.indices.chunked(2).forEach { pair ->
+            Row(Modifier.padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+                pair.forEach { i ->
+                    val l = looks[i]
+                    val c = l.palettes[if (i == lookAt) colorAt else prefs.getInt("lookColor$i", 0).coerceIn(l.palettes.indices)]
+                    val shape = shapeOf(l, 20)
+                    // each tile is a small picture of the design itself
+                    Box(
+                        Modifier.weight(1f).height(74.dp).clip(shape).drawBehind { backdrop(l.style, c) }
+                            .border(if (i == lookAt) 4.dp else 1.dp, if (i == lookAt) c.a else Color.Gray.copy(alpha = 0.4f), shape)
+                            .clickable { setLook(i) },
+                        Alignment.Center,
+                    ) {
+                        Text(
+                            (if (i == lookAt) "✓ " else "") + l.name,
+                            Modifier.background(c.a, shape).padding(horizontal = 10.dp, vertical = 4.dp),
+                            color = on(c.a), fontWeight = FontWeight.Bold, fontFamily = l.font,
+                        )
+                    }
+                }
+            }
+        }
+        SectionTitle("ألوان «${looks[lookAt].name}»")
+        looks[lookAt].palettes.forEachIndexed { i, c ->
+            Row(Modifier.fillMaxWidth().clickable { setColor(i) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(i == colorAt, { setColor(i) })
+                Text(c.name, Modifier.weight(1f))
+                listOf(c.top, c.a, c.b).forEach {
+                    Box(Modifier.padding(horizontal = 3.dp).size(26.dp).background(it, androidx.compose.foundation.shape.CircleShape)
+                        .border(1.dp, Color.Gray, androidx.compose.foundation.shape.CircleShape))
+                }
+            }
+        }
+        SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; keep("night", it) }
+        SectionTitle("طريقة العرض")
+        Pick(listOf("شبكة", "قائمة"), if (asList) 1 else 0) { setList(it == 1) }
+        if (!asList) {
+            Text("حجم الغلاف", Modifier.padding(top = 8.dp))
+            Pick(listOf("صغير", "متوسط", "كبير"), coverSize, setCoverSize)
+        }
+        Text("الترتيب", Modifier.padding(top = 8.dp))
+        Pick(listOf("الأحدث", "الاسم", "عدد الصفحات"), sort, setSort)
+        SwitchRow("بطاقة «تابع من حيث وقفت»", showContinue, setContinue)
+        SwitchRow("إظهار عدد الصفحات والمجلد", showDetails, setDetails)
+        SectionTitle("دفاتر وصفحات جديدة")
+        Text("ورق الدفتر الجديد")
+        Pick(paperNames.values.toList(), paperNames.keys.indexOf(paper)) { setPaper(paperNames.keys.elementAt(it)) }
+        SwitchRow("صفحات الدفاتر العادية A4 (وإلا لانهائية)", a4) {
+            a4 = it
+            library.newPageAspect = if (it) 1.4142f else 0f
+            keep("a4", it)
+        }
+        SwitchRow("صفحات جديدة في ملفات PDF لانهائية (وإلا A4)", pdfEndless) {
+            pdfEndless = it
+            library.newPdfPageAspect = if (it) 0f else 1.4142f
+            keep("pdfInf", it)
+        }
+        SectionTitle("عام")
+        SwitchRow("الكتابة بالإصبع", finger) { finger = it; keep("finger", it) }
+        SwitchRow("شعار البداية عند فتح التطبيق", splash) { splash = it; keep("splash", it) }
+        SwitchRow("شريط الكتابة بالتصميم الجديد (كبسولات عايمة)", !Ui.classic) { Ui.classic = !it; keep("classic", !it) }
+        SectionTitle("النسخ الاحتياطي")
+        // the system file picker can save to Google Drive when it is installed
+        ActionRow("عمل نسخة احتياطية") { close(); backup() }
+        ActionRow("استعادة نسخة") { close(); restore() }
     }
 }
