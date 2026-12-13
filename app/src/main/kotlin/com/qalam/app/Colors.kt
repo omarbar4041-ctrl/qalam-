@@ -1,6 +1,23 @@
 package com.qalam.app
 
 import android.content.Context
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,15 +62,6 @@ fun rememberMyColors(): MyColors {
     return remember { MyColors(context) }
 }
 
-// twelve clean hues: full, deep, bright and soft, then neutrals
-private val palette: List<List<Color>> =
-    listOf(1f to 1f, 1f to 0.8f, 0.7f to 1f, 0.35f to 1f).map { (saturation, value) ->
-        (0 until 12).map { Color.hsv(it * 30f, saturation, value) }
-    } + listOf(
-        listOf(0xFF000000, 0xFF212121, 0xFF424242, 0xFF757575, 0xFFBDBDBD, 0xFFEEEEEE, 0xFFFFFFFF,
-            0xFF795548, 0xFF0D47A1, 0xFF1B5E20, 0xFFB71C1C, 0xFF4A148C).map { Color(it) }
-    )
-
 @Composable
 private fun Dot(color: Color, size: Int, selected: Boolean, onClick: () -> Unit) = Box(
     Modifier.size(size.dp).clickable(onClick = onClick).padding(3.dp)
@@ -63,79 +71,116 @@ private fun Dot(color: Color, size: Int, selected: Boolean, onClick: () -> Unit)
         .background(color, CircleShape)
 )
 
-/** Pick from the palette or mix a colour, then keep it in the toolbar or remove it. */
+private val rainbow = (0..6).map { Color.hsv(it * 60f % 360f, 1f, 1f) }
+
+/** A strip or square that reports where the finger is, from 0 to 1 in each direction, while it drags. */
+private fun Modifier.drag2d(set: (Float, Float) -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        fun report(p: Offset) = set((p.x / size.width).coerceIn(0f, 1f), (p.y / size.height).coerceIn(0f, 1f))
+        // taken from the first touch, so the dialog does not scroll instead of picking
+        val down = awaitFirstDown()
+        down.consume()
+        report(down.position)
+        drag(down.id) { it.consume(); report(it.position) }
+    }
+}
+
+private fun DrawScope.cursor(at: Offset) {
+    drawCircle(Color.Black, 12.dp.toPx(), at, style = Stroke(4.dp.toPx()))
+    drawCircle(Color.White, 12.dp.toPx(), at, style = Stroke(2.dp.toPx()))
+}
+
+/** Every hue from side to side, light at the top to dark at the bottom; greys have their own strip. */
+@Composable
+private fun ColorSquare(picked: Color, select: (Color) -> Unit) {
+    val current by rememberUpdatedState(select)
+    val hsl = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(picked.toArgb(), it) }
+    val grey = hsl[1] < 0.04f
+    Canvas(
+        Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(12.dp))
+            .drag2d { x, y -> current(Color.hsl(x * 359.9f, 1f, 1f - y)) },
+    ) {
+        drawRect(Brush.horizontalGradient(rainbow))
+        drawRect(Brush.verticalGradient(0f to Color.White, 0.5f to Color.White.copy(alpha = 0f), 1f to Color.White.copy(alpha = 0f)))
+        drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0f), 0.5f to Color.Black.copy(alpha = 0f), 1f to Color.Black))
+        if (!grey) cursor(Offset(hsl[0] / 360f * size.width, (1f - hsl[2]) * size.height))
+    }
+    Canvas(
+        Modifier.fillMaxWidth().height(32.dp).clip(RoundedCornerShape(10.dp))
+            .drag2d { x, _ -> current(Color(1f - x, 1f - x, 1f - x)) },
+    ) {
+        drawRect(Brush.horizontalGradient(listOf(Color.White, Color.Black)))
+        if (grey) cursor(Offset((1f - hsl[2]) * size.width, size.height / 2))
+    }
+}
+
+/** Drag on the square, then adjust the red, green and blue amounts; keep the colour or remove it. */
 @Composable
 fun ColorDialog(colors: MyColors, current: Color, close: () -> Unit, choose: (Color) -> Unit) {
     var picked by remember { mutableStateOf(current) }
-    val start = remember {
-        FloatArray(3).also { android.graphics.Color.colorToHSV(current.toArgb(), it) }
-    }
-    var hue by remember { mutableFloatStateOf(start[0]) }
-    var saturation by remember { mutableFloatStateOf(start[1]) }
-    var value by remember { mutableFloatStateOf(start[2]) }
-    fun mix() { picked = Color.hsv(hue.coerceIn(0f, 360f), saturation, value) }
-    fun select(c: Color) {
-        picked = c
-        val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(c.toArgb(), it) }
-        hue = hsv[0]; saturation = hsv[1]; value = hsv[2]
-    }
 
     AlertDialog(
         onDismissRequest = close,
         title = { Text("الألوان") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-                palette.forEach { row ->
-                    Row(Modifier.fillMaxWidth()) {
-                        row.forEach { c ->
-                            Box(Modifier.weight(1f).aspectRatio(1f).padding(1.dp)
-                                .border(if (picked.toArgb() == c.toArgb()) 3.dp else 0.5.dp,
-                                    MaterialTheme.colorScheme.onSurface, CircleShape)
-                                .padding(3.dp).background(c, CircleShape).clickable { select(c) })
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                // colour tools read from left to right everywhere
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ColorSquare(picked) { picked = it }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(56.dp).background(picked, RoundedCornerShape(12.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)))
+                            var hex by remember(picked) { mutableStateOf("%06X".format(picked.toArgb() and 0xFFFFFF)) }
+                            OutlinedTextField(
+                                hex,
+                                { typed ->
+                                    hex = typed.uppercase().filter { it in "0123456789ABCDEF" }.take(6)
+                                    if (hex.length == 6) picked = Color(0xFF000000.toInt() or hex.toInt(16))
+                                },
+                                Modifier.padding(start = 12.dp).weight(1f),
+                                label = { Text("#") }, singleLine = true,
+                            )
                         }
+                        listOf("R" to Color(0xFFE53935), "G" to Color(0xFF43A047), "B" to Color(0xFF1E88E5))
+                            .forEachIndexed { channel, (name, tint) ->
+                                val amount = when (channel) { 0 -> picked.red; 1 -> picked.green; else -> picked.blue }
+                                val number = (amount * 255).roundToInt()
+                                fun set(v: Float) {
+                                    picked = when (channel) {
+                                        0 -> picked.copy(red = v)
+                                        1 -> picked.copy(green = v)
+                                        else -> picked.copy(blue = v)
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(name, Modifier.width(18.dp), color = tint, fontWeight = FontWeight.Bold)
+                                    Slider(amount, { set(it) }, Modifier.weight(1f).padding(horizontal = 6.dp),
+                                        colors = SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint))
+                                    var text by remember(number) { mutableStateOf(number.toString()) }
+                                    OutlinedTextField(
+                                        text,
+                                        { typed ->
+                                            text = typed.mapNotNull { it.digitToIntOrNull() }.joinToString("").take(3)
+                                            text.toIntOrNull()?.let { set(it.coerceAtMost(255) / 255f) }
+                                        },
+                                        Modifier.width(76.dp), singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    )
+                                }
+                            }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Dot(picked, 56, false) {}
-                    Text("اخلط لونك", Modifier.padding(start = 8.dp))
-                }
-                Text("RGB")
-                var hex by remember(picked) { mutableStateOf("%06X".format(picked.toArgb() and 0xFFFFFF)) }
-                OutlinedTextField(
-                    hex,
-                    { typed ->
-                        hex = typed.uppercase().filter { it in "0123456789ABCDEF" }.take(6)
-                        if (hex.length == 6) select(Color(0xFF000000.toInt() or hex.toInt(16)))
-                    },
-                    label = { Text("كود اللون #") }, singleLine = true,
-                )
-                listOf("أحمر R" to picked.red, "أخضر G" to picked.green, "أزرق B" to picked.blue)
-                    .forEachIndexed { channel, (name, amount) ->
-                        Text("$name: ${(amount * 255).toInt()}")
-                        Slider(amount, { v ->
-                            select(when (channel) {
-                                0 -> picked.copy(red = v)
-                                1 -> picked.copy(green = v)
-                                else -> picked.copy(blue = v)
-                            })
-                        })
-                    }
-                Text("اللون")
-                Slider(hue, { hue = it; mix() }, valueRange = 0f..360f)
-                Text("التشبع")
-                Slider(saturation, { saturation = it; mix() })
-                Text("الإضاءة")
-                Slider(value, { value = it; mix() })
-                TextButton(onClick = { colors.reset() }) { Text("رجّع الألوان الزاهية الأساسية") }
                 Text("ألواني (المس لوناً لاختياره)")
                 colors.list.chunked(6).forEach { row ->
-                    Row { row.forEach { c -> Dot(Color(c), 44, picked.toArgb() == c) { select(Color(c)) } } }
+                    Row { row.forEach { c -> Dot(Color(c), 44, picked.toArgb() == c) { picked = Color(c) } } }
                 }
                 if (picked.toArgb() in colors.list) {
                     TextButton(onClick = { colors.remove(picked.toArgb()) }, enabled = colors.list.size > 1) {
                         Text("حذف هذا اللون من ألواني")
                     }
                 }
+                TextButton(onClick = { colors.reset() }) { Text("رجّع الألوان الزاهية الأساسية") }
             }
         },
         confirmButton = {
