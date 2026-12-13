@@ -585,6 +585,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         notebook = library.addPage(notebook, index, Paper.BLACKBOARD)
                         go(index + 1)
                     })
+                    SectionTitle("التحديثات")
+                    ActionRow("البحث عن تحديثات (نسختك ${versionName(appContext)})", close { checkForUpdate(appContext) })
                     SectionTitle("التصدير")
                     ActionRow("PDF للدفتر كله", close { exportPdf("${notebook.title}.pdf") })
                     ActionRow("PDF من صفحة لصفحة", close { showRange = true })

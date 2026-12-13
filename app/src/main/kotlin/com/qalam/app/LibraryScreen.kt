@@ -588,6 +588,9 @@ private fun LibrarySettings(
         SwitchRow("الكتابة بالإصبع", finger) { finger = it; keep("finger", it) }
         SwitchRow("شعار البداية عند فتح التطبيق", splash) { splash = it; keep("splash", it) }
         SwitchRow("شريط الكتابة بالتصميم الجديد (كبسولات عايمة)", !Ui.classic) { Ui.classic = !it; keep("classic", !it) }
+        SectionTitle("التحديثات")
+        val context = LocalContext.current.applicationContext
+        ActionRow("البحث عن تحديثات (نسختك ${versionName(context)})") { close(); checkForUpdate(context) }
         SectionTitle("النسخ الاحتياطي")
         // the system file picker can save to Google Drive when it is installed
         ActionRow("عمل نسخة احتياطية") { close(); backup() }

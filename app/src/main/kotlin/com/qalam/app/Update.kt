@@ -45,14 +45,36 @@ private fun connect(url: String) = (URL(url).openConnection() as HttpURLConnecti
     readTimeout = 30_000
 }
 
-/** The newest published build, or null when offline, nothing is published or it is not newer. */
-private fun newer(context: Context): Release? = runCatching {
+/** The newest published build (null when it is not newer than this one); fails when it cannot be asked. */
+private fun newer(context: Context): Result<Release?> = runCatching {
     val json = JSONObject(connect(LATEST).inputStream.bufferedReader().use { it.readText() })
     val code = json.getString("tag_name").removePrefix("v").toLong()
     val url = json.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
     val installed = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
     Release(code, url).takeIf { code > installed }
-}.getOrNull()
+}
+
+/** The update waiting to be offered. */
+private var found by mutableStateOf<Release?>(null)
+
+/** The settings button: asks now, and says so when there is nothing new or no connection. */
+fun checkForUpdate(context: Context) {
+    val app = context.applicationContext
+    fun say(text: String) = Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+    if (phase is Phase.Downloading || phase == Phase.Installing) return
+    say("بدوّر على تحديث...")
+    thread {
+        val answer = newer(app)
+        app.mainExecutor.execute {
+            answer.onSuccess { release ->
+                if (release == null) say("إنت على آخر نسخة (${versionName(app)})") else found = release
+            }.onFailure { say("معرفتش أوصل للتحديثات. اتأكد إن النت شغال وجرّب تاني.") }
+        }
+    }
+}
+
+fun versionName(context: Context): String =
+    context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
 /** Downloads the APK into an install session; Android then installs it over this app, keeping the notebooks. */
 private fun install(context: Context, url: String) {
@@ -135,11 +157,10 @@ private fun StayAwake() {
 @Composable
 fun UpdatePrompt() {
     val context = LocalContext.current.applicationContext
-    var found by remember { mutableStateOf<Release?>(null) }
     LaunchedEffect(Unit) {
         thread {
-            val release = newer(context)
-            context.mainExecutor.execute { found = release }
+            val release = newer(context).getOrNull()
+            context.mainExecutor.execute { if (release != null) found = release }
         }
     }
     if (phase is Phase.Downloading || phase == Phase.Installing) StayAwake()
