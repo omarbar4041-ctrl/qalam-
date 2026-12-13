@@ -126,7 +126,7 @@ private fun AppBody() {
         val n = loading ?: return@LaunchedEffect
         val saved = context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE)
             .getString("resume_${n.id}", null)?.substringBefore(',')?.toLongOrNull()
-        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val loaded = if (library.isHtml(n.id)) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { preloadNotebook(library, n, saved ?: n.pages.first().id) }.getOrNull()
         }
         if (loaded != null) applyPreload(loaded)
@@ -139,7 +139,7 @@ private fun AppBody() {
         val uri = incoming ?: return@LaunchedEffect
         val app = context.applicationContext
         val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { openPdf(app, library, uri) }
+            runCatching { openFile(app, library, uri) }
         }
         result.onSuccess { open = null; Preload.ready.clear(); loading = it }
             .onFailure { Toast.makeText(app, "تعذر فتح الملف: ${it.message}", Toast.LENGTH_LONG).show() }
@@ -152,27 +152,50 @@ private fun AppBody() {
             Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)).clickable(enabled = true) {},
             Alignment.Center,
         ) { CircularProgressIndicator() }
-    } else key(current.id) { Editor(library, current) { open = null; Preload.ready.clear() } }
+    } else key(current.id) {
+        if (library.isHtml(current.id)) HtmlReader(library, current) { open = null }
+        else Editor(library, current) { open = null; Preload.ready.clear() }
+    }
 }
 
+/** Which files the app can take in. */
+private val fileTypes = arrayOf("application/pdf", "text/html", "application/xhtml+xml")
+
+private fun displayName(context: android.content.Context, uri: Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+}.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
+
 /**
- * The notebook for a PDF handed over by another app. The same file opened again goes back to
+ * The notebook for a PDF or HTML file. With [reuse], the same file opened again goes back to
  * its notebook, with the writing on it, instead of making another copy.
  */
-private fun openPdf(context: android.content.Context, library: Library, uri: Uri): Notebook {
-    val temp = File(context.cacheDir, "incoming.pdf")
+private fun openFile(
+    context: android.content.Context, library: Library, uri: Uri,
+    title: String = "", folder: String = "", reuse: Boolean = true,
+): Notebook {
+    val temp = File.createTempFile("incoming", ".tmp", context.cacheDir)
     try {
         context.contentResolver.openInputStream(uri)!!.use { input -> temp.outputStream().use { input.copyTo(it) } }
-        library.withPdf(temp)?.let { return it }
-        val name = runCatching {
-            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
+        // a PDF says so in its first bytes; names and reported types are not always right
+        val start = ByteArray(1024)
+        val n = temp.inputStream().use { it.read(start) }.coerceAtLeast(0)
+        val pdf = "%PDF" in String(start, 0, n, Charsets.ISO_8859_1)
+        val name = displayName(context, uri)
+        if (!pdf) require(
+            context.contentResolver.getType(uri) in fileTypes.drop(1) ||
+                name?.substringAfterLast('.', "")?.lowercase() in listOf("html", "htm", "xhtml"),
+        ) { "الصيغة دي مش مدعومة" }
+        if (reuse) (if (pdf) library.withPdf(temp) else library.withHtml(temp))?.let { return it }
         val id = library.newNotebookId()
         return runCatching {
-            temp.copyTo(library.pdfFile(id), overwrite = true)
-            val title = name?.replace(Regex("\\.pdf$", RegexOption.IGNORE_CASE), "")?.ifBlank { null } ?: "ملف PDF"
-            Notebook(id, title, "", Pdf.pages(library.pdfFile(id))).also(library::save)
+            val own = if (pdf) library.pdfFile(id) else library.htmlFile(id)
+            temp.copyTo(own, overwrite = true)
+            val called = title.ifBlank {
+                name?.replace(Regex("\\.(pdf|html|htm|xhtml)$", RegexOption.IGNORE_CASE), "")?.ifBlank { null } ?: "ملف"
+            }
+            val pages = if (pdf) Pdf.pages(own) else listOf(PageInfo(1, Paper.WHITE, aspect = 0f))
+            Notebook(id, called, folder, pages).also(library::save)
         }.onFailure { library.delete(id) }.getOrThrow()
     } finally {
         temp.delete()
@@ -193,24 +216,14 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
 
     val importPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val name = title.ifBlank { "ملف PDF" }
+        val name = title
         val group = folder
         io.execute {
-            val id = library.newNotebookId()
-            val result = runCatching {
-                context.contentResolver.openInputStream(uri)!!.use { input ->
-                    library.pdfFile(id).outputStream().use { input.copyTo(it) }
-                }
-                val made = Notebook(id, name, group, Pdf.pages(library.pdfFile(id)))
-                library.save(made)
-                made
-            }
+            val result = runCatching { openFile(context, library, uri, name, group, reuse = false) }
             context.mainExecutor.execute {
                 // the file opens at once, as soon as it is chosen
-                result.onSuccess { version++; onOpen(it) }.onFailure {
-                    library.delete(id)
-                    Toast.makeText(context, "تعذر استيراد الملف: ${it.message}", Toast.LENGTH_LONG).show()
-                }
+                result.onSuccess { version++; onOpen(it) }
+                    .onFailure { Toast.makeText(context, "تعذر استيراد الملف: ${it.message}", Toast.LENGTH_LONG).show() }
             }
         }
     }
@@ -247,12 +260,19 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val palette = look.palettes[colorAt].let { if (systemDark || Ui.night) it.atNight() else it }
 
-    // 0 everything (where the app opens), 1 PDF files, 2 notes
+    // 0 everything (where the app opens), 1 PDF files, 2 notes, 3 interactive pages
+    val web = remember(version, notebooks) { notebooks.filter { library.isHtml(it.id) }.map { it.id }.toSet() }
+    fun belongs(n: Notebook, tab: Int) = when (tab) {
+        1 -> n.isPdf
+        2 -> !n.isPdf && n.id !in web
+        3 -> n.id in web
+        else -> true
+    }
     var kind by remember { mutableIntStateOf(0) }
     var group by remember { mutableStateOf<String?>(null) }
     val folders = remember(version) { library.list().map { it.folder }.filter { it.isNotBlank() }.distinct() }
     if (group != null && group !in folders) group = null
-    val shown = notebooks.filter { (group == null || it.folder == group) && (kind == 0 || it.isPdf == (kind == 1)) }
+    val shown = notebooks.filter { (group == null || it.folder == group) && belongs(it, kind) }
     val sorted = remember(shown, version, sort) {
         when (sort) {
             1 -> shown.sortedBy { it.title }
@@ -281,7 +301,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                                 color = palette.ink.copy(alpha = 0.75f), fontFamily = look.font,
                             )
                         }
-                        FilledTonalButton(onClick = { importPdf.launch(arrayOf("application/pdf")) }, Modifier.padding(end = 8.dp)) { Text("إضافة ملف") }
+                        FilledTonalButton(onClick = { importPdf.launch(fileTypes) }, Modifier.padding(end = 8.dp)) { Text("إضافة ملف") }
                         Box(
                             Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                 .background(palette.ink.copy(alpha = 0.10f)).clickable { settings = true },
@@ -294,9 +314,9 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(look.corner.coerceAtMost(30).dp),
                     )
                     Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(8.dp)) {
-                        listOf("الكل", "PDF", "الملاحظات").forEachIndexed { i, name ->
+                        listOf("الكل", "PDF", "الملاحظات", "تفاعلي").forEachIndexed { i, name ->
                             val on = kind == i
-                            val count = notebooks.count { i == 0 || it.isPdf == (i == 1) }
+                            val count = notebooks.count { belongs(it, i) }
                             Text(
                                 "$name ($count)",
                                 Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(look.corner.coerceAtMost(24).dp))
@@ -327,8 +347,8 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                         }
                         // a new notebook is not a PDF, so the PDF tab offers adding a file instead
                         item {
-                            NewCard(look, palette, asList, if (kind == 1) "إضافة ملف PDF" else "دفتر جديد") {
-                                if (kind == 1) importPdf.launch(arrayOf("application/pdf")) else creating = true
+                            NewCard(look, palette, asList, if (kind == 1) "إضافة ملف PDF" else if (kind == 3) "إضافة ملف HTML" else "دفتر جديد") {
+                                if (kind == 1 || kind == 3) importPdf.launch(fileTypes) else creating = true
                             }
                         }
                         items(sorted, key = { it.id }) { n ->
@@ -360,8 +380,8 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                         paperNames.forEach { (p, name) -> FilterChip(paper == p, { paper = p }, { Text(name) }) }
                     }
-                    OutlinedButton(onClick = { creating = false; importPdf.launch(arrayOf("application/pdf")) }) {
-                        Text("أو استيراد PDF")
+                    OutlinedButton(onClick = { creating = false; importPdf.launch(fileTypes) }) {
+                        Text("أو استيراد PDF / HTML")
                     }
                 }
             },
@@ -406,7 +426,7 @@ private fun shapeOf(look: Look, most: Int = 40) =
 
 /** A cover with the trimming of the chosen design around it. */
 @Composable
-private fun CoverBox(image: android.graphics.Bitmap?, look: Look, p: Palette, modifier: Modifier) {
+private fun CoverBox(image: android.graphics.Bitmap?, look: Look, p: Palette, modifier: Modifier, web: Boolean = false) {
     val shape = shapeOf(look)
     val glow = if (look.style == Style.NEON || look.style == Style.AURORA) p.a else Color.Black
     Box(
@@ -424,7 +444,9 @@ private fun CoverBox(image: android.graphics.Bitmap?, look: Look, p: Palette, mo
             .clip(shape).background(Color.White)
             .drawWithContent { drawContent(); coverTrim(look.style, p, look.corner.coerceAtMost(40).dp.toPx()) },
     ) {
-        image?.let {
+        if (web) Box(Modifier.fillMaxSize().background(Color(0xFF1C1A3A)), Alignment.Center) {
+            Text("</>", color = Color(0xFF2EE6C5), fontWeight = FontWeight.Black)
+        } else image?.let {
             androidx.compose.foundation.Image(
                 it.asImageBitmap(), null, Modifier.fillMaxSize(),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter,
@@ -445,7 +467,7 @@ private fun ContinueCard(library: Library, n: Notebook, look: Look, p: Palette, 
             .clickable(onClick = open).padding(18.dp),
         Arrangement.spacedBy(18.dp), Alignment.CenterVertically,
     ) {
-        CoverBox(image, look, p, Modifier.width(96.dp))
+        CoverBox(image, look, p, Modifier.width(96.dp), library.isHtml(n.id))
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Text("تابع من حيث وقفت", color = text.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
             Text(n.title, color = text, fontWeight = FontWeight.Black, fontFamily = look.font, maxLines = 2, style = MaterialTheme.typography.headlineSmall)
@@ -479,7 +501,8 @@ private fun NotebookCard(
     open: () -> Unit, delete: () -> Unit,
 ) {
     val image by rememberCover(library, n)
-    val info = "${n.pages.size} صفحة" + (if (n.isPdf) " · PDF" else "") + (if (n.folder.isNotBlank()) " · ${n.folder}" else "")
+    val web = library.isHtml(n.id)
+    val info = (if (web) "ملف تفاعلي" else "${n.pages.size} صفحة") + (if (n.isPdf) " · PDF" else "") + (if (n.folder.isNotBlank()) " · ${n.folder}" else "")
     val name: @Composable () -> Unit = {
         Text(n.title, maxLines = 2, fontWeight = FontWeight.Bold, fontFamily = look.font, style = MaterialTheme.typography.titleSmall)
     }
@@ -490,14 +513,14 @@ private fun NotebookCard(
         Modifier.fillMaxWidth().clip(shapeOf(look, 24)).background(p.ink.copy(alpha = 0.08f)).clickable(onClick = open).padding(12.dp),
         Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
     ) {
-        CoverBox(image, look, p, Modifier.width(56.dp))
+        CoverBox(image, look, p, Modifier.width(56.dp), web)
         Column(Modifier.weight(1f)) {
             name()
             if (details) small(Modifier)
         }
         TextButton(onClick = delete) { Text("حذف") }
     } else Column {
-        CoverBox(image, look, p, Modifier.fillMaxWidth().clickable(onClick = open))
+        CoverBox(image, look, p, Modifier.fillMaxWidth().clickable(onClick = open), web)
         Box(Modifier.padding(top = 14.dp)) { name() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (details) small(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))

@@ -136,7 +136,7 @@ fun IndexDialog(notebook: Notebook, current: Int, go: (Int) -> Unit, rename: (In
 @Composable
 fun CopyDialog(library: Library, notebook: Notebook, index: Int, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val all = remember { library.list() }
+    val all = remember { library.list().filterNot { library.isHtml(it.id) } }
     AlertDialog(
         onDismissRequest = close,
         shape = RoundedCornerShape(28.dp),

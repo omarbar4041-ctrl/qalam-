@@ -27,14 +27,20 @@ class Library(private val root: File) {
     fun dir(id: String) = File(root, id).apply { mkdirs() }
     fun journalFile(notebook: String, page: Long) = File(dir(notebook), "p$page.qlm")
     fun pdfFile(notebook: String) = File(dir(notebook), "source.pdf")
+    fun htmlFile(notebook: String) = File(dir(notebook), "source.html")
+    /** An interactive page rather than sheets of paper. */
+    fun isHtml(notebook: String) = File(File(root, notebook), "source.html").isFile
 
     fun list(): List<Notebook> = (root.listFiles() ?: emptyArray())
         .mapNotNull { runCatching { read(File(it, "meta"), it.name) }.getOrNull() }
         .sortedWith(compareBy<Notebook>({ it.folder }, { it.title }))
 
     /** The notebook already made from exactly this PDF, if there is one. */
-    fun withPdf(file: File): Notebook? = list().firstOrNull {
-        val own = File(File(root, it.id), "source.pdf")
+    fun withPdf(file: File): Notebook? = withSource("source.pdf", file)
+    fun withHtml(file: File): Notebook? = withSource("source.html", file)
+
+    private fun withSource(name: String, file: File): Notebook? = list().firstOrNull {
+        val own = File(File(root, it.id), name)
         own.isFile && own.length() == file.length() && sameBytes(own, file)
     }
 
