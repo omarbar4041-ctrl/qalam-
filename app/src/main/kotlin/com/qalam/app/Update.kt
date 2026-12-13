@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -108,6 +110,27 @@ class UpdateReceiver : BroadcastReceiver() {
     }
 }
 
+/**
+ * While the update runs the screen does not turn off by itself, and Wi-Fi is asked not to
+ * save power, which on some phones makes a download crawl.
+ */
+@Composable
+private fun StayAwake() {
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        val before = view.keepScreenOn
+        view.keepScreenOn = true
+        val wifi = view.context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val lock = runCatching {
+            wifi?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "qalam-update")?.apply { acquire() }
+        }.getOrNull()
+        onDispose {
+            view.keepScreenOn = before
+            runCatching { lock?.release() }
+        }
+    }
+}
+
 /** Looks for an update once at launch and offers it. */
 @Composable
 fun UpdatePrompt() {
@@ -119,6 +142,7 @@ fun UpdatePrompt() {
             context.mainExecutor.execute { found = release }
         }
     }
+    if (phase is Phase.Downloading || phase == Phase.Installing) StayAwake()
     // the progress stays in the middle of the screen until the install ends, so it is clear nothing is lost
     when (val p = phase) {
         Phase.Idle -> Unit
@@ -143,7 +167,7 @@ fun UpdatePrompt() {
                         Text(if (p is Phase.Downloading) "استنى شوية..." else "التطبيق هيقفل ويفتح تاني. دفاترك محفوظة.")
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("متقفلش التطبيق لحد ما يخلص.")
+                    Text("الشاشة هتفضل منوّرة. متقفلش التطبيق ولا تخرج منه لحد ما يخلص.")
                 }
             },
             confirmButton = {},
