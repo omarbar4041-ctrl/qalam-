@@ -159,7 +159,8 @@ private fun AppBody() {
 }
 
 /** Which files the app can take in. */
-private val fileTypes = arrayOf("application/pdf", "text/html", "application/xhtml+xml")
+private val fileTypes = arrayOf("application/pdf", "text/html", "application/xhtml+xml", "audio/*")
+private val audioNames = listOf("mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "amr", "3gp", "weba")
 
 private fun displayName(context: android.content.Context, uri: Uri): String? = runCatching {
     context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -182,20 +183,37 @@ private fun openFile(
         val n = temp.inputStream().use { it.read(start) }.coerceAtLeast(0)
         val pdf = "%PDF" in String(start, 0, n, Charsets.ISO_8859_1)
         val name = displayName(context, uri)
-        if (!pdf) require(
-            context.contentResolver.getType(uri) in fileTypes.drop(1) ||
-                name?.substringAfterLast('.', "")?.lowercase() in listOf("html", "htm", "xhtml"),
+        val type = context.contentResolver.getType(uri).orEmpty()
+        val extension = name?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        val sound = if (pdf) null else Media.audioExtension(start, n)
+            ?: (extension.takeIf { it in audioNames } ?: (if (type.startsWith("audio/")) "m4a" else null))
+        if (!pdf && sound == null) require(
+            type in listOf("text/html", "application/xhtml+xml") || extension in listOf("html", "htm", "xhtml"),
         ) { "الصيغة دي مش مدعومة" }
-        if (reuse) (if (pdf) library.withPdf(temp) else library.withHtml(temp))?.let { return it }
+        val called = title.ifBlank {
+            name?.replace(Regex("\\.(pdf|html|htm|xhtml|${audioNames.joinToString("|")})$", RegexOption.IGNORE_CASE), "")?.ifBlank { null } ?: "ملف"
+        }
+        if (sound != null) {
+            // a sound file becomes a notebook for writing while listening
+            val notebook = library.create(called, folder, Paper.WHITE)
+            return runCatching { library.addAudio(notebook.id, sound, temp.readBytes()); notebook }
+                .onFailure { library.delete(notebook.id) }.getOrThrow()
+        }
+        if (reuse) (if (pdf) library.withPdf(temp) else library.withHtml(temp))?.let { found ->
+            if (pdf && library.audioFiles(found.id).isEmpty()) {
+                runCatching { Media.audioIn(library.pdfFile(found.id)).forEach { (e, b) -> library.addAudio(found.id, e, b) } }
+            }
+            return found
+        }
         val id = library.newNotebookId()
         return runCatching {
             val own = if (pdf) library.pdfFile(id) else library.htmlFile(id)
             temp.copyTo(own, overwrite = true)
-            val called = title.ifBlank {
-                name?.replace(Regex("\\.(pdf|html|htm|xhtml)$", RegexOption.IGNORE_CASE), "")?.ifBlank { null } ?: "ملف"
-            }
             val pages = if (pdf) Pdf.pages(own) else listOf(PageInfo(1, Paper.WHITE, aspect = 0f))
-            Notebook(id, called, folder, pages).also(library::save)
+            Notebook(id, called, folder, pages).also(library::save).also {
+                // sound attached inside the PDF is taken out so it can be played beside the pages
+                if (pdf) runCatching { Media.audioIn(own).forEach { (e, b) -> library.addAudio(id, e, b) } }
+            }
         }.onFailure { library.delete(id) }.getOrThrow()
     } finally {
         temp.delete()
@@ -502,7 +520,8 @@ private fun NotebookCard(
 ) {
     val image by rememberCover(library, n)
     val web = library.isHtml(n.id)
-    val info = (if (web) "ملف تفاعلي" else "${n.pages.size} صفحة") + (if (n.isPdf) " · PDF" else "") + (if (n.folder.isNotBlank()) " · ${n.folder}" else "")
+    val sound = library.audioFiles(n.id).isNotEmpty()
+    val info = (if (web) "ملف تفاعلي" else "${n.pages.size} صفحة") + (if (sound) " · صوت" else "") + (if (n.isPdf) " · PDF" else "") + (if (n.folder.isNotBlank()) " · ${n.folder}" else "")
     val name: @Composable () -> Unit = {
         Text(n.title, maxLines = 2, fontWeight = FontWeight.Bold, fontFamily = look.font, style = MaterialTheme.typography.titleSmall)
     }
@@ -543,6 +562,8 @@ private fun LibrarySettings(
     var pdfEndless by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
     var splash by remember { mutableStateOf(prefs.getBoolean("splash", true)) }
     var finger by remember { mutableStateOf(prefs.getBoolean("finger", false)) }
+    var aiSettings by remember { mutableStateOf(false) }
+    if (aiSettings) AiSettingsDialog(prefs) { aiSettings = false }
     fun keep(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
     @Composable
     fun Pick(names: List<String>, at: Int, set: (Int) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -611,6 +632,26 @@ private fun LibrarySettings(
         SwitchRow("الكتابة بالإصبع", finger) { finger = it; keep("finger", it) }
         SwitchRow("شعار البداية عند فتح التطبيق", splash) { splash = it; keep("splash", it) }
         SwitchRow("شريط الكتابة بالتصميم الجديد (كبسولات عايمة)", !Ui.classic) { Ui.classic = !it; keep("classic", !it) }
+        SectionTitle("الذكاء الاصطناعي")
+        ActionRow("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)") { aiSettings = true }
+        AiCommandBox(
+            prefs,
+            "look: رقم التصميم الكامل:\n" + looks.mapIndexed { i, l -> "  $i = ${l.name} (ألوانه: " + l.palettes.mapIndexed { j, c -> "$j = ${c.name}" }.joinToString("، ") + ")" }.joinToString("\n") +
+                "\ncolor: رقم مجموعة الألوان للتصميم (الجديد إن غيّرته معه).\nnight: true/false الوضع الليلي.\n" +
+                "list: true قائمة، false شبكة.\ncoverSize: 0 صغير، 1 متوسط، 2 كبير.\nsort: 0 الأحدث، 1 الاسم، 2 عدد الصفحات.\n" +
+                "showContinue: بطاقة «تابع من حيث وقفت».\nshowDetails: عدد الصفحات والمجلد.\nnewBar: true لشريط الكتابة العايم، false للكلاسيكي.",
+        ) { o ->
+            val newLook = o.optInt("look", lookAt).takeIf { it in looks.indices } ?: lookAt
+            if (newLook != lookAt) setLook(newLook)
+            o.optInt("color", -1).takeIf { it in looks[newLook].palettes.indices }?.let(setColor)
+            if (o.has("night")) { Ui.night = o.getBoolean("night"); keep("night", Ui.night) }
+            if (o.has("list")) setList(o.getBoolean("list"))
+            o.optInt("coverSize", -1).takeIf { it in 0..2 }?.let(setCoverSize)
+            o.optInt("sort", -1).takeIf { it in 0..2 }?.let(setSort)
+            if (o.has("showContinue")) setContinue(o.getBoolean("showContinue"))
+            if (o.has("showDetails")) setDetails(o.getBoolean("showDetails"))
+            if (o.has("newBar")) { Ui.classic = !o.getBoolean("newBar"); keep("classic", Ui.classic) }
+        }
         SectionTitle("التحديثات")
         val context = LocalContext.current.applicationContext
         ActionRow("البحث عن تحديثات (نسختك ${versionName(context)})") { close(); checkForUpdate(context) }

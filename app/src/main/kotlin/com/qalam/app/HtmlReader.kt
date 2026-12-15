@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.qalam.app.core.*
@@ -59,6 +60,8 @@ private class InkWeb(context: Context, private val journal: Journal, private val
     init {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        // sound and video in the page play when it is touched, like in a browser
+        webChromeClient = android.webkit.WebChromeClient()
         // the file is someone else's code: it gets no way into the device's files
         settings.allowFileAccess = false
         settings.allowContentAccess = false
@@ -188,6 +191,8 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
     var width by remember { mutableFloatStateOf(3f) }
     var finger by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
+    var ai by remember { mutableStateOf(false) }
+    val prefs = LocalContext.current.getSharedPreferences("qalam", Context.MODE_PRIVATE)
     var history by remember { mutableIntStateOf(0) }
     var web by remember { mutableStateOf<InkWeb?>(null) }
     DisposableEffect(Unit) { onDispose { web?.destroy() } }
@@ -222,6 +227,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                         }
                         Choice("امسح الكتابة", false) { asking = true }
                         Choice("الكتابة بالإصبع", finger) { finger = !finger }
+                        Choice("✦ ذكاء", false) { ai = true }
                     }
                 }
             }
@@ -243,5 +249,15 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
             )
         }
     }
+    if (ai) AiDialog(
+        prefs, canAll = false,
+        gather = {
+            val html = runCatching { library.htmlFile(notebook.id).readText() }.getOrDefault("")
+            val text = html.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ").replace(Regex("<[^>]+>"), " ")
+                .replace(Regex("&nbsp;"), " ").replace(Regex("\\s+"), " ").trim().take(40_000)
+            text to emptyList()
+        },
+        insert = null, close = { ai = false },
+    )
     if (asking) Confirm("مسح كل الكتابة فوق هذا الملف؟ (التراجع يرجّعها)", { asking = false }) { web?.clearInk() }
 }

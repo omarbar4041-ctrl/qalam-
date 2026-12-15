@@ -111,7 +111,7 @@ private val barDefault = listOf(
     "PEN" to "القلم", "LASER" to "ليزر", "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الإصبع",
     "SNIP" to "القص", "LASSO" to "التحديد", "SHAPE" to "الأشكال", "COLORS" to "الألوان", "LOCK" to "قفل الزوم",
     "UNDO" to "تراجع", "REDO" to "إعادة", "PAGES" to "التنقل بين الصفحات", "ADD" to "صفحة جديدة",
-    "SETTINGS" to "الإعدادات", "MORE" to "المزيد",
+    "AI" to "الذكاء الاصطناعي", "SETTINGS" to "الإعدادات", "MORE" to "المزيد",
 )
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -263,6 +263,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var arranging by remember { mutableStateOf(false) }
     var levelHighlight by remember { mutableStateOf(resumePrefs.getBoolean("levelHighlight", false)) }
     var clearingAll by remember { mutableStateOf(false) }
+    var showAi by remember { mutableStateOf(false) }
+    var aiSettings by remember { mutableStateOf(false) }
     var wiping by remember { mutableStateOf(false) }
     fun selectTool(t: Tool) {
         toolColors[tool] = color
@@ -472,6 +474,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     notebook = library.addPage(notebook, index, if (info.pdfPage < 0) info.paper else Paper.WHITE)
                                     go(index + 1)
                                 }
+                                "AI" -> TextButton(onClick = { showAi = true }, Modifier.height(34.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                    Text("✦ ذكاء", color = BarContent)
+                                }
                                 "SETTINGS" -> ToolIcon(Icons.settings, "الإعدادات") { showSettings = true }
                                 "MORE" -> Box {
                                     ToolIcon(Icons.more, "المزيد") { menu = true }
@@ -585,6 +590,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         notebook = library.addPage(notebook, index, Paper.BLACKBOARD)
                         go(index + 1)
                     })
+                    SectionTitle("الذكاء الاصطناعي")
+                    ActionRow("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)", close { aiSettings = true })
                     SectionTitle("التحديثات")
                     ActionRow("البحث عن تحديثات (نسختك ${versionName(appContext)})", close { checkForUpdate(appContext) })
                     SectionTitle("التصدير")
@@ -598,6 +605,22 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }
                 if (clearing) Confirm("مسح كل الكتابة في هذه الصفحة؟ (التراجع يرجّعها)", { clearing = false }) { view?.clearPage() }
                 if (arranging) ArrangeDialog(barOrder) { arranging = false }
+                if (aiSettings) AiSettingsDialog(prefs) { aiSettings = false }
+                if (showAi) AiDialog(
+                    prefs, canAll = notebook.pages.size > 1,
+                    gather = { all ->
+                        val pages = if (all) notebook.pages.take(8) else listOf(info)
+                        "" to pages.mapNotNull { p -> onWriter { thumbnail(library, notebook.id, p, if (all) 900 else 1200) }.getOrNull() }
+                    },
+                    insert = { text -> view?.insertText(Ai.wrap(text, 38), color.toArgb(), 30f) },
+                    close = { showAi = false },
+                    extra = {
+                        AiCommandBox(prefs, "night: true للوضع الليلي أو false للنهاري.\nnewBar: true لشريط الكتابة العايم (كبسولات)، false للشريط الكلاسيكي.") { o ->
+                            if (o.has("night")) { Ui.night = o.getBoolean("night"); prefs.edit().putBoolean("night", Ui.night).apply() }
+                            if (o.has("newBar")) { Ui.classic = !o.getBoolean("newBar"); prefs.edit().putBoolean("classic", Ui.classic).apply() }
+                        }
+                    },
+                )
                 if (clearingAll) Confirm("مسح كل الكتابة في كل صفحات «${notebook.title}»؟ (التراجع في كل صفحة يرجّعها)", { clearingAll = false }) {
                     wiping = true
                     val target = notebook
@@ -754,6 +777,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             Alignment.TopCenter,
         ) { Box(Modifier.padding(top = 6.dp).size(44.dp, 5.dp).background(Color.Gray.copy(alpha = 0.5f), RoundedCornerShape(3.dp))) }
         if ((flipOn || full) && !quiet) PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() })
+        val sounds = remember(notebook.id) { library.audioFiles(notebook.id) }
+        if (!quiet) AudioPlayer(sounds)
         if (showPages && !quiet) Box(Modifier.fillMaxSize().onTouchOutside { showPages = false })
         if (showPages && !quiet) PagesBar(library, notebook, index, { go(it) }, { to ->
             notebook = library.movePage(notebook, index, to)

@@ -28,6 +28,17 @@ class Library(private val root: File) {
     fun journalFile(notebook: String, page: Long) = File(dir(notebook), "p$page.qlm")
     fun pdfFile(notebook: String) = File(dir(notebook), "source.pdf")
     fun htmlFile(notebook: String) = File(dir(notebook), "source.html")
+    /** Sound files that belong to the notebook, in the order they were added. */
+    fun audioFiles(notebook: String): List<File> =
+        (File(root, notebook).listFiles() ?: emptyArray()).filter { it.isFile && it.name.startsWith("audio") }.sortedBy { it.name }
+
+    fun addAudio(notebook: String, extension: String, bytes: ByteArray): File {
+        val dir = dir(notebook)
+        var n = audioFiles(notebook).size + 1
+        while (File(dir, "audio$n.$extension").exists()) n++
+        return File(dir, "audio$n.$extension").also { it.writeBytes(bytes) }
+    }
+
     /** An interactive page rather than sheets of paper. */
     fun isHtml(notebook: String) = File(File(root, notebook), "source.html").isFile
 

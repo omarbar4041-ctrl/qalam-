@@ -35,6 +35,7 @@
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="text/html" />
                 <data android:mimeType="application/xhtml+xml" />
+                <data android:mimeType="audio/*" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -42,6 +43,7 @@
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="text/html" />
                 <data android:mimeType="application/xhtml+xml" />
+                <data android:mimeType="audio/*" />
             </intent-filter>
         </activity>
         <receiver android:name=".UpdateReceiver" android:exported="false" />
