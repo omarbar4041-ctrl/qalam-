@@ -102,7 +102,7 @@ val calTools = listOf(Tool.CALLIGRAPHY, Tool.RUQAA, Tool.THULUTH)
 
 /** The pens that share one icon; the kind is chosen in its settings. */
 private val penKinds = listOf(
-    Tool.TEACHER to "حبر المنصات", Tool.INK to "حبر سائل", Tool.BALLPOINT to "جاف",
+    Tool.TEACHER to "حبر سائل", Tool.BALLPOINT to "جاف",
     Tool.CALLIGRAPHY to "نسخ", Tool.RUQAA to "رقعة", Tool.THULUTH to "ثلث",
 )
 
@@ -151,7 +151,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         if (kotlin.math.abs(t - index) == 1 && flipper[0](t - index)) return
         index = t
     }
-    var tool by remember { mutableStateOf(runCatching { Tool.valueOf(prefs.getString("tool", "TEACHER")!!) }.getOrDefault(Tool.TEACHER).let { if (it == Tool.PENCIL) Tool.TEACHER else it }) }
+    var tool by remember { mutableStateOf(runCatching { Tool.valueOf(prefs.getString("tool", "TEACHER")!!) }.getOrDefault(Tool.TEACHER).let { if (it == Tool.PENCIL || it == Tool.INK) Tool.TEACHER else it }) }
     var full by remember { mutableStateOf(false) }
     val activity = LocalContext.current as? android.app.Activity
     DisposableEffect(full) {
@@ -243,17 +243,17 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val toolSmooth = remember { loadMap("toolSmooth") }
     val toolDensity = remember { loadMap("toolDensity") }
     var penKind by remember {
-        mutableStateOf(runCatching { Tool.valueOf(prefs.getString("penKind", null)!!) }.getOrNull()
-            ?: tool.takeIf { it != Tool.HIGHLIGHTER } ?: Tool.TEACHER)
+        mutableStateOf((runCatching { Tool.valueOf(prefs.getString("penKind", null)!!) }.getOrNull()
+            ?: tool.takeIf { it != Tool.HIGHLIGHTER } ?: Tool.TEACHER).let { if (it == Tool.INK) Tool.TEACHER else it })
     }
     // the circle can show the pens as one button or separately; each family remembers its last kind
     var bubbleOnePen by remember { mutableStateOf(resumePrefs.getBoolean("bubbleOnePen", true)) }
     fun remembered(key: String, start: Tool) =
         runCatching { Tool.valueOf(resumePrefs.getString(key, null)!!) }.getOrNull() ?: start
-    var inkKind by remember { mutableStateOf(remembered("inkKind", penKind.takeIf { it == Tool.INK } ?: Tool.TEACHER)) }
+    var inkKind by remember { mutableStateOf(Tool.TEACHER) }
     var calKind by remember { mutableStateOf(remembered("calKind", penKind.takeIf { it in calTools } ?: Tool.CALLIGRAPHY)) }
     LaunchedEffect(penKind) {
-        if (penKind == Tool.INK || penKind == Tool.TEACHER) inkKind = penKind
+        if (penKind == Tool.TEACHER) inkKind = penKind
         if (penKind in calTools) calKind = penKind
         resumePrefs.edit().putString("inkKind", inkKind.name).putString("calKind", calKind.name).apply()
     }
@@ -811,8 +811,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             QuestionTimer()
             // three favourite pens, one tap each
             listOf(
-                Triple("قلم أسود", Tool.INK, Color.Black),
-                Triple("قلم أحمر", Tool.INK, Color(0xFFC62828)),
+                Triple("قلم أسود", Tool.TEACHER, Color.Black),
+                Triple("قلم أحمر", Tool.TEACHER, Color(0xFFC62828)),
                 Triple("هايلايتر", Tool.HIGHLIGHTER, Color(0xFFFBC02D)),
             ).forEach { (name, t, c) ->
                 Choice(name, !erasing && special == Special.NONE && tool == t && color == c) {
