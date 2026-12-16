@@ -74,13 +74,58 @@ class Renderer {
             canvas.drawBitmap(picture, null, bounds(it), paint)
         } }
         // highlighter first, so it sits behind the writing
-        strokes.forEach { if (it.tool == Tool.HIGHLIGHTER) stroke(canvas, it.tool, it.color, it.width, it.points) }
+        highlighters(canvas, strokes.filter { it.tool == Tool.HIGHLIGHTER })
         strokes.forEach {
             if (it.tool == Tool.TEXT) text(canvas, it)
             else if (it.tool != Tool.HIGHLIGHTER && !it.isBox) stroke(canvas, it.tool, it.color, it.width, it.points)
         }
         // covers go on top of everything they hide
         if (covers) strokes.forEach { if (it.tool == Tool.COVER) cover(canvas, it, it.id in revealed) }
+    }
+
+    /** True: a newer highlight hides the older ones under it instead of mixing colours with them. */
+    var layeredHighlighter = true
+
+    private fun highlighters(canvas: Canvas, list: List<Stroke>) {
+        if (list.isEmpty()) return
+        // only the paper takes the colour: DARKEN leaves dark writing and PDF text untouched
+        val blend = if (darkPaper) BlendMode.LIGHTEN else BlendMode.DARKEN
+        // one stroke, or a target that cannot clear (a PDF being written): plain blending is already right
+        if (list.size == 1 || !layeredHighlighter) {
+            list.forEach { marker(canvas, it.color, it.width, it.points, blend) }
+            return
+        }
+        // all the strokes are laid in one layer, each clearing what lies under it first, and the layer
+        // is blended onto the page once: so where two colours meet, only the newer one shows
+        val saved = canvas.saveLayer(null, Paint().apply { blendMode = blend })
+        list.forEach {
+            marker(canvas, it.color, it.width, it.points, BlendMode.CLEAR)
+            marker(canvas, it.color, it.width, it.points, null)
+        }
+        canvas.restoreToCount(saved)
+    }
+
+    /** One highlighter stroke. [mode] null paints it normally; CLEAR removes whatever is under it. */
+    private fun marker(canvas: Canvas, color: Int, width: Float, points: List<Point>, mode: BlendMode?) {
+        paint.color = color
+        // the chosen density travels in the colour's alpha; old strokes are opaque
+        val density = Color.alpha(color)
+        paint.alpha = if (mode == BlendMode.CLEAR) 255 else if (density == 255) 90 else density
+        val w = width * 5
+        paint.blendMode = mode
+        if (points.size == 1) {
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(points[0].x, points[0].y, w / 2, paint)
+        } else {
+            val path = Path().apply {
+                moveTo(points[0].x, points[0].y)
+                for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
+            }
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = w
+            canvas.drawPath(path, paint)
+        }
+        paint.blendMode = null
     }
 
     private fun bounds(s: Stroke) = RectF(
@@ -162,6 +207,26 @@ class Renderer {
     }
 
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
+    /** Thin, smooth marker line like the teachers' recordings, with a softly tapered end. */
+    private fun teacher(canvas: Canvas, width: Float, points: List<Point>) {
+        val total = (1 until points.size).sumOf {
+            hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
+        }.toFloat()
+        var travelled = 0f
+        var smooth = width * 0.8f
+        for (i in 1 until points.size) {
+            val a = points[i - 1]
+            val b = points[i]
+            travelled += hypot(b.x - a.x, b.y - a.y)
+            val wanted = width * 0.8f * (0.75f + b.pressure * 0.5f)
+            smooth = smooth * 0.9f + wanted * 0.1f
+            val head = (0.6f + 0.4f * travelled / 8f).coerceAtMost(1f)
+            val tail = if (live || total < 16f) 1f else (0.55f + 0.45f * (total - travelled) / 8f).coerceAtMost(1f)
+            paint.strokeWidth = smooth * head * tail
+            canvas.drawLine(a.x, a.y, b.x, b.y, paint)
+        }
+    }
+
     private fun fountain(canvas: Canvas, width: Float, points: List<Point>) {
         val total = (1 until points.size).sumOf {
             hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
@@ -195,25 +260,7 @@ class Renderer {
         if (points.isEmpty()) return
         paint.color = color
         if (tool == Tool.HIGHLIGHTER) {
-            // the chosen density travels in the colour's alpha; old strokes are opaque
-            val density = Color.alpha(color)
-            paint.alpha = if (density == 255) 90 else density
-            val w = width * 5
-            // only the paper takes the colour: DARKEN leaves dark writing and PDF text untouched
-            paint.blendMode = if (darkPaper) BlendMode.LIGHTEN else BlendMode.DARKEN
-            if (points.size == 1) {
-                paint.style = Paint.Style.FILL
-                canvas.drawCircle(points[0].x, points[0].y, w / 2, paint)
-            } else {
-                val path = Path().apply {
-                    moveTo(points[0].x, points[0].y)
-                    for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
-                }
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = w
-                canvas.drawPath(path, paint)
-            }
-            paint.blendMode = null
+            marker(canvas, color, width, points, if (darkPaper) BlendMode.LIGHTEN else BlendMode.DARKEN)
             return
         }
         if (tool == Tool.PENCIL) {
@@ -225,7 +272,6 @@ class Renderer {
         }
         fun widthAt(p: Point) = when (tool) {
             Tool.BALLPOINT -> width
-            Tool.TEACHER -> width * 0.8f
             Tool.PENCIL -> width * (0.5f + p.pressure * 0.5f + p.tilt)
             else -> width * (0.35f + p.pressure * 1.3f)
         }
@@ -255,19 +301,22 @@ class Renderer {
             return
         }
         paint.style = Paint.Style.STROKE
+        if (tool == Tool.TEACHER) {
+            teacher(canvas, width, Curve.smooth(if (live) points else Curve.steady(points), step))
+            return
+        }
         if (tool == Tool.INK) {
             fountain(canvas, width, Curve.smooth(points, step))
             return
         }
-        if (tool == Tool.BALLPOINT || tool == Tool.TEACHER) {
-            // one path of constant width: the size is the same from the first touch to the last
-            val teacher = tool == Tool.TEACHER
-            val smooth = Curve.smooth(if (teacher && !live) Curve.steady(points) else points, step)
+        if (tool == Tool.BALLPOINT) {
+            // one path of constant width: no joints and no pressure, like a real ballpoint
+            val smooth = Curve.smooth(points, step)
             val path = Path().apply {
                 moveTo(smooth[0].x, smooth[0].y)
                 for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)
             }
-            paint.strokeWidth = widthAt(points[0])
+            paint.strokeWidth = width
             canvas.drawPath(path, paint)
             return
         }
@@ -286,6 +335,35 @@ object Pdf {
         return { name -> cache.getOrPut(name) { BitmapFactory.decodeFile(File(library.dir(notebook), name).path) } }
     }
 
+    private class Doc(file: File) {
+        val fd: ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer: PdfRenderer = try { PdfRenderer(fd) } catch (e: Exception) { fd.close(); throw e }
+        var closed = false
+        fun close() { closed = true; runCatching { renderer.close() }; runCatching { fd.close() } }
+    }
+
+    private class Answer<T>(val value: T)
+
+    // Reading a big PDF's structure for every page is what made flipping slow, so the last few
+    // documents stay open. A renderer holds one page at a time, hence the lock on each.
+    private val docs = object : LinkedHashMap<String, Doc>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Doc>): Boolean {
+            if (size <= 3) return false
+            val old = eldest.value
+            synchronized(old) { old.close() }
+            return true
+        }
+    }
+
+    private fun <T> use(file: File, block: (PdfRenderer) -> T): T {
+        while (true) {
+            val doc = synchronized(docs) { docs.getOrPut(file.path) { Doc(file) } }
+            // a document closed by the cache between the two steps is simply opened again
+            val answer = synchronized(doc) { if (doc.closed) null else Answer(block(doc.renderer)) }
+            if (answer != null) return answer.value
+        }
+    }
+
     private fun <T> open(file: File, block: (PdfRenderer) -> T): T =
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             PdfRenderer(fd).use(block)
@@ -299,7 +377,7 @@ object Pdf {
 
     fun background(library: Library, notebook: String, info: PageInfo, width: Int = 2200): Bitmap? {
         if (info.pdfPage < 0) return null
-        return open(library.pdfFile(notebook)) { pdf ->
+        return use(library.pdfFile(notebook)) { pdf ->
             pdf.openPage(info.pdfPage).use { page ->
                 val bitmap = Bitmap.createBitmap(width, (width * info.aspect).toInt(), Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(Color.WHITE)
@@ -313,7 +391,7 @@ object Pdf {
     fun region(
         library: Library, notebook: String, info: PageInfo, width: Int, height: Int,
         scale: Float, offX: Float, offY: Float,
-    ): Bitmap = open(library.pdfFile(notebook)) { pdf ->
+    ): Bitmap = use(library.pdfFile(notebook)) { pdf ->
         pdf.openPage(info.pdfPage).use { page ->
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val k = PAGE_W * scale / page.width
@@ -334,7 +412,7 @@ object Pdf {
     fun export(library: Library, notebook: Notebook, out: OutputStream, watermark: String = "") {
         val document = PdfDocument()
         try {
-            val renderer = Renderer().apply { images = images(library, notebook.id) }
+            val renderer = Renderer().apply { images = images(library, notebook.id); layeredHighlighter = false }
             notebook.pages.forEachIndexed { i, info ->
                 val strokes = Journal(library.journalFile(notebook.id, info.id)).load().strokes()
                 val frame = frameOf(info, strokes)

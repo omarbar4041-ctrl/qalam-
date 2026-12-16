@@ -47,6 +47,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         useFastestRefreshRate()
+        // the page reaches the very edge of the screen, also under the camera, on every side
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (android.os.Build.VERSION.SDK_INT >= 30) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         Ui.night = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("night", false)
         Ui.classic = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("classic", true)
         // not again after the screen is rebuilt, or when reopened from the recent apps list
@@ -328,6 +334,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     LaunchedEffect(notebook.id, index) { RecordService.chapter("${notebook.title} - صفحة ${index + 1}") }
     BackHandler(enabled = presenting) { presenting = false; special = Special.NONE; curtain = 0f; cameraOn = false }
 
+    // the toolbar keeps clear of the camera; the page itself does not
+    val cutoutSides = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
     Surface {
         Box(
             Modifier.fillMaxSize().then(
@@ -338,7 +346,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 ),
             ),
         ) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))) {
             if (!presenting) {
                 var menu by remember { mutableStateOf(false) }
                 var options by remember { mutableStateOf(false) }
@@ -350,8 +358,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 if (!quiet && !full) CompositionLocalProvider(LocalContentColor provides BarContent) {
                     Row(
                         Modifier.fillMaxWidth().then(
-                            if (Ui.classic) Modifier.background(BarColor).padding(horizontal = 6.dp)
-                            else Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            if (Ui.classic) Modifier.background(BarColor).windowInsetsPadding(cutoutSides).padding(horizontal = 6.dp)
+                            else Modifier.windowInsetsPadding(cutoutSides).padding(horizontal = 10.dp, vertical = 4.dp),
                         ),
                         horizontalArrangement = Arrangement.spacedBy(if (Ui.classic) 0.dp else 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -648,7 +656,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             Box(
                 Modifier.fillMaxWidth().weight(1f).then(
                     if (presenting || Ui.classic) Modifier
-                    else Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                    else Modifier.windowInsetsPadding(cutoutSides).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                         .shadow(12.dp, RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)),
                 ),
             ) {
@@ -751,6 +759,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             }
             }
         }
+        // the strips lie under the circle, so the circle can be dragged and pressed over them
+        if ((flipOn || full) && !quiet) Box(Modifier.fillMaxSize().windowInsetsPadding(cutoutSides)) {
+            PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() })
+        }
         if ((bubbleOn || full) && !quiet) Bubble(
             tool, erasing, color, myColors.list.map { Color(it) },
             (if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), "القلم")) else listOf(
@@ -776,7 +788,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             },
             Alignment.TopCenter,
         ) { Box(Modifier.padding(top = 6.dp).size(44.dp, 5.dp).background(Color.Gray.copy(alpha = 0.5f), RoundedCornerShape(3.dp))) }
-        if ((flipOn || full) && !quiet) PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() })
         val sounds = remember(notebook.id) { library.audioFiles(notebook.id) }
         if (!quiet) AudioPlayer(sounds)
         if (showPages && !quiet) Box(Modifier.fillMaxSize().onTouchOutside { showPages = false })

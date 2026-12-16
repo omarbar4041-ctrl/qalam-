@@ -46,15 +46,9 @@ internal fun preloadNotebook(library: Library, n: Notebook, pageId: Long): List<
     val info = n.pages[idx]
     val out = ArrayList<Loaded>()
     val page = Journal(library.journalFile(n.id, info.id)).load()
-    val bg = if (info.pdfPage >= 0) runCatching { Pdf.background(library, n.id, info) }.getOrNull() else null
+    // a light picture first, so the notebook opens at once; the sharp one and the neighbours follow in the background
+    val bg = if (info.pdfPage >= 0) runCatching { Pdf.background(library, n.id, info, 1100) }.getOrNull() else null
     out.add(Loaded("${n.id}/${info.id}", page, bg, true))
-    if (info.aspect > 0f) for (d in listOf(1, -1, 2, -2)) {
-        val i = n.pages.getOrNull(idx + d)?.takeIf { it.aspect > 0f && idx + d >= 0 } ?: continue
-        runCatching {
-            out.add(Loaded("${n.id}/${i.id}", Journal(library.journalFile(n.id, i.id)).load(),
-                if (i.pdfPage >= 0) Pdf.background(library, n.id, i, 1400) else null, false))
-        }
-    }
     return out
 }
 
@@ -64,7 +58,7 @@ internal fun applyPreload(list: List<Loaded>) {
 
 /** Pages next to the open one, kept so scrolling into them is instant. */
 private val nbCache = object : LinkedHashMap<String, Nb>(8, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Nb>) = size > 6
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Nb>) = size > 8
 }
 
 @SuppressLint("ViewConstructor")
@@ -254,6 +248,8 @@ class InkView(
             p, n,
             if (i >= 2) pages[i - 2].takeIf { it.aspect > 0f } else null,
             pages.getOrNull(i + 2)?.takeIf { it.aspect > 0f && i >= 0 },
+            if (i >= 3) pages[i - 3].takeIf { it.aspect > 0f } else null,
+            pages.getOrNull(i + 3)?.takeIf { it.aspect > 0f && i >= 0 },
         )
         for (pi in ahead) {
             val key = nbKey(pi)
@@ -574,6 +570,11 @@ class InkView(
             page = ready.first
             backdrop = ready.second
             post { relink(); refresh(); reportView() }
+            // the notebook opened with the light picture: sharpen it behind the scenes
+            if (first.pdfPage >= 0 && (backdrop?.width ?: 0) < 2000) work.execute {
+                runCatching { Pdf.background(library, notebook, first) }
+                    .onSuccess { full -> post { if (info === first) { backdrop = full; bgRefresh() } } }
+            }
         } else work.execute {
             // the writing first, so the page is usable at once; the PDF sharpens in behind it
             val result = runCatching { journal.load() }
@@ -634,9 +635,21 @@ class InkView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (w <= 0 || h <= 0) return
+        // turned or resized: remember the zoom and the spot in the middle of the screen
+        val keep = if (oldw > 0 && oldh > 0 && fit > 0f && pendingView == null) {
+            floatArrayOf(zoom, (oldw / 2f - offX) / scale, (oldh / 2f - offY) / scale)
+        } else null
         cache?.recycle()
         cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         fit = w / PAGE_W
+        if (keep != null) {
+            zoom = keep[0].coerceIn(minZoom, 20f)
+            offX = w / 2f - keep[1] * scale
+            offY = h / 2f - keep[2] * scale
+            if (zoom != keep[0]) onZoom(zoom)
+            clampOffset(); refresh(); reportView()
+            return
+        }
         if (w != oldw) {
             resetZoom()
             if (carryDir != 0 && !infinite) {
