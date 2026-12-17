@@ -324,6 +324,7 @@ class InkView(
         spot = null
         onSelection(false)
         detail = null
+        wanted = null
         offY = newOffY
         relink()
         clampOffset()
@@ -539,6 +540,7 @@ class InkView(
     private var points = 0
     private var detail: Bitmap? = null
     private val detailMatrix = Matrix()
+    private var wanted: Matrix? = null
     private var version = 0 // bumped whenever the saved content changes
     private var audience: Bitmap? = null
     private var audienceVersion = -1
@@ -565,7 +567,10 @@ class InkView(
 
     init {
         val first = info
-        val ready = Preload.ready.remove(nbKey(first))
+        val ready = Preload.ready.remove(nbKey(first)) ?: nbCache.remove(nbKey(first))?.let { it.page to it.backdrop }
+        // the writing is read right here, so the page never shows blank and then fills in
+        val early = if (ready == null) runCatching { journal.load() }.getOrNull() else null
+        if (early != null) page = early
         if (ready != null) {
             page = ready.first
             backdrop = ready.second
@@ -577,13 +582,13 @@ class InkView(
             }
         } else work.execute {
             // the writing first, so the page is usable at once; the PDF sharpens in behind it
-            val result = runCatching { journal.load() }
+            val result = if (early != null) Result.success(early) else runCatching { journal.load() }
             post {
                 result.onSuccess { page = it; relink(); refresh(); reportView() }
                     .onFailure { toast("تعذر فتح الصفحة: ${it.message}") }
             }
             if (first.pdfPage >= 0) {
-                runCatching { Pdf.background(library, notebook, first, 700) }.onSuccess { low ->
+                runCatching { Pdf.background(library, notebook, first, 1100) }.onSuccess { low ->
                     post { if (info === first && backdrop == null) { backdrop = low; bgRefresh() } }
                 }
                 runCatching { Pdf.background(library, notebook, first) }
@@ -682,9 +687,9 @@ class InkView(
         cacheScale = scale
         canvas.concat(cacheMatrix)
         val strokes = eraseSession?.visible() ?: page?.strokes() ?: emptyList()
-        val sharp = detail?.takeIf { cacheMatrix == detailMatrix }
+        // the last sharp picture stays under the view until the new one is ready, so it never drops to pixels
         renderer.view = if (infinite) viewRect() else null
-        renderer.page(canvas, info, backdrop, strokes, revealed, detail = sharp, detailMatrix = cacheMatrix)
+        renderer.page(canvas, info, backdrop, strokes, revealed, detail = detail, detailMatrix = detailMatrix)
         drawNeighbors(canvas)
         points = strokes.sumOf { it.points.size }
         cacheDirty = false
@@ -797,11 +802,11 @@ class InkView(
 
     /** Re-renders only the visible part of an imported PDF at screen resolution. */
     private fun sharpenPdf() {
-        if (info.pdfPage < 0 || width <= 0 || zoom <= 1.2f) { detail = null; return }
+        if (info.pdfPage < 0 || width <= 0 || zoom <= 1.2f) { detail = null; wanted = null; return }
         val matrix = currentMatrix()
         if (detail != null && matrix == detailMatrix) return
-        detail = null
-        detailMatrix.set(matrix)
+        if (matrix == wanted) return
+        wanted = Matrix(matrix)
         val w = width
         val h = height
         val s = scale
@@ -813,8 +818,9 @@ class InkView(
             post {
                 if (inf === info && matrix == currentMatrix()) {
                     detail = image
+                    detailMatrix.set(matrix)
                     bgRefresh()
-                }
+                } else if (inf === info) { wanted = null; bgRefresh() }
             }
         }
     }

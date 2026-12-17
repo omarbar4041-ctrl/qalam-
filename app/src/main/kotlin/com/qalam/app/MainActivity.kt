@@ -291,6 +291,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var showPages by remember { mutableStateOf(false) }
     var bubbleOn by remember { mutableStateOf(prefs.getBoolean("bubble", true)) }
     var flipOn by remember { mutableStateOf(prefs.getBoolean("flip", true)) }
+    var flipLeft by remember { mutableStateOf(prefs.getBoolean("flipL", true)) }
+    var flipRight by remember { mutableStateOf(prefs.getBoolean("flipR", true)) }
     var quiet by remember { mutableStateOf(false) }
     var pdfInf by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
     var lassoBox by remember { mutableStateOf(resumePrefs.getBoolean("lassoBox", false)) }
@@ -326,8 +328,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             .putString("toolDensity", toolDensity.entries.joinToString(",") { "${it.key.name}:${it.value}" })
             .putString("toolColors", toolColors.entries.joinToString(",") { "${it.key.name}:${it.value.toArgb()}" }).apply()
     }
-    LaunchedEffect(bubbleOn, flipOn, eraseMissReturns) {
-        prefs.edit().putBoolean("bubble", bubbleOn).putBoolean("flip", flipOn).putBoolean("eraseMiss", eraseMissReturns).apply()
+    LaunchedEffect(bubbleOn, flipOn, flipLeft, flipRight, eraseMissReturns) {
+        prefs.edit().putBoolean("bubble", bubbleOn).putBoolean("flip", flipOn).putBoolean("flipL", flipLeft).putBoolean("flipR", flipRight).putBoolean("eraseMiss", eraseMissReturns).apply()
     }
     Immersive(presenting)
     ExternalScreen { view }
@@ -557,6 +559,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         resumePrefs.edit().putBoolean("bubbleOnePen", it).apply()
                     }
                     SwitchRow("أشرطة تحريك الصفحة على الجانبين", flipOn) { flipOn = it }
+                    if (flipOn) {
+                        SwitchRow("الشريط الأيسر", flipLeft) { flipLeft = it }
+                        SwitchRow("الشريط الأيمن", flipRight) { flipRight = it }
+                    }
                     SwitchRow("مؤشر القراءة (شريط ملوّن تحرّكه)", pointerOn) { pointerOn = it }
                     ActionRow("وضع الصمت: إخفاء كل الأدوات (اسحب من الحافة العليا لإظهارها)", close { quiet = true })
                     ActionRow("وضع علامة «مهم» تلمع بلمسة", close { markMode = true })
@@ -760,8 +766,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             }
         }
         // the strips lie under the circle, so the circle can be dragged and pressed over them
-        if ((flipOn || full) && !quiet) Box(Modifier.fillMaxSize().windowInsetsPadding(cutoutSides)) {
-            PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() })
+        if ((flipOn || full) && !quiet) Box(Modifier.fillMaxSize()) {
+            // right to left in the layout means start is the right side, so the sides are given by screen position
+            PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() },
+                left = !flipOn || flipLeft, right = !flipOn || flipRight)
         }
         if ((bubbleOn || full) && !quiet) Bubble(
             tool, erasing, color, myColors.list.map { Color(it) },

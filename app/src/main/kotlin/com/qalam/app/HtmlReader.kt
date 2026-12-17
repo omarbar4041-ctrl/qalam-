@@ -204,6 +204,8 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
     var full by remember { mutableStateOf(false) }
     val bubbleOn = prefs.getBoolean("bubble", true)
     val flipOn = prefs.getBoolean("flip", true)
+    val flipLeft = !flipOn || prefs.getBoolean("flipL", true)
+    val flipRight = !flipOn || prefs.getBoolean("flipR", true)
     var finger by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     var ai by remember { mutableStateOf(false) }
@@ -273,7 +275,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
             )
         }
             // the side strips lie under the circle, so the circle can be dragged over them
-            if (flipOn || full) PanStrips({ dy -> web?.panBy(dy) }, { vy -> web?.fling(vy * 1.6f) }, { web?.stopFling() })
+            if (flipOn || full) PanStrips({ dy -> web?.panBy(dy) }, { vy -> web?.fling(vy * 1.6f) }, { web?.stopFling() }, left = flipLeft, right = flipRight)
             if (bubbleOn || full) Bubble(
                 if (mode == WebMode.HIGHLIGHT) Tool.HIGHLIGHTER else penKind, mode == WebMode.ERASE, color,
                 myColors.list.map { Color(it) },

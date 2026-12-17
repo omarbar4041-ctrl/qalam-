@@ -245,7 +245,7 @@ private fun BoxScope.BubbleBody(
  * direction, while the pen stays exactly as it is. They never turn pages.
  */
 @Composable
-fun BoxScope.PanStrips(pan: (Float) -> Unit, fling: (Float) -> Unit, stop: () -> Unit) {
+fun BoxScope.PanStrips(pan: (Float) -> Unit, fling: (Float) -> Unit, stop: () -> Unit, left: Boolean = true, right: Boolean = true) {
     @Composable
     fun Strip(modifier: Modifier) {
         Box(
@@ -262,8 +262,10 @@ fun BoxScope.PanStrips(pan: (Float) -> Unit, fling: (Float) -> Unit, stop: () ->
             Box(Modifier.size(5.dp, 80.dp).background(BarContent.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
         }
     }
-    Strip(Modifier.align(Alignment.CenterStart))
-    Strip(Modifier.align(Alignment.CenterEnd))
+    // left and right are screen sides, whatever the layout direction
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+    if (left) Strip(Modifier.align(if (rtl) Alignment.CenterEnd else Alignment.CenterStart))
+    if (right) Strip(Modifier.align(if (rtl) Alignment.CenterStart else Alignment.CenterEnd))
 }
 
 /** A clear layer behind a floating panel: touching it closes the panel without drawing. */
