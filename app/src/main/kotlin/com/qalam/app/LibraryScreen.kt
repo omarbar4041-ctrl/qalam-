@@ -652,6 +652,7 @@ private fun LibrarySettings(
             if (o.has("showDetails")) setDetails(o.getBoolean("showDetails"))
             if (o.has("newBar")) { Ui.classic = !o.getBoolean("newBar"); keep("classic", Ui.classic) }
         }
+        ScreenRateSection()
         SectionTitle("التحديثات")
         val context = LocalContext.current.applicationContext
         ActionRow("البحث عن تحديثات (نسختك ${versionName(context)})") { close(); checkForUpdate(context) }

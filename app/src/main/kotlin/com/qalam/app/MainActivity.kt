@@ -102,6 +102,8 @@ private fun ComponentActivity.useFastestRefreshRate() {
         .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
         .maxByOrNull { it.refreshRate } ?: return
     window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId; preferredRefreshRate = best.refreshRate }
+    // Android 15 and later: do not let the system lower the rate to save power while the app is open
+    if (android.os.Build.VERSION.SDK_INT >= 35) window.isFrameRatePowerSavingsBalanced = false
 }
 
 /** The zoom percentage, shown for a moment. It reads the changing values itself, so only it is rebuilt. */
@@ -622,6 +624,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     })
                     SectionTitle("الذكاء الاصطناعي")
                     ActionRow("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)", close { aiSettings = true })
+                    ScreenRateSection()
                     SectionTitle("التحديثات")
                     ActionRow("البحث عن تحديثات (نسختك ${versionName(appContext)})", close { checkForUpdate(appContext) })
                     SectionTitle("التصدير")

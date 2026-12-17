@@ -58,6 +58,30 @@ fun ActionRow(label: String, onClick: () -> Unit) = Text(
     Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
 )
 
+/** What the screen is really running at, and the way to the phone's own screen settings. */
+@Composable
+fun ScreenRateSection() {
+    val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    var now by remember { mutableIntStateOf(0) }
+    var most by remember { mutableIntStateOf(0) }
+    // read again every second, so a change made in the phone's settings shows here
+    LaunchedEffect(Unit) {
+        while (true) {
+            view.display?.let { d ->
+                now = d.refreshRate.roundToInt()
+                most = d.supportedModes.maxOf { it.refreshRate }.roundToInt()
+            }
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    SectionTitle("الشاشة")
+    Text("المعدل دلوقتي: $now هرتز — أقصى ما يعرضه الجهاز للتطبيق: $most هرتز", Modifier.padding(vertical = 6.dp))
+    ActionRow("فتح إعدادات شاشة الهاتف") {
+        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)) }
+    }
+}
+
 /** A translucent bar for following the line being read; drag it with a finger. */
 @Composable
 fun BoxScope.ReadingPointer() {
