@@ -44,7 +44,7 @@ private class InkWeb(context: Context, private val journal: Journal, private val
     var color = android.graphics.Color.RED
     var penWidth = 2f
     var fingerDraws = false
-    var pen = Tool.TEACHER
+    var penTool = Tool.TEACHER
     private val renderer = Renderer()
 
     fun panBy(dy: Float) { scrollBy(0, -dy.toInt()) }
@@ -134,7 +134,7 @@ private class InkWeb(context: Context, private val journal: Journal, private val
                 penId = event.getPointerId(i)
                 parent?.requestDisallowInterceptTouchEvent(true)
                 live.clear()
-                liveTool = if (mode == WebMode.HIGHLIGHT) Tool.HIGHLIGHTER else pen
+                liveTool = if (mode == WebMode.HIGHLIGHT) Tool.HIGHLIGHTER else penTool
                 val button = event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
                 erasing = if (mode == WebMode.ERASE || type == MotionEvent.TOOL_TYPE_ERASER || button) {
                     EraseSession(page, false, false)
@@ -268,7 +268,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                     it.color = color.toArgb()
                     it.penWidth = width
                     it.fingerDraws = finger
-                    it.pen = penKind
+                    it.penTool = penKind
                 },
             )
         }
