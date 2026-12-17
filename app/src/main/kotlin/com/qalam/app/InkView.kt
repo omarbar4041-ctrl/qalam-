@@ -30,6 +30,19 @@ private val DESK = android.graphics.Color.rgb(226, 228, 236)
 
 internal val io = Executors.newSingleThreadExecutor()
 
+/** Whole-page pictures shown while the page moves, and the sharp picture drawn after it stops. */
+private val sheetWork = Executors.newSingleThreadExecutor()
+private val sharpWork = Executors.newSingleThreadExecutor()
+
+/** One page drawn whole: [area] is what the bitmap covers, in page units. The rest says what it was drawn from. */
+private class Sheet(
+    val bitmap: Bitmap, val area: RectF, val strokes: List<Stroke>,
+    val backdrop: Int, val revealed: Set<Long>, val paper: Paper,
+) {
+    fun shows(s: List<Stroke>, b: Bitmap?, r: Set<Long>, p: Paper) =
+        strokes === s && backdrop == (b?.generationId ?: -1) && revealed == r && paper == p
+}
+
 /** Reading and rendering: kept off the writer thread so opening a page never waits behind covers or thumbnails. */
 internal val work = Executors.newFixedThreadPool(2)
 internal val thumbs = Executors.newFixedThreadPool(2) { r -> Thread(r).apply { priority = Thread.MIN_PRIORITY } }
@@ -84,7 +97,7 @@ class InkView(
     private fun curtainRect(e: RectF) = RectF(e.left, e.bottom - e.height() * curtain, e.right, e.bottom)
 
     private var panning = false
-    private val panEnd = Runnable { panning = false; cacheDirty = true; invalidate(); maybeSwitch(); reportView() }
+    private val panEnd = Runnable { panning = false; movedRefresh(); maybeSwitch(); reportView() }
 
     /** Moves the page under the view while the pen stays as it is (used by the edge strips). */
     fun panBy(dx: Float, dy: Float) {
@@ -139,7 +152,13 @@ class InkView(
 
     /** Work finished in the background: rebuild at once, or after the pen lifts if one is writing. */
     private fun bgRefresh() {
-        if (busy) pendingBg = true else cacheDirty = true
+        stamp++
+        if (busy) pendingBg = true
+        else {
+            // only something sharper or a neighbour arrived, so it can be drawn behind the scenes
+            if (!cacheDirty) moved = true
+            cacheDirty = true
+        }
         invalidate()
     }
 
@@ -236,8 +255,8 @@ class InkView(
         if (p?.id == prevInfo?.id && n?.id == nextInfo?.id) return
         prevInfo = p
         nextInfo = n
-        if (!flinging) loadAhead()
-        clampOffset(); cacheDirty = true; invalidate()
+        loadAhead()
+        clampOffset(); movedRefresh()
     }
 
     private fun loadAhead() {
@@ -327,9 +346,11 @@ class InkView(
         detail = null
         wanted = null
         offY = newOffY
+        cacheMatrix.preTranslate(0f, if (dir > 0) PAGE_W * old.aspect + gap else -(PAGE_W * target.aspect + gap))
         relink()
         clampOffset()
-        refresh()
+        movedRefresh()
+        page?.let { onHistory(it.canUndo, it.canRedo) }
         onSwap(dir)
         reportView()
         if (!flinging && target.pdfPage >= 0 && (backdrop?.width ?: 0) < 1400) work.execute {
@@ -537,8 +558,19 @@ class InkView(
 
     private var cache: Bitmap? = null
     private var cacheDirty = true
-    private var cacheScale = 0f
-    private var points = 0
+    private var cacheValid = false // the picture still matches the writing, wherever the view has moved
+    private val cacheHas = HashSet<String>() // the pages whose writing is in the picture
+    private var moved = false // dirty only because the view moved
+    private var stamp = 0 // bumped whenever a picture being drawn behind the scenes goes out of date
+    private var spare: Bitmap? = null
+    private var sharpening = false
+    private val sharpRenderer by lazy { Renderer().apply { images = Pdf.images(library, notebook) } }
+    private val sheetRenderer by lazy { Renderer().apply { images = Pdf.images(library, notebook) } }
+    private val sheets = LinkedHashMap<String, Sheet>(8, 0.75f, true)
+    private val building = HashSet<String>()
+    private var sheetsPosted = false
+    private val sheetTask = Runnable { sheetsPosted = false; ensureSheets() }
+    private val smoothPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var detail: Bitmap? = null
     private val detailMatrix = Matrix()
     private var wanted: Matrix? = null
@@ -608,7 +640,18 @@ class InkView(
         }
     }
 
+    /** The view moved but nothing was written: keep showing what there is while the sharp picture is drawn. */
+    private fun movedRefresh() {
+        stamp++
+        cacheDirty = true
+        moved = true
+        version++
+        invalidate()
+    }
+
     private fun refresh() {
+        stamp++
+        moved = false
         cacheDirty = true
         version++
         page?.let { onHistory(it.canUndo, it.canRedo) }
@@ -647,6 +690,9 @@ class InkView(
         } else null
         cache?.recycle()
         cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        cacheValid = false
+        spare = null
+        sheets.clear()
         fit = w / PAGE_W
         if (keep != null) {
             zoom = keep[0].coerceIn(minZoom, 20f)
@@ -685,15 +731,18 @@ class InkView(
         val canvas = Canvas(bitmap)
         canvas.drawColor(deskColor)
         cacheMatrix.set(currentMatrix())
-        cacheScale = scale
         canvas.concat(cacheMatrix)
         val strokes = eraseSession?.visible() ?: page?.strokes() ?: emptyList()
         // the last sharp picture stays under the view until the new one is ready, so it never drops to pixels
         renderer.view = if (infinite) viewRect() else null
         renderer.page(canvas, info, backdrop, onScreen(strokes), revealed, detail = detail, detailMatrix = detailMatrix)
         drawNeighbors(canvas)
-        points = strokes.sumOf { it.points.size }
+        cacheHas.clear()
+        cacheHas.add(nbKey(info))
+        listOfNotNull(prevInfo, nextInfo).forEach { if (nbCache[nbKey(it)] != null) cacheHas.add(nbKey(it)) }
         cacheDirty = false
+        cacheValid = true
+        moved = false
         eraseSession?.takeDirty() // already drawn
         sharpenPdf()
     }
@@ -738,13 +787,22 @@ class InkView(
             drawReplay(canvas, it)
             return
         }
-        if (cacheDirty && !gesture && !panning) renderCache()
-        else if (!gesture && !panning) eraseSession?.takeDirty()?.let(::repaint)
         if (gesture || panning) {
+            ensureSheets()
             drawGesture(canvas, bitmap)
             return
         }
-        canvas.drawBitmap(bitmap, 0f, 0f, null)
+        if (cacheDirty) {
+            if (moved && cacheValid && !busy && page?.let { sheets[nbKey(info)] != null } == true) {
+                sharpen()
+                drawGesture(canvas, bitmap)
+                drawOverlay(canvas)
+                return
+            }
+            renderCache()
+        } else eraseSession?.takeDirty()?.let(::repaint)
+        canvas.drawBitmap(cache ?: bitmap, 0f, 0f, null)
+        if (!busy) scheduleSheets()
         if (livePoints.isNotEmpty() && eraseSession == null) {
             canvas.save()
             canvas.concat(currentMatrix())
@@ -811,30 +869,186 @@ class InkView(
         canvas.restore()
     }
 
+    /** A moving page: whole-page pictures drawn once, so all the writing is there at any zoom without reloading. */
     private fun drawGesture(canvas: Canvas, bitmap: Bitmap) {
         canvas.drawColor(deskColor)
-        val strokes = page?.strokes() ?: emptyList()
-        renderer.view = if (infinite) viewRect() else null
-        // a plain slide keeps the picture already drawn; only a zoom (or a page this full) is drawn from the vectors
-        val sliding = !cacheDirty && kotlin.math.abs(scale - cacheScale) < 1e-4f
-        if (points < 60_000 && !sliding) {
-            canvas.save()
-            canvas.concat(currentMatrix())
-            renderer.page(canvas, info, backdrop, onScreen(strokes), revealed)
-            drawNeighbors(canvas)
-            canvas.restore()
-            return
-        }
-        // very full pages: the whole sheet first, then the sharp picture of the last view on top
         canvas.save()
         canvas.concat(currentMatrix())
-        renderer.page(canvas, info, backdrop, emptyList())
-        drawNeighbors(canvas, withStrokes = false)
+        val strokes = page?.strokes() ?: emptyList()
+        if (infinite) {
+            renderer.view = viewRect()
+            renderer.page(canvas, info, null, emptyList())
+            val sheet = sheets[nbKey(info)]
+            if (sheet != null) canvas.drawBitmap(sheet.bitmap, null, sheet.area, smoothPaint)
+            else renderer.page(canvas, info, null, onScreen(strokes), revealed, sheet = false)
+        } else {
+            drawSheet(canvas, info, backdrop, strokes, renderer)
+            val v = viewRect()
+            prevInfo?.let { i ->
+                val top = -(PAGE_W * i.aspect + gap)
+                if (v.top < 0f) drawNeighborSheet(canvas, i, top)
+            }
+            nextInfo?.let { i ->
+                if (v.bottom > pageH) drawNeighborSheet(canvas, i, pageH + gap)
+            }
+        }
         canvas.restore()
+        // (a page read after the picture was taken is blank in it, so it must not cover the writing)
+        if (!cacheValid || nbKey(info) !in cacheHas) return
+        // the last sharp picture on top, over the open page only
+        canvas.save()
+        if (!infinite) {
+            canvas.concat(currentMatrix())
+            canvas.clipRect(0f, 0f, PAGE_W, pageH)
+            val back = Matrix()
+            currentMatrix().invert(back)
+            canvas.concat(back)
+        }
         val delta = Matrix()
         cacheMatrix.invert(delta)
         delta.postConcat(currentMatrix())
-        canvas.drawBitmap(bitmap, delta, null)
+        canvas.drawBitmap(bitmap, delta, smoothPaint)
+        canvas.restore()
+    }
+
+    private fun drawSheet(canvas: Canvas, i: PageInfo, background: Bitmap?, strokes: List<Stroke>, fallback: Renderer) {
+        val sheet = sheets[nbKey(i)]
+        if (sheet != null) canvas.drawBitmap(sheet.bitmap, null, sheet.area, smoothPaint)
+        else {
+            fallback.view = null
+            fallback.page(canvas, i, background, strokes, revealed)
+        }
+    }
+
+    private fun drawNeighborSheet(canvas: Canvas, i: PageInfo, top: Float) {
+        val nb = nbCache[nbKey(i)]
+        canvas.save()
+        canvas.translate(0f, top)
+        drawSheet(canvas, i, nb?.backdrop, nb?.page?.strokes() ?: emptyList(), nbRenderer)
+        canvas.restore()
+    }
+
+    /** Once the pen is up, brings out-of-date pictures up to date after a short pause. */
+    private fun scheduleSheets() {
+        if (sheets[nbKey(info)] == null) ensureSheets()
+        else if (!sheetsPosted) { sheetsPosted = true; postDelayed(sheetTask, 250) }
+    }
+
+    private fun ensureSheets() {
+        if (width <= 0) return
+        page?.let { wantSheet(info, it.strokes(), backdrop) }
+        if (infinite) return
+        val at = pages.indexOfFirst { it.id == info.id }
+        val near = listOfNotNull(prevInfo, nextInfo, pages.getOrNull(at - 2), pages.getOrNull(at + 2))
+        for (i in near) if (i.aspect > 0f) nbCache[nbKey(i)]?.let { wantSheet(i, it.page.strokes(), it.backdrop) }
+    }
+
+    private fun wantSheet(i: PageInfo, strokes: List<Stroke>, background: Bitmap?) {
+        val key = nbKey(i)
+        if (sheets[key]?.shows(strokes, background, revealed, i.paper) == true || key in building) return
+        val area = if (i.aspect > 0f) RectF(0f, 0f, PAGE_W, PAGE_W * i.aspect) else {
+            if (strokes.isEmpty()) { sheets.remove(key); return }
+            var box = strokes[0].reach
+            for (s in strokes) box = box.union(s.reach)
+            RectF(box.left, box.top, box.right, box.bottom)
+        }
+        // sharp at the size of the screen, without letting a few pages eat the memory
+        val most = if (i.aspect > 0f) width * 1.3f / PAGE_W else 2f
+        val k = minOf(most, kotlin.math.sqrt(4_500_000f / (area.width() * area.height())))
+        val shownCovers = HashSet(revealed)
+        val id = background?.generationId ?: -1
+        building.add(key)
+        sheetWork.execute {
+            val made = runCatching {
+                val bitmap = Bitmap.createBitmap(
+                    (area.width() * k).toInt().coerceAtLeast(1), (area.height() * k).toInt().coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888,
+                )
+                val canvas = Canvas(bitmap)
+                canvas.scale(k, k)
+                canvas.translate(-area.left, -area.top)
+                sheetRenderer.view = null
+                sheetRenderer.page(canvas, i, background, strokes, shownCovers, sheet = i.aspect > 0f)
+                bitmap.setHasMipMap(true) // stays clean when zoomed far out
+                bitmap.prepareToDraw()
+                Sheet(bitmap, area, strokes, id, shownCovers, i.paper)
+            }.getOrNull()
+            post {
+                building.remove(key)
+                if (made != null) {
+                    sheets[key] = made
+                    while (sheets.size > 5) sheets.remove(sheets.keys.first())
+                    invalidate()
+                }
+            }
+        }
+    }
+
+    /** Draws the sharp picture of where the view stopped on another thread, so lifting the fingers never stalls. */
+    private fun sharpen() {
+        if (sharpening) return
+        val current = page ?: return
+        val w = width
+        val h = height
+        val target = spare?.takeIf { it.width == w && it.height == h }
+        spare = null
+        sharpening = true
+        val at = stamp
+        val matrix = currentMatrix()
+        val view = viewRect()
+        val inf = info
+        val image = backdrop
+        val strokes = onScreen(current.strokes())
+        val shownCovers = HashSet(revealed)
+        val sharpDetail = detail
+        val sharpMatrix = Matrix(detailMatrix)
+        val desk = deskColor
+        // the neighbours that are in view, each with the height it starts at
+        val near = ArrayList<Triple<PageInfo, Float, Nb?>>()
+        if (!infinite) {
+            prevInfo?.let { if (view.top < -gap) near.add(Triple(it, -(PAGE_W * it.aspect + gap), nbCache[nbKey(it)])) }
+            nextInfo?.let { if (view.bottom > pageH + gap) near.add(Triple(it, pageH + gap, nbCache[nbKey(it)])) }
+        }
+        val nearStrokes = near.map { it.third?.page?.strokes() ?: emptyList() }
+        val endless = infinite
+        val has = near.filter { it.third != null }.map { nbKey(it.first) } + nbKey(inf)
+        sharpWork.execute {
+            val made = runCatching {
+                val bitmap = target ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(desk)
+                canvas.concat(matrix)
+                sharpRenderer.view = if (endless) view else null
+                sharpRenderer.page(canvas, inf, image, strokes, shownCovers, detail = sharpDetail, detailMatrix = sharpMatrix)
+                near.forEachIndexed { n, (i, top, nb) ->
+                    canvas.save()
+                    canvas.translate(0f, top)
+                    sharpRenderer.view = null
+                    sharpRenderer.page(canvas, i, nb?.backdrop, nearStrokes[n])
+                    canvas.restore()
+                }
+                bitmap
+            }.getOrNull()
+            post {
+                sharpening = false
+                if (made == null) {
+                    moved = false // no memory for a second picture: draw it the direct way
+                } else if (at == stamp && cacheDirty && moved && !busy && !gesture && !panning && matrix == currentMatrix() &&
+                    made.width == width && made.height == height
+                ) {
+                    spare = cache
+                    cache = made
+                    cacheMatrix.set(matrix)
+                    cacheHas.clear()
+                    cacheHas.addAll(has)
+                    cacheDirty = false
+                    cacheValid = true
+                    moved = false
+                    sharpenPdf()
+                } else spare = made
+                invalidate()
+            }
+        }
     }
 
     /** Re-renders only the visible part of an imported PDF at screen resolution. */
@@ -928,7 +1142,10 @@ class InkView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         // Android 15 and later: keep the screen at its high refresh rate while this view draws
-        if (android.os.Build.VERSION.SDK_INT >= 35) requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            // the screen's own top rate (144 Hz where it has it), not just "high"
+            requestedFrameRate = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+        }
     }
 
     private fun drawOverlay(canvas: Canvas) {
@@ -1447,7 +1664,7 @@ class InkView(
                     startPen(e, index)
                 } else if (!busy || penIsFinger) {
                     if (busy) finishPen(cancelled = true)
-                    if (!gesture) { if (cacheDirty) renderCache(); gesture = true }
+                    if (!gesture) { if (!cacheValid) renderCache(); gesture = true }
                     trackFingers(e, -1)
                 }
             }
@@ -1484,7 +1701,7 @@ class InkView(
                     reportView()
                     val tap = e.eventTime - gestureStart < 300 &&
                         travelled < 12f * resources.displayMetrics.density
-                    refresh()
+                    movedRefresh()
                     if (tap && maxFingers == 1) {
                         toggleCover((e.x - offX) / scale, (e.y - offY) / scale, hideAgain = true)
                     }
@@ -1498,7 +1715,7 @@ class InkView(
             }
             MotionEvent.ACTION_CANCEL -> {
                 gesture = false
-                if (busy) finishPen(cancelled = true) else refresh()
+                if (busy) finishPen(cancelled = true) else movedRefresh()
             }
         }
         return true

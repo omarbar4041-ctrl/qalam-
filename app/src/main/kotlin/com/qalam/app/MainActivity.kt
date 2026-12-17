@@ -67,6 +67,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // some tablets fall back to 60 after the app has been away
+        useFastestRefreshRate()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         Incoming.take(intent)
@@ -87,7 +93,7 @@ object Incoming {
     }
 }
 
-/** Asks for the screen's highest refresh rate (120 Hz where it exists) at the same resolution. */
+/** Asks for the screen's highest refresh rate (144 or 120 Hz where it exists) at the same resolution. */
 @Suppress("DEPRECATION")
 private fun ComponentActivity.useFastestRefreshRate() {
     val display = windowManager.defaultDisplay
@@ -95,7 +101,21 @@ private fun ComponentActivity.useFastestRefreshRate() {
     val best = display.supportedModes
         .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
         .maxByOrNull { it.refreshRate } ?: return
-    window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+    window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId; preferredRefreshRate = best.refreshRate }
+}
+
+/** The zoom percentage, shown for a moment. It reads the changing values itself, so only it is rebuilt. */
+@Composable
+private fun ZoomBadge(percent: androidx.compose.runtime.IntState, stamp: androidx.compose.runtime.IntState, modifier: Modifier) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(stamp.intValue) {
+        if (stamp.intValue > 0) { shown = true; kotlinx.coroutines.delay(1200); shown = false }
+    }
+    if (shown) Box(modifier) {
+        Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.65f)) {
+            Text("${percent.intValue}%", Modifier.padding(horizontal = 18.dp, vertical = 8.dp), color = Color.White, style = MaterialTheme.typography.titleLarge)
+        }
+    }
 }
 
 val calTools = listOf(Tool.CALLIGRAPHY, Tool.RUQAA, Tool.THULUTH)
@@ -297,12 +317,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var pdfInf by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
     var lassoBox by remember { mutableStateOf(resumePrefs.getBoolean("lassoBox", false)) }
     var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
-    var zoomPct by remember { mutableIntStateOf(100) }
-    var zoomStamp by remember { mutableIntStateOf(0) }
-    var zoomShown by remember { mutableStateOf(false) }
-    LaunchedEffect(zoomStamp) {
-        if (zoomStamp > 0) { zoomShown = true; kotlinx.coroutines.delay(1200); zoomShown = false }
-    }
+    val zoomPct = remember { mutableIntStateOf(100) }
+    val zoomStamp = remember { mutableIntStateOf(0) }
     var barScroll by remember { mutableStateOf(resumePrefs.getBoolean("barScroll", false)) }
     val barScrollState = rememberScrollState()
     var folded by remember { mutableStateOf(false) }
@@ -692,7 +708,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.eraserSize = eraserSize
                     it.onEraseMiss = { if (eraseMissReturns) { erasing = false; special = Special.NONE } }
                     it.onErased = { if (eraseReturns) erasing = false }
-                    it.onZoom = { z -> zoomPct = (z * 100).toInt(); zoomStamp++ }
+                    it.onZoom = { z -> zoomPct.intValue = (z * 100).toInt(); zoomStamp.intValue++ }
                     it.onSnip = { picture ->
                         val from = notebook
                         val at = index
@@ -804,11 +820,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             index = to
         }) { showPages = false }
         if (cameraOn) CameraWindow()
-        if (zoomShown) Box(Modifier.align(Alignment.Center)) {
-            Surface(shape = RoundedCornerShape(20.dp), color = Color.Black.copy(alpha = 0.65f)) {
-                Text("$zoomPct%", Modifier.padding(horizontal = 18.dp, vertical = 8.dp), color = Color.White, style = MaterialTheme.typography.titleLarge)
-            }
-        }
+        ZoomBadge(zoomPct, zoomStamp, Modifier.align(Alignment.Center))
         if (presenting) FloatingBar {
             RecordButtons()
             Choice("كاميرا", cameraOn) { toggleCamera() }

@@ -59,9 +59,10 @@ class Renderer {
         canvas: Canvas, info: PageInfo, background: Bitmap?, strokes: List<Stroke>,
         revealed: Set<Long> = emptySet(), covers: Boolean = true,
         detail: Bitmap? = null, detailMatrix: Matrix? = null,
+        sheet: Boolean = true,
     ) {
         darkPaper = background == null && (info.paper == Paper.BLACKBOARD || info.paper == Paper.GREENBOARD)
-        paper(canvas, info, background)
+        if (sheet) paper(canvas, info, background)
         if (detail != null && detailMatrix != null) {
             // [detail] is in screen pixels, so undo the page transform to place it
             val back = Matrix()
