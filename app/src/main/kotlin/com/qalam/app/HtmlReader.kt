@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -41,8 +42,14 @@ private class InkWeb(context: Context, private val journal: Journal, private val
     val page = journal.load()
     var mode = WebMode.PEN
     var color = android.graphics.Color.RED
-    var penWidth = 3f
+    var penWidth = 2f
     var fingerDraws = false
+    var pen = Tool.TEACHER
+    private val renderer = Renderer()
+
+    fun panBy(dy: Float) { scrollBy(0, -dy.toInt()) }
+    fun fling(vy: Float) { if (vy != 0f) flingScroll(0, -vy.toInt()) }
+    fun stopFling() { flingScroll(0, 0) }
 
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -78,6 +85,7 @@ private class InkWeb(context: Context, private val journal: Journal, private val
 
     private fun draw(canvas: Canvas, tool: Tool, color: Int, width: Float, points: List<Point>) {
         if (points.isEmpty()) return
+        if (tool != Tool.HIGHLIGHTER) { renderer.stroke(canvas, tool, color, width, points); return }
         val marker = tool == Tool.HIGHLIGHTER
         paint.color = color
         // see-through rather than darkening, so it also shows on dark pages
@@ -126,7 +134,7 @@ private class InkWeb(context: Context, private val journal: Journal, private val
                 penId = event.getPointerId(i)
                 parent?.requestDisallowInterceptTouchEvent(true)
                 live.clear()
-                liveTool = if (mode == WebMode.HIGHLIGHT) Tool.HIGHLIGHTER else Tool.BALLPOINT
+                liveTool = if (mode == WebMode.HIGHLIGHT) Tool.HIGHLIGHTER else pen
                 val button = event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
                 erasing = if (mode == WebMode.ERASE || type == MotionEvent.TOOL_TYPE_ERASER || button) {
                     EraseSession(page, false, false)
@@ -186,20 +194,27 @@ private val webColors = listOf(0xFFFF1744, 0xFFFFD600, 0xFF00E676, 0xFF2979FF, 0
 @Composable
 fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
+    val prefs = LocalContext.current.getSharedPreferences("qalam", Context.MODE_PRIVATE)
     var mode by remember { mutableStateOf(WebMode.PEN) }
     var color by remember { mutableStateOf(webColors[0]) }
-    var width by remember { mutableFloatStateOf(3f) }
+    var width by remember { mutableFloatStateOf(2f) }
+    var penKind by remember { mutableStateOf(Tool.TEACHER) }
+    val myColors = rememberMyColors()
+    var picking by remember { mutableStateOf(false) }
+    var full by remember { mutableStateOf(false) }
+    val bubbleOn = prefs.getBoolean("bubble", true)
+    val flipOn = prefs.getBoolean("flip", true)
     var finger by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     var ai by remember { mutableStateOf(false) }
-    val prefs = LocalContext.current.getSharedPreferences("qalam", Context.MODE_PRIVATE)
     var history by remember { mutableIntStateOf(0) }
     var web by remember { mutableStateOf<InkWeb?>(null) }
     DisposableEffect(Unit) { onDispose { web?.destroy() } }
 
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().background(BarColor).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize()) {
+            if (!full) Row(Modifier.fillMaxWidth().background(BarColor).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 CompositionLocalProvider(LocalContentColor provides BarContent) {
                     TextButton(onClick = onBack) { Text("دفاتري", color = BarContent) }
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
@@ -214,12 +229,19 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                         Choice("قلم", mode == WebMode.PEN) { mode = WebMode.PEN }
                         Choice("هايلايتر", mode == WebMode.HIGHLIGHT) { mode = WebMode.HIGHLIGHT }
                         Choice("ممحاة", mode == WebMode.ERASE) { mode = WebMode.ERASE }
-                        webColors.forEach { c ->
-                            Box(Modifier.size(30.dp).clickable { color = c }.padding(if (color == c) 2.dp else 5.dp)
+                        Choice(penKinds.firstOrNull { it.first == penKind }?.second ?: "قلم", false) {
+                            val i = penKinds.indexOfFirst { it.first == penKind }
+                            penKind = penKinds[(i + 1) % penKinds.size].first
+                            mode = WebMode.PEN
+                        }
+                        myColors.list.forEach { value ->
+                            val c = Color(value)
+                            Box(Modifier.size(30.dp).clickable { color = c; if (mode == WebMode.ERASE || mode == WebMode.BROWSE) mode = WebMode.PEN }.padding(if (color == c) 2.dp else 5.dp)
                                 .background(c, CircleShape).border(if (color == c) 3.dp else 1.dp, if (color == c) Accent else Color.Gray, CircleShape))
                         }
-                        Choice(when (width) { 3f -> "سمك متوسط"; 6f -> "سمك عريض"; else -> "سمك رفيع" }, false) {
-                            width = when (width) { 1.5f -> 3f; 3f -> 6f; else -> 1.5f }
+                        Choice("+ لون", false) { picking = true }
+                        Choice(when { width <= 1.5f -> "سمك رفيع"; width <= 3.5f -> "سمك متوسط"; else -> "سمك عريض" }, false) {
+                            width = when { width <= 1.5f -> 3f; width <= 3.5f -> 6f; else -> 1.5f }
                         }
                         key(history) {
                             Choice("تراجع", false) { web?.undo() }
@@ -228,6 +250,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                         Choice("امسح الكتابة", false) { asking = true }
                         Choice("الكتابة بالإصبع", finger) { finger = !finger }
                         Choice("✦ ذكاء", false) { ai = true }
+                        Choice("ملء الشاشة", false) { full = true }
                     }
                 }
             }
@@ -245,10 +268,28 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                     it.color = color.toArgb()
                     it.penWidth = width
                     it.fingerDraws = finger
+                    it.pen = penKind
                 },
             )
         }
+            // the side strips lie under the circle, so the circle can be dragged over them
+            if (flipOn || full) PanStrips({ dy -> web?.panBy(dy) }, { vy -> web?.fling(vy * 1.6f) }, { web?.stopFling() })
+            if (bubbleOn || full) Bubble(
+                if (mode == WebMode.HIGHLIGHT) Tool.HIGHLIGHTER else penKind, mode == WebMode.ERASE, color,
+                myColors.list.map { Color(it) },
+                listOf(Triple(penKind, penIcon(penKind), "القلم"), Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر")),
+                width.coerceIn(0.5f, 6f), { width = it },
+                Offset(prefs.getFloat("bfx", -1f), prefs.getFloat("bfy", -1f)),
+                { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
+                { mode = if (it == Tool.HIGHLIGHTER) WebMode.HIGHLIGHT else WebMode.PEN; if (it != Tool.HIGHLIGHTER) penKind = it },
+                { mode = WebMode.ERASE },
+                { color = it; if (mode == WebMode.ERASE || mode == WebMode.BROWSE) mode = WebMode.PEN },
+                { picking = true },
+                full, { full = !full },
+            )
+        }
     }
+    if (picking) ColorDialog(myColors, color, { picking = false }) { color = it; myColors.add(it.toArgb()); picking = false }
     if (ai) AiDialog(
         prefs, canAll = false,
         gather = {

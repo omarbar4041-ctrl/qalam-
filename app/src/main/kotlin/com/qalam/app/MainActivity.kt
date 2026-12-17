@@ -101,12 +101,12 @@ private fun ComponentActivity.useFastestRefreshRate() {
 val calTools = listOf(Tool.CALLIGRAPHY, Tool.RUQAA, Tool.THULUTH)
 
 /** The pens that share one icon; the kind is chosen in its settings. */
-private val penKinds = listOf(
+internal val penKinds = listOf(
     Tool.TEACHER to "حبر سائل", Tool.BALLPOINT to "جاف",
     Tool.CALLIGRAPHY to "نسخ", Tool.RUQAA to "رقعة", Tool.THULUTH to "ثلث",
 )
 
-private fun penIcon(t: Tool) = when (t) {
+internal fun penIcon(t: Tool) = when (t) {
     Tool.BALLPOINT -> Icons.ballpoint
     in calTools -> Icons.calligraphy
     else -> Icons.ink
