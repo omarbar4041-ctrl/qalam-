@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -689,11 +690,46 @@ class InkView(
         val strokes = eraseSession?.visible() ?: page?.strokes() ?: emptyList()
         // the last sharp picture stays under the view until the new one is ready, so it never drops to pixels
         renderer.view = if (infinite) viewRect() else null
-        renderer.page(canvas, info, backdrop, strokes, revealed, detail = detail, detailMatrix = detailMatrix)
+        renderer.page(canvas, info, backdrop, onScreen(strokes), revealed, detail = detail, detailMatrix = detailMatrix)
         drawNeighbors(canvas)
         points = strokes.sumOf { it.points.size }
         cacheDirty = false
+        eraseSession?.takeDirty() // already drawn
         sharpenPdf()
+    }
+
+    private fun onScreen(strokes: List<Stroke>): List<Stroke> {
+        val v = viewRect()
+        val area = Box(v.left, v.top, v.right, v.bottom)
+        return strokes.filter { it.reach.intersects(area) }
+    }
+
+    /**
+     * Draws one part of the cached picture again. Erasing changes a small area at a time,
+     * and redrawing the whole page for every movement is what made the eraser lag.
+     */
+    private fun repaint(area: Box) {
+        val bitmap = cache ?: return
+        val pixels = RectF(area.left, area.top, area.right, area.bottom)
+        cacheMatrix.mapRect(pixels)
+        // whole pixels, so no faint outline is left around the redrawn part
+        val clip = Rect()
+        pixels.roundOut(clip)
+        clip.inset(-2, -2)
+        if (!clip.intersect(0, 0, bitmap.width, bitmap.height)) return
+        val drawn = RectF(clip)
+        val back = Matrix()
+        cacheMatrix.invert(back)
+        back.mapRect(drawn)
+        val wide = Box(drawn.left, drawn.top, drawn.right, drawn.bottom)
+        val canvas = Canvas(bitmap)
+        canvas.clipRect(clip)
+        canvas.drawColor(deskColor)
+        canvas.concat(cacheMatrix)
+        val strokes = eraseSession?.visible(wide) ?: page?.strokes()?.filter { it.reach.intersects(wide) } ?: emptyList()
+        renderer.view = if (infinite) viewRect() else null
+        renderer.page(canvas, info, backdrop, strokes, revealed, detail = detail, detailMatrix = detailMatrix)
+        if (!infinite && (wide.top < 0f || wide.bottom > pageH)) drawNeighbors(canvas)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -703,6 +739,7 @@ class InkView(
             return
         }
         if (cacheDirty && !gesture && !panning) renderCache()
+        else if (!gesture && !panning) eraseSession?.takeDirty()?.let(::repaint)
         if (gesture || panning) {
             drawGesture(canvas, bitmap)
             return
@@ -783,7 +820,7 @@ class InkView(
         if (points < 60_000 && !sliding) {
             canvas.save()
             canvas.concat(currentMatrix())
-            renderer.page(canvas, info, backdrop, strokes, revealed)
+            renderer.page(canvas, info, backdrop, onScreen(strokes), revealed)
             drawNeighbors(canvas)
             canvas.restore()
             return
@@ -1043,7 +1080,6 @@ class InkView(
             for (i in 1..steps) {
                 val t = i.toFloat() / steps
                 if (session.erase(from.x + (p.x - from.x) * t, from.y + (p.y - from.y) * t, radius)) {
-                    cacheDirty = true
                     version++
                 }
             }
@@ -1112,6 +1148,9 @@ class InkView(
         return out.filter { it.second.size >= 2 || out.size == 1 }
     }
 
+    /** The last stroke ran into a neighbouring page, so that page must be drawn again too. */
+    private var crossedPages = false
+
     private fun strokeChange(page: Page): Change {
         var pts = shown().toList()
         if (levelHighlighter && liveTool == Tool.HIGHLIGHTER) pts = Shapes.level(pts)
@@ -1132,6 +1171,7 @@ class InkView(
             mine.add(Stroke(id, id, liveTool, color, penWidth, pts))
             return Change(emptyList(), mine)
         }
+        crossedPages = true
         for ((dir, run) in parts) {
             if (dir == 0) {
                 val id = page.newId()
@@ -1154,6 +1194,7 @@ class InkView(
         val current = page
         val session = eraseSession
         var appended: Stroke? = null
+        crossedPages = false
         val missed = !cancelled && handRadius == 0f && session != null && session.result().isEmpty
         val erased = !cancelled && handRadius == 0f &&
             (session != null && !session.result().isEmpty || gestureSpecial == Special.ERASE_AREA)
@@ -1198,6 +1239,8 @@ class InkView(
         moveX = 0f
         moveY = 0f
         spot = null
+        // the part erased since the last frame, drawn once the eraser is gone
+        val rubbed = if (cancelled) null else session?.takeDirty()
         eraseSession = null
         livePoints.clear()
         predicted = null
@@ -1206,7 +1249,9 @@ class InkView(
         val added = appended
         if (erased) onErased()
         if (missed) onEraseMiss()
-        if (added != null && drawOnCache(added)) {
+        val upToDate = session != null && !cancelled && !cacheDirty
+        if (upToDate) rubbed?.let(::repaint)
+        if (upToDate || (added != null && !crossedPages && drawOnCache(added))) {
             version++
             page?.let { onHistory(it.canUndo, it.canRedo) }
             invalidate()
@@ -1215,12 +1260,15 @@ class InkView(
 
     /**
      * Adds one new stroke to the cached picture instead of redrawing thousands.
-     * Not possible when it must go behind the ink or under a cover.
+     * One that goes behind the ink or under a cover has its own area drawn again.
      */
     private fun drawOnCache(s: Stroke): Boolean {
         val bitmap = cache ?: return false
-        if (cacheDirty || s.tool == Tool.HIGHLIGHTER || s.isBox) return false
-        if (page?.strokes()?.any { it.tool == Tool.COVER } != false) return false
+        if (cacheDirty) return false
+        if (s.tool == Tool.HIGHLIGHTER || s.isBox || page?.strokes()?.any { it.tool == Tool.COVER } != false) {
+            repaint(s.reach)
+            return true
+        }
         val canvas = Canvas(bitmap)
         canvas.concat(cacheMatrix)
         renderer.stroke(canvas, s.tool, s.color, s.width, s.points)

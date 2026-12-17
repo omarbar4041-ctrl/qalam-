@@ -19,6 +19,28 @@ data class Stroke(
     val isBox get() = tool == Tool.TEXT || tool == Tool.COVER || tool == Tool.IMAGE
     val hasText get() = tool == Tool.TEXT || tool == Tool.IMAGE
 
+    /** The box around the points, worked out once: it lets erasing and drawing skip strokes that are far away. */
+    val bounds: Box by lazy {
+        var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
+        for (p in points) {
+            if (p.x < l) l = p.x
+            if (p.x > r) r = p.x
+            if (p.y < t) t = p.y
+            if (p.y > b) b = p.y
+        }
+        Box(l, t, r, b)
+    }
+
+    /** Everything the stroke can paint: [bounds] widened by the thickest any pen draws it. */
+    val reach: Box get() {
+        val m = when (tool) {
+            Tool.TEXT -> width * 2
+            Tool.COVER, Tool.IMAGE -> 4f
+            else -> width * 3 + 8f
+        }
+        return Box(bounds.left - m, bounds.top - m, bounds.right + m, bounds.bottom + m)
+    }
+
     fun boxContains(x: Float, y: Float, margin: Float = 0f) =
         x >= points.minOf { it.x } - margin && x <= points.maxOf { it.x } + margin &&
             y >= points.minOf { it.y } - margin && y <= points.maxOf { it.y } + margin

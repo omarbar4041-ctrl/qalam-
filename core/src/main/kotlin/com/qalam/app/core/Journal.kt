@@ -48,20 +48,41 @@ class Journal(private val file: File) {
             file.copyTo(File(file.path + ".damaged"), overwrite = true)
             RandomAccessFile(file, "rw").use { it.setLength(offset.toLong()) }
         }
+        page.compacted()?.let { runCatching { rewrite(it, page) } }
         return page
+    }
+
+    /** Replaces a long history with a short one. The old file stays unless the new one reads back the same. */
+    private fun rewrite(changes: List<Change>, expected: Page) {
+        val temp = File(file.path + ".tmp")
+        try {
+            FileOutputStream(temp).use { out ->
+                val buffered = out.buffered()
+                changes.forEach { buffered.write(record(Op.Commit(it))) }
+                buffered.flush()
+                out.fd.sync()
+            }
+            if (Journal(temp).loadLocked().strokes() == expected.strokes()) temp.renameTo(file)
+        } finally {
+            temp.delete()
+        }
     }
 
     /** Blocking; call from a single background thread. */
     fun append(op: Op) = synchronized(lock) { appendLocked(op) }
 
     private fun appendLocked(op: Op) {
-        val payload = encode(op)
-        val record = ByteBuffer.allocate(8 + payload.size)
-            .putInt(payload.size).putInt(crcOf(payload, 0, payload.size)).put(payload).array()
+        val bytes = record(op)
         FileOutputStream(file, true).use {
-            it.write(record)
+            it.write(bytes)
             it.fd.sync()
         }
+    }
+
+    private fun record(op: Op): ByteArray {
+        val payload = encode(op)
+        return ByteBuffer.allocate(8 + payload.size)
+            .putInt(payload.size).putInt(crcOf(payload, 0, payload.size)).put(payload).array()
     }
 
     private companion object { val lock = Any() }

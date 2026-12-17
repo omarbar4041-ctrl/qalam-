@@ -4,6 +4,8 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
     val centerX get() = (left + right) / 2
     val centerY get() = (top + bottom) / 2
     fun contains(x: Float, y: Float) = x in left..right && y in top..bottom
+    fun intersects(o: Box) = left <= o.right && right >= o.left && top <= o.bottom && bottom >= o.top
+    fun union(o: Box) = Box(minOf(left, o.left), minOf(top, o.top), maxOf(right, o.right), maxOf(bottom, o.bottom))
 }
 
 object Selection {

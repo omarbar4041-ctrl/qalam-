@@ -17,6 +17,8 @@ object Eraser {
     fun hits(s: Stroke, x: Float, y: Float, radius: Float): Boolean {
         if (s.isBox) return s.boxContains(x, y, radius)
         val r = radius + s.width / 2
+        val box = s.bounds
+        if (x < box.left - r || x > box.right + r || y < box.top - r || y > box.bottom + r) return false
         val p = s.points
         if (p.size == 1) return distance(x, y, p[0], p[0]) <= r
         for (i in 1 until p.size) {
@@ -87,6 +89,11 @@ class EraseSession(
     private val added = LinkedHashMap<Long, Stroke>()
     private val live = LinkedHashMap<Long, Stroke>().apply { page.strokes().forEach { put(it.id, it) } }
 
+    private var dirty: Box? = null
+
+    /** The area that changed since the last call, so only that part needs drawing again. */
+    fun takeDirty(): Box? = dirty.also { dirty = null }
+
     /** Returns true if something changed. */
     fun erase(x: Float, y: Float, radius: Float): Boolean {
         val hit = live.values.filter {
@@ -97,6 +104,7 @@ class EraseSession(
             val pieces = if (partial) Eraser.split(s, x, y, radius) else emptyList()
             if (pieces.size == 1 && pieces[0] == s.points) continue
             changed = true
+            dirty = dirty?.union(s.reach) ?: s.reach
             live.remove(s.id)
             if (added.remove(s.id) == null) removed[s.id] = s
             for (points in pieces) {
@@ -109,6 +117,10 @@ class EraseSession(
     }
 
     fun visible(): List<Stroke> = live.values.sortedWith(compareBy<Stroke>({ it.order }, { it.id }))
+
+    /** The strokes that paint inside [area], in drawing order. */
+    fun visible(area: Box): List<Stroke> =
+        live.values.filter { it.reach.intersects(area) }.sortedWith(compareBy<Stroke>({ it.order }, { it.id }))
 
     fun result() = Change(removed.values.toList(), added.values.toList())
 }
