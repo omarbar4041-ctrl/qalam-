@@ -248,7 +248,13 @@ object Shapes {
         if (v.size !in 3..5) return null
         for (i in 1 until v.size) if (hypot(v[i].x - v[i - 1].x, v[i].y - v[i - 1].y) < 0.18f * diag) return null
         // each stroke must really be straight: a curve cut into pieces is still a curve
-        if (outlineError(raw, v, diag) > 0.02f) return null
+        val at = v.map { q -> raw.indexOfFirst { it === q } }
+        if (at.any { it < 0 }) return null
+        for (i in 1 until v.size) {
+            val part = raw.subList(at[i - 1], at[i] + 1)
+            val len = hypot(v[i].x - v[i - 1].x, v[i].y - v[i - 1].y)
+            if (part.size >= 3 && part.map { dist(it.x, it.y, v[i - 1], v[i]) }.average() > 0.022f * len) return null
+        }
         return v.map { p(it.x, it.y) }
     }
 
