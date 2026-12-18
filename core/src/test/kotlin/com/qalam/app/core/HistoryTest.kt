@@ -56,4 +56,14 @@ class HistoryTest {
         assertEquals(2, session.visible(area).size)
         assertNull(session.takeDirty())
     }
+
+    @Test fun notebookTakesAnyName() {
+        val root = java.nio.file.Files.createTempDirectory("lib").toFile().apply { deleteOnExit() }
+        val lib = Library(root)
+        val n = lib.create("old", "", Paper.WHITE)
+        val named = lib.rename(n, "  ملف ١ / test & \"x\" 😀  ")
+        assertEquals("ملف ١ / test & \"x\" 😀", named.title)
+        assertEquals(named.title, lib.list().first { it.id == n.id }.title)
+        assertEquals(named, lib.rename(named, "   "))
+    }
 }

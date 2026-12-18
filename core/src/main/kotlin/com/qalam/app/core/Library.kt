@@ -93,6 +93,12 @@ class Library(private val root: File) {
         return n.copy(pages = pages).also(::save)
     }
 
+    /** Any name the person wants; only its length is limited, to fit the file. */
+    fun rename(n: Notebook, title: String): Notebook {
+        val name = title.trim().take(200)
+        return if (name.isEmpty()) n else n.copy(title = name).also(::save)
+    }
+
     fun setTitle(n: Notebook, index: Int, title: String) =
         n.copy(pages = n.pages.mapIndexed { i, p -> if (i == index) p.copy(title = title.trim()) else p }).also(::save)
 

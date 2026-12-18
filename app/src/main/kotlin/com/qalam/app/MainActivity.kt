@@ -103,7 +103,11 @@ private fun ComponentActivity.useFastestRefreshRate() {
         .maxByOrNull { it.refreshRate } ?: return
     window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId; preferredRefreshRate = best.refreshRate }
     // Android 15 and later: do not let the system lower the rate to save power while the app is open
-    if (android.os.Build.VERSION.SDK_INT >= 35) window.isFrameRatePowerSavingsBalanced = false
+    if (android.os.Build.VERSION.SDK_INT >= 35) {
+        window.isFrameRatePowerSavingsBalanced = false
+        // the window itself asks for the top rate, which is what the phone's per-app list goes by
+        window.decorView.requestedFrameRate = best.refreshRate
+    }
 }
 
 /** The zoom percentage, shown for a moment. It reads the changing values itself, so only it is rebuilt. */
@@ -212,6 +216,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     // these settings are remembered between launches
     var scribble by remember { mutableStateOf(prefs.getBoolean("scribble", true)) }
     var hand by remember { mutableStateOf(prefs.getBoolean("hand", true)) }
+    var sensitive by remember { mutableStateOf(prefs.getBoolean("sensitive", false)) }
+    LaunchedEffect(sensitive) { prefs.edit().putBoolean("sensitive", sensitive).apply() }
     var handSize by remember { mutableFloatStateOf(prefs.getFloat("handSize", 36f)) }
     var scribbleLevel by remember { mutableIntStateOf(prefs.getInt("scribbleLevel", 1)) }
     var shapeFix by remember { mutableIntStateOf(prefs.getInt("shapeFix", 0)) }
@@ -610,6 +616,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         }
                     }
                     SwitchRow("المسح بظهر اليد", hand) { hand = it }
+                    SwitchRow("حساسية الكتابة العالية جداً (أي لمسة خفيفة أو صغيرة تُكتب)", sensitive) { sensitive = it }
                     SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
                     SectionTitle("الصفحات")
                     ActionRow("فهرس الدفتر وعناوين الصفحات", close { showIndex = true })
@@ -744,6 +751,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.shapeFix = shapeFix
                     it.lassoBox = lassoBox
                     it.handErases = hand
+                    it.sensitive = sensitive
                     it.handSize = handSize
                     it.scribbleLevel = scribbleLevel
                     it.laserColor = laserColor

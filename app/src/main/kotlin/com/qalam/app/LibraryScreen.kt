@@ -230,6 +230,8 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     val prefs = remember { context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE) }
     var paper by remember { mutableStateOf(runCatching { Paper.valueOf(prefs.getString("newPaper", "WHITE")!!) }.getOrDefault(Paper.WHITE)) }
     var deleting by remember { mutableStateOf<Notebook?>(null) }
+    var renaming by remember { mutableStateOf<Notebook?>(null) }
+    var newName by remember { mutableStateOf("") }
     val notebooks = remember(version, query) { library.search(query) }
 
     val importPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -370,7 +372,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                             }
                         }
                         items(sorted, key = { it.id }) { n ->
-                            NotebookCard(library, n, look, palette, asList, showDetails, { onOpen(n) }, { deleting = n })
+                            NotebookCard(library, n, look, palette, asList, showDetails, { onOpen(n) }, { deleting = n }, { renaming = n; newName = n.title })
                         }
                     }
                 }
@@ -411,6 +413,21 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
             },
             dismissButton = { TextButton(onClick = { creating = false }) { Text("إلغاء") } },
         )
+        renaming?.let { n ->
+            AlertDialog(
+                onDismissRequest = { renaming = null },
+                title = { Text("تسمية الملف") },
+                text = { OutlinedTextField(newName, { newName = it }, label = { Text("الاسم الجديد") }, singleLine = true) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val target = n
+                        renaming = null
+                        io.execute { runCatching { library.rename(target, newName) }; context.mainExecutor.execute { version++ } }
+                    }) { Text("حفظ") }
+                },
+                dismissButton = { TextButton(onClick = { renaming = null }) { Text("إلغاء") } },
+            )
+        }
         deleting?.let { n ->
             Confirm("حذف دفتر «${n.title}» نهائياً؟", { deleting = null }) {
                 library.delete(n.id)
@@ -516,7 +533,7 @@ private fun NewCard(look: Look, p: Palette, asList: Boolean, label: String, onCl
 @Composable
 private fun NotebookCard(
     library: Library, n: Notebook, look: Look, p: Palette, asList: Boolean, details: Boolean,
-    open: () -> Unit, delete: () -> Unit,
+    open: () -> Unit, delete: () -> Unit, rename: () -> Unit,
 ) {
     val image by rememberCover(library, n)
     val web = library.isHtml(n.id)
@@ -537,12 +554,14 @@ private fun NotebookCard(
             name()
             if (details) small(Modifier)
         }
+        TextButton(onClick = rename) { Text("تسمية") }
         TextButton(onClick = delete) { Text("حذف") }
     } else Column {
         CoverBox(image, look, p, Modifier.fillMaxWidth().clickable(onClick = open), web)
         Box(Modifier.padding(top = 14.dp)) { name() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (details) small(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+            TextButton(onClick = rename) { Text("تسمية") }
             TextButton(onClick = delete) { Text("حذف") }
         }
     }

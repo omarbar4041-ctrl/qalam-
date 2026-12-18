@@ -118,6 +118,8 @@ class InkView(
     var color = Color.BLACK
     var penWidth = 4f
     var smoothing = 0.3f
+    /** Every touch of the pen leaves ink at once, however light or short: no smoothing lag, and a light press counts as a firm one. */
+    var sensitive = false
     var erasing = false
     var partialErase = false
     var eraseFilter = EraseFilter.ALL
@@ -1244,7 +1246,10 @@ class InkView(
         val tilt = e.getAxisValue(MotionEvent.AXIS_TILT, index) / (PI.toFloat() / 2)
         return Point(
             (x - offX) / scale, (y - offY) / scale,
-            if (penIsFinger) 0.5f else pressure.coerceIn(0f, 1f), tilt.coerceIn(0f, 1f),
+            if (penIsFinger) 0.5f
+            else if (sensitive) 0.5f + 0.5f * kotlin.math.sqrt(pressure.coerceIn(0f, 1f))
+            else pressure.coerceIn(0f, 1f),
+            tilt.coerceIn(0f, 1f),
         )
     }
 
@@ -1282,7 +1287,7 @@ class InkView(
             if (special == Special.LASSO && !moving && !resizing) clearSelection()
         } else {
             liveTool = tool
-            smoother = Smoother(smoothing)
+            smoother = Smoother(if (sensitive) 0f else smoothing)
         }
         addSample(point(e, index), e.eventTime)
     }
