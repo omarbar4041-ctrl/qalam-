@@ -47,7 +47,10 @@ class ShapeSmartTest {
         val raw = (0..60).map { val t = it * 2 * PI / 60; Point(300f + 100f * cos(t).toFloat() + (it % 3), 300f + 104f * sin(t).toFloat()) }
         val fixed = Shapes.recognize(raw)
         assertEquals(73, fixed.size)
-        val radii = fixed.map { hypot(it.x - fixed.map { p -> p.x }.average().toFloat(), it.y - fixed.map { p -> p.y }.average().toFloat()) }
+        val ring = fixed.dropLast(1) // the last point repeats the first
+        val cx = ring.map { it.x }.average().toFloat()
+        val cy = ring.map { it.y }.average().toFloat()
+        val radii = ring.map { hypot(it.x - cx, it.y - cy) }
         assertTrue(radii.max() - radii.min() < 2f)
     }
 

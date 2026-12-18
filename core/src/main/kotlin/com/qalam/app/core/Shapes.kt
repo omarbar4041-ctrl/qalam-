@@ -247,6 +247,8 @@ object Shapes {
         val v = rdp(raw, 0.06f * diag)
         if (v.size !in 3..5) return null
         for (i in 1 until v.size) if (hypot(v[i].x - v[i - 1].x, v[i].y - v[i - 1].y) < 0.18f * diag) return null
+        // each stroke must really be straight: a curve cut into pieces is still a curve
+        if (outlineError(raw, v, diag) > 0.02f) return null
         return v.map { p(it.x, it.y) }
     }
 
@@ -278,7 +280,9 @@ object Shapes {
             val sides = poly.size - 1
             candidates.add(outlineError(raw, poly, diag) + 0.015f * max(sides - 4, 0) to poly)
         }
-        val best = candidates.minByOrNull { it.first } ?: return raw
+        var best = candidates.minByOrNull { it.first } ?: return raw
+        // four sides that fit a straight, right-angled rectangle well are that rectangle, not a loose quadrilateral
+        if (best.second.size == 5 && best.second !== candidates[0].second && rectangleError(raw, box, diag) < 0.035f) best = candidates[0]
         return if (best.first < 0.05f) best.second else raw
     }
 }
