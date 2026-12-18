@@ -956,7 +956,7 @@ class InkView(
         }
         // sharp at the size of the screen, without letting a few pages eat the memory
         val most = if (i.aspect > 0f) width * 1.3f / PAGE_W else 2f
-        val k = minOf(most, kotlin.math.sqrt(4_500_000f / (area.width() * area.height())))
+        val k = minOf(most, kotlin.math.sqrt(3_000_000f / (area.width() * area.height())))
         val shownCovers = HashSet(revealed)
         val id = background?.generationId ?: -1
         building.add(key)
@@ -979,7 +979,7 @@ class InkView(
                 building.remove(key)
                 if (made != null) {
                     sheets[key] = made
-                    while (sheets.size > 5) sheets.remove(sheets.keys.first())
+                    while (sheets.size > 4) sheets.remove(sheets.keys.first())
                     invalidate()
                 }
             }

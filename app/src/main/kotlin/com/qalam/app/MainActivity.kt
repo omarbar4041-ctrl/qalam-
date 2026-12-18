@@ -46,7 +46,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        useFastestRefreshRate()
+        CrashLog.install(this)
+        runCatching { useFastestRefreshRate() }
         // the page reaches the very edge of the screen, also under the camera, on every side
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = if (android.os.Build.VERSION.SDK_INT >= 30) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -62,6 +63,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     App()
                     UpdatePrompt()
+                    CrashReport()
                 }
             }
         }
@@ -70,7 +72,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // some tablets fall back to 60 after the app has been away
-        useFastestRefreshRate()
+        runCatching { useFastestRefreshRate() }
     }
 
     override fun onNewIntent(intent: Intent) {
