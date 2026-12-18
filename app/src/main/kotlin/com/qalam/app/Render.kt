@@ -45,7 +45,9 @@ object Tints {
                 else -> 0
             }
         }
-        val bitmap = Bitmap.createBitmap(pixels, n, n, Bitmap.Config.ARGB_8888)
+        // a bitmap made straight from pixels cannot be drawn on, so the pixels are set on one that can
+        val bitmap = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, n, 0, 0, n, n)
         val canvas = Canvas(bitmap)
         val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.9f; strokeCap = Paint.Cap.ROUND }
         repeat(90) {
@@ -203,13 +205,15 @@ class Renderer {
         canvas.drawRoundRect(bounds(s), 8f, 8f, paint)
     }
 
+    private var grainOk = true
     private val grainPaint by lazy {
         Paint().apply { shader = BitmapShader(Tints.grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) }
     }
 
     /** Paper grain over the whole sheet, and on a sheet of fixed size a soft darkening towards the edges. */
     private fun texture(canvas: Canvas, info: PageInfo, r: RectF, infinite: Boolean) {
-        canvas.drawRect(r, grainPaint)
+        // the paper must still show its colour if the grain cannot be made
+        if (grainOk) runCatching { canvas.drawRect(r, grainPaint) }.onFailure { grainOk = false }
         if (infinite) return
         val base = Tints.colors[info.tint]
         val edge = Color.argb(46, Color.red(base) * 6 / 10, Color.green(base) * 6 / 10, Color.blue(base) * 6 / 10)
