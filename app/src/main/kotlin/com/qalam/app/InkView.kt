@@ -37,10 +37,10 @@ private val sharpWork = Executors.newSingleThreadExecutor()
 /** One page drawn whole: [area] is what the bitmap covers, in page units. The rest says what it was drawn from. */
 private class Sheet(
     val bitmap: Bitmap, val area: RectF, val strokes: List<Stroke>,
-    val backdrop: Int, val revealed: Set<Long>, val paper: Paper,
+    val backdrop: Int, val revealed: Set<Long>, val look: Int,
 ) {
-    fun shows(s: List<Stroke>, b: Bitmap?, r: Set<Long>, p: Paper) =
-        strokes === s && backdrop == (b?.generationId ?: -1) && revealed == r && paper == p
+    fun shows(s: List<Stroke>, b: Bitmap?, r: Set<Long>, p: Int) =
+        strokes === s && backdrop == (b?.generationId ?: -1) && revealed == r && look == p
 }
 
 /** Reading and rendering: kept off the writer thread so opening a page never waits behind covers or thumbnails. */
@@ -86,7 +86,7 @@ class InkView(
 
     private val pageH get() = PAGE_W * info.aspect
     private val infinite get() = info.aspect <= 0f
-    private val deskColor get() = if (infinite) paperColor(info.paper) else DESK
+    private val deskColor get() = if (infinite) paperColorOf(info) else DESK
 
     /** The part of the page on screen, in page units. */
     private fun viewRect() = RectF(-offX / scale, -offY / scale, (width - offX) / scale, (height - offY) / scale)
@@ -947,7 +947,7 @@ class InkView(
 
     private fun wantSheet(i: PageInfo, strokes: List<Stroke>, background: Bitmap?) {
         val key = nbKey(i)
-        if (sheets[key]?.shows(strokes, background, revealed, i.paper) == true || key in building) return
+        if (sheets[key]?.shows(strokes, background, revealed, i.paper.ordinal * 100 + i.tint) == true || key in building) return
         val area = if (i.aspect > 0f) RectF(0f, 0f, PAGE_W, PAGE_W * i.aspect) else {
             if (strokes.isEmpty()) { sheets.remove(key); return }
             var box = strokes[0].reach
@@ -973,7 +973,7 @@ class InkView(
                 sheetRenderer.page(canvas, i, background, strokes, shownCovers, sheet = i.aspect > 0f)
                 bitmap.setHasMipMap(true) // stays clean when zoomed far out
                 bitmap.prepareToDraw()
-                Sheet(bitmap, area, strokes, id, shownCovers, i.paper)
+                Sheet(bitmap, area, strokes, id, shownCovers, i.paper.ordinal * 100 + i.tint)
             }.getOrNull()
             post {
                 building.remove(key)
@@ -1380,7 +1380,7 @@ class InkView(
             val size = maxOf(pts.maxOf { it.x } - pts.minOf { it.x }, pts.maxOf { it.y } - pts.minOf { it.y })
             val held = SystemClock.uptimeMillis() - holdAt >= 500
             if ((shapeFix == 1 && held && size >= 20f) || (shapeFix == 2 && size >= 60f)) {
-                pts = Shapes.recognize(pts, lineRatio = 0.9f)
+                pts = Shapes.recognize(pts, lineRatio = 0.9f, open = shapeFix == 1)
             }
         }
         val parts = splitAtPages(pts)

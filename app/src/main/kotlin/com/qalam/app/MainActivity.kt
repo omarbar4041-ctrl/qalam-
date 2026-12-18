@@ -235,6 +235,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var canRedo by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<InkView?>(null) }
     flipper[0] = { d -> view?.openAdjacent(d) == true }
+    /** A new page goes right after this one (page 60 stays 60, the new one is 61) and opens at once. */
+    fun addAndOpen(paper: Paper, tint: Int) {
+        notebook = library.addPage(notebook, index, paper, tint)
+        // the view hears of the new page first, so it moves onto it instead of being built again
+        view?.setPages(notebook.pages)
+        go(index + 1)
+    }
 
     var special by remember { mutableStateOf(Special.NONE) }
     var shape by remember { mutableStateOf(Shape.AUTO) }
@@ -505,8 +512,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 ToolIcon(Icons.next, "التالية", enabled = index < notebook.pages.lastIndex) { go(index + 1) }
                                 }
                                 "ADD" -> if (id !in hidden) ToolIcon(Icons.addPage, "صفحة جديدة", onLongClick = { askHide = "ADD" to "صفحة جديدة" }) {
-                                    notebook = library.addPage(notebook, index, if (info.pdfPage < 0) info.paper else Paper.WHITE)
-                                    go(index + 1)
+                                    addAndOpen(if (info.pdfPage < 0) info.paper else Paper.WHITE, if (info.pdfPage < 0) info.tint else library.newTint)
                                 }
                                 "AI" -> TextButton(onClick = { showAi = true }, Modifier.height(34.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
                                     Text("✦ ذكاء", color = BarContent)
@@ -619,6 +625,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SwitchRow("حساسية الكتابة العالية جداً (أي لمسة خفيفة أو صغيرة تُكتب)", sensitive) { sensitive = it }
                     SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
                     SectionTitle("الصفحات")
+                    if (info.pdfPage < 0 && info.paper != Paper.BLACKBOARD && info.paper != Paper.GREENBOARD) {
+                        Text("لون ورق هذه الصفحة", Modifier.padding(top = 4.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+                            Tints.names.forEachIndexed { i, name ->
+                                Choice(name, info.tint == i) { notebook = library.setTint(notebook, index, i) }
+                            }
+                        }
+                        ActionRow("تطبيق هذا اللون على كل صفحات الدفتر", close { notebook = library.setTint(notebook, index, info.tint, all = true) })
+                    }
                     ActionRow("فهرس الدفتر وعناوين الصفحات", close { showIndex = true })
                     ActionRow("ترتيب الصفحات (تقديم وتأخير)", close { showPages = true })
                     ActionRow("نسخ هذه الصفحة إلى دفتر آخر", close { showCopy = true })
@@ -626,8 +641,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         notebook = library.setAspect(notebook, index, 0f)
                     })
                     ActionRow("صفحة سبورة جديدة", close {
-                        notebook = library.addPage(notebook, index, Paper.BLACKBOARD)
-                        go(index + 1)
+                        addAndOpen(Paper.BLACKBOARD, 0)
                     })
                     SectionTitle("الذكاء الاصطناعي")
                     ActionRow("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)", close { aiSettings = true })
@@ -692,7 +706,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         .shadow(12.dp, RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)),
                 ),
             ) {
-            key(notebook.id, nav.anchor, info.paper) {
+            key(notebook.id, nav.anchor, info.paper, info.tint) {
             DisposableEffect(Unit) { hasSelection = false; curtain = 0f; onDispose {} }
             AndroidView(
                 modifier = Modifier.fillMaxSize().clipToBounds(),

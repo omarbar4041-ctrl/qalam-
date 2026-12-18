@@ -21,6 +21,54 @@ fun paperColor(paper: Paper) = when (paper) {
     else -> Color.WHITE
 }
 
+/** The tinted papers. Number 0 is plain white; the others get a paper grain and soft shaded edges. */
+object Tints {
+    val names = listOf("أبيض", "كريمي", "رملي قديم", "نعناعي", "سماوي", "وردي", "بنفسجي فاتح", "رمادي")
+    val colors = intArrayOf(
+        Color.WHITE, Color.rgb(252, 245, 224), Color.rgb(240, 226, 192), Color.rgb(223, 241, 228),
+        Color.rgb(222, 237, 250), Color.rgb(251, 228, 233), Color.rgb(232, 227, 248), Color.rgb(229, 230, 234),
+    )
+
+    /** Boards keep their own colour, and a PDF page keeps the PDF's. */
+    fun applies(info: PageInfo) = info.tint in 1 until colors.size && info.pdfPage < 0 &&
+        info.paper != Paper.BLACKBOARD && info.paper != Paper.GREENBOARD
+
+    /** A small tile of speckles and short fibres, made once and repeated over the sheet. */
+    val grain: Bitmap by lazy {
+        val n = 256
+        val rnd = java.util.Random(7)
+        val pixels = IntArray(n * n) {
+            val v = rnd.nextInt(100)
+            when {
+                v < 34 -> Color.argb(5 + rnd.nextInt(11), 110, 85, 50)
+                v < 58 -> Color.argb(8 + rnd.nextInt(14), 255, 255, 255)
+                else -> 0
+            }
+        }
+        val bitmap = Bitmap.createBitmap(pixels, n, n, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.9f; strokeCap = Paint.Cap.ROUND }
+        repeat(90) {
+            val x = 32f + rnd.nextInt(192)
+            val y = 32f + rnd.nextInt(192)
+            val angle = rnd.nextFloat() * 6.2832f
+            val length = 8f + rnd.nextInt(20)
+            val bend = (rnd.nextFloat() - 0.5f) * 10f
+            pen.color = if (it % 3 == 0) Color.argb(26, 255, 255, 255) else Color.argb(14, 120, 95, 60)
+            val path = Path().apply {
+                moveTo(x, y)
+                quadTo(x + cos(angle) * length / 2 - sin(angle) * bend, y + sin(angle) * length / 2 + cos(angle) * bend,
+                    x + cos(angle) * length, y + sin(angle) * length)
+            }
+            canvas.drawPath(path, pen)
+        }
+        bitmap
+    }
+}
+
+/** What the sheet is painted with (the page's own colour when it has one). */
+fun paperColorOf(info: PageInfo) = if (Tints.applies(info)) Tints.colors[info.tint] else paperColor(info.paper)
+
 /** What to draw when a page is exported: the sheet, or for an infinite page the writing with a margin. */
 fun frameOf(info: PageInfo, strokes: List<Stroke>): RectF {
     if (info.aspect > 0f) return RectF(0f, 0f, PAGE_W, PAGE_W * info.aspect)
@@ -155,13 +203,32 @@ class Renderer {
         canvas.drawRoundRect(bounds(s), 8f, 8f, paint)
     }
 
+    private val grainPaint by lazy {
+        Paint().apply { shader = BitmapShader(Tints.grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) }
+    }
+
+    /** Paper grain over the whole sheet, and on a sheet of fixed size a soft darkening towards the edges. */
+    private fun texture(canvas: Canvas, info: PageInfo, r: RectF, infinite: Boolean) {
+        canvas.drawRect(r, grainPaint)
+        if (infinite) return
+        val base = Tints.colors[info.tint]
+        val edge = Color.argb(46, Color.red(base) * 6 / 10, Color.green(base) * 6 / 10, Color.blue(base) * 6 / 10)
+        val clear = Color.argb(0, Color.red(base), Color.green(base), Color.blue(base))
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(r.centerX(), r.centerY(), hypot(r.width(), r.height()) / 2f,
+            intArrayOf(clear, clear, edge), floatArrayOf(0f, 0.62f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(r, paint)
+        paint.shader = null
+    }
+
     private fun paper(canvas: Canvas, info: PageInfo, background: Bitmap?) {
         val infinite = info.aspect <= 0f
         val r = if (infinite) (view ?: RectF(0f, 0f, PAGE_W, PAGE_W * 1.414f)) else RectF(0f, 0f, PAGE_W, PAGE_W * info.aspect)
         val h = r.bottom
         paint.style = Paint.Style.FILL
-        paint.color = paperColor(info.paper)
+        paint.color = paperColorOf(info)
         canvas.drawRect(r, paint)
+        if (background == null && Tints.applies(info)) texture(canvas, info, r, infinite)
         if (background != null) {
             paint.color = Color.BLACK
             canvas.drawBitmap(background, null, RectF(0f, 0f, PAGE_W, h), paint)

@@ -89,56 +89,196 @@ object Shapes {
         return rdp(pts.subList(0, at + 1), eps).dropLast(1) + rdp(pts.subList(at, pts.size), eps)
     }
 
-    /** A closed drawing with three straight sides is a triangle; four sides, a quadrilateral. */
-    private fun corners(raw: List<Point>, length: Float): List<Point>? {
-        val diag = hypot(raw.maxOf { it.x } - raw.minOf { it.x }, raw.maxOf { it.y } - raw.minOf { it.y })
-        if (diag <= 0f) return null
+    private fun dist(px: Float, py: Float, a: Point, b: Point): Float {
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val len = dx * dx + dy * dy
+        val t = if (len == 0f) 0f else (((px - a.x) * dx + (py - a.y) * dy) / len).coerceIn(0f, 1f)
+        return hypot(px - a.x - t * dx, py - a.y - t * dy)
+    }
+
+    /** How far the drawing strays from a shape's outline on average, as a part of the drawing's size. */
+    private fun outlineError(raw: List<Point>, outline: List<Point>, diag: Float): Float {
+        var sum = 0f
+        for (q in raw) {
+            var best = Float.MAX_VALUE
+            for (i in 1 until outline.size) best = min(best, dist(q.x, q.y, outline[i - 1], outline[i]))
+            sum += best
+        }
+        return sum / raw.size / diag
+    }
+
+    /** A line within about five degrees of level or upright becomes exactly level or upright. */
+    private fun straight(a: Point, b: Point): List<Point> {
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        return when {
+            abs(dy) <= abs(dx) * 0.0875f -> { val y = (a.y + b.y) / 2; listOf(p(a.x, y), p(b.x, y)) }
+            abs(dx) <= abs(dy) * 0.0875f -> { val x = (a.x + b.x) / 2; listOf(p(x, a.y), p(x, b.y)) }
+            else -> listOf(p(a.x, a.y), p(b.x, b.y))
+        }
+    }
+
+    /** A turn too slight to be a corner is not one: the point is dropped. */
+    private fun withoutFlatCorners(v: List<Point>): List<Point> {
+        var out = v
+        var changed = true
+        while (changed && out.size > 3) {
+            changed = false
+            for (i in out.indices) {
+                val a = out[(i + out.size - 1) % out.size]
+                val b = out[i]
+                val c = out[(i + 1) % out.size]
+                val turn = abs(atan2(b.x - a.x, b.y - a.y) - atan2(c.x - b.x, c.y - b.y)).toDouble().let { if (it > PI) 2 * PI - it else it }
+                if (turn < 0.35) { out = out.filterIndexed { j, _ -> j != i }; changed = true; break }
+            }
+        }
+        return out
+    }
+
+    /** Closed drawings read as polygons of three to six sides, at several levels of detail. */
+    private fun polygons(raw: List<Point>, diag: Float): List<List<Point>> {
         var far = 0
         var best = 0f
         raw.forEachIndexed { i, q -> val d = hypot(q.x - raw[0].x, q.y - raw[0].y); if (d > best) { best = d; far = i } }
-        if (far < 2 || far > raw.size - 3) return null
-        val eps = 0.07f * diag
-        val vertices = (rdp(raw.subList(0, far + 1), eps) + rdp(raw.subList(far, raw.size), eps).drop(1)).dropLast(1)
-        if (vertices.size != 3 && vertices.size != 4) return null
-        for (i in vertices.indices) {
-            val v = vertices[i]
-            val w = vertices[(i + 1) % vertices.size]
-            if (hypot(w.x - v.x, w.y - v.y) < 0.15f * diag) return null
+        if (far < 2 || far > raw.size - 3) return emptyList()
+        val out = ArrayList<List<Point>>()
+        for (k in listOf(0.04f, 0.06f, 0.08f, 0.11f)) {
+            val eps = k * diag
+            val all = (rdp(raw.subList(0, far + 1), eps) + rdp(raw.subList(far, raw.size), eps).drop(1)).dropLast(1)
+            val v = withoutFlatCorners(all)
+            if (v.size !in 3..6) continue
+            if (v.indices.any { hypot(v[(it + 1) % v.size].x - v[it].x, v[(it + 1) % v.size].y - v[it].y) < 0.12f * diag }) continue
+            out.add((v + v.first()).map { p(it.x, it.y) })
         }
-        return (vertices + vertices.first()).map { p(it.x, it.y) }
+        return out
     }
 
-    /** Line, rectangle, triangle or ellipse; anything else is returned unchanged. */
-    fun recognize(raw: List<Point>, lineRatio: Float = 0.95f): List<Point> {
+    private class Frame(val cx: Float, val cy: Float, val a: Float, val b: Float, val theta: Float)
+
+    /** The box around the drawing when turned by [theta]: its centre and half sizes. */
+    private fun frame(raw: List<Point>, theta: Float): Frame {
+        val c = cos(theta); val s = sin(theta)
+        var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE; var vlo = Float.MAX_VALUE; var vhi = -Float.MAX_VALUE
+        for (q in raw) {
+            val u = q.x * c + q.y * s
+            val v = -q.x * s + q.y * c
+            lo = min(lo, u); hi = max(hi, u); vlo = min(vlo, v); vhi = max(vhi, v)
+        }
+        val cu = (lo + hi) / 2
+        val cv = (vlo + vhi) / 2
+        return Frame(cu * c - cv * s, cu * s + cv * c, (hi - lo) / 2, (vhi - vlo) / 2, theta)
+    }
+
+    /** The smallest rectangle, at any angle, that holds the drawing. Close to level counts as level. */
+    private fun rectangle(raw: List<Point>): Frame {
+        fun area(t: Float) = frame(raw, t).let { it.a * it.b }
+        var best = 0f
+        var bestArea = Float.MAX_VALUE
+        for (d in 0 until 90 step 5) { val t = (d * PI / 180).toFloat(); val a = area(t); if (a < bestArea) { bestArea = a; best = t } }
+        for (d in -4..4) { val t = best + (d * PI / 180).toFloat(); val a = area(t); if (a < bestArea) { bestArea = a; best = t } }
+        val degrees = best * 180 / PI
+        val turn = degrees - 90 * Math.round(degrees / 90)
+        if (abs(turn) <= 6) best = 0f
+        var f = frame(raw, best)
+        // nearly equal sides are the sides of a square
+        if (abs(f.a - f.b) <= 0.12f * max(f.a, f.b)) { val m = (f.a + f.b) / 2; f = Frame(f.cx, f.cy, m, m, f.theta) }
+        return f
+    }
+
+    private fun rectanglePoints(f: Frame): List<Point> {
+        val c = cos(f.theta); val s = sin(f.theta)
+        fun at(u: Float, v: Float) = p(f.cx + u * c - v * s, f.cy + u * s + v * c)
+        return listOf(at(-f.a, -f.b), at(f.a, -f.b), at(f.a, f.b), at(-f.a, f.b), at(-f.a, -f.b))
+    }
+
+    private fun rectangleError(raw: List<Point>, f: Frame, diag: Float): Float {
+        val c = cos(f.theta); val s = sin(f.theta)
+        var sum = 0f
+        for (q in raw) {
+            val u = abs((q.x - f.cx) * c + (q.y - f.cy) * s)
+            val v = abs(-(q.x - f.cx) * s + (q.y - f.cy) * c)
+            sum += if (u <= f.a && v <= f.b) min(f.a - u, f.b - v) else hypot(max(u - f.a, 0f), max(v - f.b, 0f))
+        }
+        return sum / raw.size / diag
+    }
+
+    /** The oval along the drawing's own long axis; a circle when the two halves are nearly equal. */
+    private fun oval(raw: List<Point>): Frame {
+        val mx = raw.map { it.x }.average().toFloat()
+        val my = raw.map { it.y }.average().toFloat()
+        var sxx = 0f; var syy = 0f; var sxy = 0f
+        for (q in raw) { sxx += (q.x - mx) * (q.x - mx); syy += (q.y - my) * (q.y - my); sxy += (q.x - mx) * (q.y - my) }
+        var theta = 0.5f * atan2(2 * sxy, sxx - syy)
+        val degrees = theta * 180 / PI
+        if (abs(degrees) <= 8 || abs(abs(degrees) - 90) <= 8) theta = 0f
+        var f = frame(raw, theta)
+        if (abs(f.a - f.b) <= 0.12f * max(f.a, f.b)) { val m = (f.a + f.b) / 2; f = Frame(f.cx, f.cy, m, m, 0f) }
+        return f
+    }
+
+    private fun ovalError(raw: List<Point>, f: Frame, diag: Float): Float {
+        val c = cos(f.theta); val s = sin(f.theta)
+        val size = (f.a + f.b) / 2
+        var sum = 0f
+        for (q in raw) {
+            val u = (q.x - f.cx) * c + (q.y - f.cy) * s
+            val v = -(q.x - f.cx) * s + (q.y - f.cy) * c
+            sum += abs(hypot(u / f.a, v / f.b) - 1f) * size
+        }
+        return sum / raw.size / diag
+    }
+
+    private fun ovalPoints(f: Frame): List<Point> {
+        val c = cos(f.theta); val s = sin(f.theta)
+        return (0..72).map {
+            val t = (it * 5 * PI / 180).toFloat()
+            val u = f.a * cos(t)
+            val v = f.b * sin(t)
+            p(f.cx + u * c - v * s, f.cy + u * s + v * c)
+        }
+    }
+
+    /**
+     * An open drawing made of two to four straight strokes (a tick, a V, an L, a zigzag) is redrawn with
+     * straight sides. Anything with curves is left alone.
+     */
+    private fun openShape(raw: List<Point>, diag: Float): List<Point>? {
+        val v = rdp(raw, 0.06f * diag)
+        if (v.size !in 3..5) return null
+        for (i in 1 until v.size) if (hypot(v[i].x - v[i - 1].x, v[i].y - v[i - 1].y) < 0.18f * diag) return null
+        return v.map { p(it.x, it.y) }
+    }
+
+    /**
+     * Line, rectangle or square at any angle, triangle, polygon of up to six sides, ellipse or circle.
+     * With [open], a drawing of a few straight strokes (a tick, an L) is straightened too.
+     * Anything else is returned unchanged.
+     */
+    fun recognize(raw: List<Point>, lineRatio: Float = 0.95f, open: Boolean = false): List<Point> {
+        if (raw.size < 2) return raw
         val a = raw.first()
         val b = raw.last()
         val length = (1 until raw.size).sumOf { hypot(raw[it].x - raw[it - 1].x, raw[it].y - raw[it - 1].y).toDouble() }.toFloat()
         val chord = hypot(b.x - a.x, b.y - a.y)
-        if (chord > lineRatio * length) return listOf(p(a.x, a.y), p(b.x, b.y))
-        if (chord > 0.2f * length) return raw
-        val left = raw.minOf { it.x }
-        val right = raw.maxOf { it.x }
-        val top = raw.minOf { it.y }
-        val bottom = raw.maxOf { it.y }
-        val rx = (right - left) / 2
-        val ry = (bottom - top) / 2
-        if (rx < 5 || ry < 5) return raw
-        val cx = left + rx
-        val cy = top + ry
-        corners(raw, length)?.let { return it }
-        // mean distance of the drawing from each candidate, relative to its size
-        val ellipseError = raw.map { abs(hypot((it.x - cx) / rx, (it.y - cy) / ry) - 1f) }.average()
-        val boxError = raw.map {
-            min(min(it.x - left, right - it.x) / rx, min(it.y - top, bottom - it.y) / ry)
-        }.average()
-        return when {
-            boxError < ellipseError && boxError < 0.15 ->
-                listOf(p(left, top), p(right, top), p(right, bottom), p(left, bottom), p(left, top))
-            ellipseError < 0.15 -> (0..72).map {
-                val t = (it * 5 * PI / 180).toFloat()
-                p(cx + rx * cos(t), cy + ry * sin(t))
-            }
-            else -> raw
+        if (chord > lineRatio * length) return straight(a, b)
+        val width = raw.maxOf { it.x } - raw.minOf { it.x }
+        val height = raw.maxOf { it.y } - raw.minOf { it.y }
+        val diag = hypot(width, height)
+        if (diag <= 0f) return raw
+        if (chord > 0.2f * length) return if (open) openShape(raw, diag) ?: raw else raw
+        if (width < 10f || height < 10f) return raw
+        val candidates = ArrayList<Pair<Float, List<Point>>>()
+        val box = rectangle(raw)
+        // a drawn rectangle is meant to be a rectangle, so it is favoured over a free four-sided shape
+        candidates.add(rectangleError(raw, box, diag) * 0.6f to rectanglePoints(box))
+        val round = oval(raw)
+        candidates.add(ovalError(raw, round, diag) to ovalPoints(round))
+        for (poly in polygons(raw, diag)) {
+            val sides = poly.size - 1
+            candidates.add(outlineError(raw, poly, diag) + 0.015f * max(sides - 4, 0) to poly)
         }
+        val best = candidates.minByOrNull { it.first } ?: return raw
+        return if (best.first < 0.05f) best.second else raw
     }
 }

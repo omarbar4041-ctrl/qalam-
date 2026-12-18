@@ -10,7 +10,11 @@ import java.nio.file.StandardCopyOption
 enum class Paper { WHITE, LINED, GRID, CALLIGRAPHY, BLACKBOARD, GREENBOARD }
 
 /** [aspect] is height / width. [pdfPage] is -1 when the page has no PDF behind it. */
-data class PageInfo(val id: Long, val paper: Paper, val pdfPage: Int = -1, val aspect: Float = 1.414f, val title: String = "")
+data class PageInfo(
+    val id: Long, val paper: Paper, val pdfPage: Int = -1, val aspect: Float = 1.414f, val title: String = "",
+    /** Colour of the sheet: 0 is plain white, the others are the tinted papers. */
+    val tint: Int = 0,
+)
 
 /** A page with no fixed size: it goes on forever in every direction. */
 val PageInfo.infinite get() = aspect <= 0f
@@ -24,6 +28,9 @@ class Library(private val root: File) {
 
     /** Same, for pages added to a notebook made from a PDF. */
     var newPdfPageAspect = 1.4142f
+
+    /** Colour of new blank pages. */
+    var newTint = 0
     fun dir(id: String) = File(root, id).apply { mkdirs() }
     fun journalFile(notebook: String, page: Long) = File(dir(notebook), "p$page.qlm")
     fun pdfFile(notebook: String) = File(dir(notebook), "source.pdf")
@@ -69,13 +76,13 @@ class Library(private val root: File) {
     fun search(query: String) = list().filter { query.isBlank() || query.trim() in it.title || query.trim() in it.folder }
 
     fun create(title: String, folder: String, paper: Paper, id: String = newNotebookId()): Notebook =
-        Notebook(id, title, folder, listOf(PageInfo(1, paper, aspect = newPageAspect))).also(::save)
+        Notebook(id, title, folder, listOf(PageInfo(1, paper, aspect = newPageAspect, tint = newTint))).also(::save)
 
     fun newNotebookId() = "n" + System.currentTimeMillis().toString(36) + (0..999).random()
 
-    fun addPage(n: Notebook, afterIndex: Int, paper: Paper): Notebook {
+    fun addPage(n: Notebook, afterIndex: Int, paper: Paper, tint: Int = newTint): Notebook {
         val id = (n.pages.maxOfOrNull { it.id } ?: 0) + 1
-        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper, aspect = if (n.pages.any { it.pdfPage >= 0 }) newPdfPageAspect else newPageAspect)) }
+        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper, aspect = if (n.pages.any { it.pdfPage >= 0 }) newPdfPageAspect else newPageAspect, tint = tint)) }
         return n.copy(pages = pages).also(::save)
     }
 
@@ -116,12 +123,17 @@ class Library(private val root: File) {
                 if (f.exists() && !g.exists()) f.copyTo(g)
             }
         }
-        val page = PageInfo(id, if (source.pdfPage >= 0) Paper.WHITE else source.paper, -1, source.aspect, source.title)
+        val page = PageInfo(id, if (source.pdfPage >= 0) Paper.WHITE else source.paper, -1, source.aspect, source.title,
+            if (source.pdfPage >= 0) 0 else source.tint)
         return target.copy(pages = target.pages + page).also(::save)
     }
 
     fun setAspect(n: Notebook, index: Int, aspect: Float) =
         n.copy(pages = n.pages.mapIndexed { i, p -> if (i == index && p.pdfPage < 0) p.copy(aspect = aspect) else p }).also(::save)
+
+    /** The colour of one page, or of every page that is not a PDF page. */
+    fun setTint(n: Notebook, index: Int, tint: Int, all: Boolean = false) =
+        n.copy(pages = n.pages.mapIndexed { i, p -> if ((all || i == index) && p.pdfPage < 0) p.copy(tint = tint) else p }).also(::save)
 
     fun setPaper(n: Notebook, index: Int, paper: Paper) =
         n.copy(pages = n.pages.mapIndexed { i, p -> if (i == index) p.copy(paper = paper) else p }).also(::save)
@@ -144,12 +156,13 @@ class Library(private val root: File) {
         val tmp = File(dir(n.id), "meta.tmp")
         FileOutputStream(tmp).use { stream ->
             val out = DataOutputStream(stream)
-            out.writeInt(2)
+            out.writeInt(3)
             out.writeUTF(n.title)
             out.writeUTF(n.folder)
             out.writeInt(n.pages.size)
             for (p in n.pages) {
                 out.writeLong(p.id); out.writeByte(p.paper.ordinal); out.writeInt(p.pdfPage); out.writeFloat(p.aspect); out.writeUTF(p.title)
+                out.writeByte(p.tint)
             }
             out.flush()
             stream.fd.sync()
@@ -160,12 +173,12 @@ class Library(private val root: File) {
 
     private fun read(file: File, id: String): Notebook = DataInputStream(file.inputStream().buffered()).use { i ->
         val version = i.readInt()
-        require(version == 1 || version == 2)
+        require(version in 1..3)
         val title = i.readUTF()
         val folder = i.readUTF()
         val pages = List(i.readInt()) {
             PageInfo(i.readLong(), Paper.entries[i.readByte().toInt()], i.readInt(), i.readFloat(),
-                if (version >= 2) i.readUTF() else "")
+                if (version >= 2) i.readUTF() else "").let { p -> if (version >= 3) p.copy(tint = i.readByte().toInt()) else p }
         }
         Notebook(id, title, folder, pages)
     }

@@ -111,6 +111,7 @@ private fun AppBody() {
         Library(File(context.filesDir, "notebooks")).also { library ->
             if (context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE).getBoolean("a4", false)) library.newPageAspect = 1.4142f
             if (context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE).getBoolean("pdfInf", false)) library.newPdfPageAspect = 0f
+            library.newTint = context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE).getInt("newTint", 0)
             // carry over the single page saved by version 0.1
             val old = File(context.filesDir, "page1.qlm")
             if (old.exists()) {
@@ -230,6 +231,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     val prefs = remember { context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE) }
     var paper by remember { mutableStateOf(runCatching { Paper.valueOf(prefs.getString("newPaper", "WHITE")!!) }.getOrDefault(Paper.WHITE)) }
     var deleting by remember { mutableStateOf<Notebook?>(null) }
+    var tint by remember { mutableIntStateOf(library.newTint) }
     var renaming by remember { mutableStateOf<Notebook?>(null) }
     var newName by remember { mutableStateOf("") }
     val notebooks = remember(version, query) { library.search(query) }
@@ -399,6 +401,12 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                     OutlinedTextField(folder, { folder = it }, label = { Text("المجلد (الصف أو الفرع)") }, singleLine = true)
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                         paperNames.forEach { (p, name) -> FilterChip(paper == p, { paper = p }, { Text(name) }) }
+                    }
+                    Text("لون الورق")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                        Tints.names.forEachIndexed { i, name ->
+                            FilterChip(tint == i, { tint = i; library.newTint = i; prefs.edit().putInt("newTint", i).apply() }, { Text(name) })
+                        }
                     }
                     OutlinedButton(onClick = { creating = false; importPdf.launch(fileTypes) }) {
                         Text("أو استيراد PDF / HTML")
@@ -584,6 +592,7 @@ private fun LibrarySettings(
     var aiSettings by remember { mutableStateOf(false) }
     if (aiSettings) AiSettingsDialog(prefs) { aiSettings = false }
     fun keep(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
+    fun keepInt(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
     @Composable
     fun Pick(names: List<String>, at: Int, set: (Int) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         names.forEachIndexed { i, name -> FilterChip(at == i, { set(i) }, { Text(name) }) }
@@ -637,6 +646,9 @@ private fun LibrarySettings(
         SectionTitle("دفاتر وصفحات جديدة")
         Text("ورق الدفتر الجديد")
         Pick(paperNames.values.toList(), paperNames.keys.indexOf(paper)) { setPaper(paperNames.keys.elementAt(it)) }
+        Text("لون الورق الجديد (ملمس ورق وليس لوناً سادة)", Modifier.padding(top = 8.dp))
+        var tintAt by remember { mutableIntStateOf(library.newTint) }
+        Pick(Tints.names, tintAt) { tintAt = it; library.newTint = it; keepInt("newTint", it) }
         SwitchRow("صفحات الدفاتر العادية A4 (وإلا لانهائية)", a4) {
             a4 = it
             library.newPageAspect = if (it) 1.4142f else 0f
