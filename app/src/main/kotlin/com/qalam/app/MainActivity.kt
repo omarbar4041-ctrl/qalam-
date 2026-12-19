@@ -626,7 +626,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         }
                     }
                     SwitchRow("المسح بظهر اليد", hand) { hand = it }
-                    SwitchRow("انزلاق الصفحة بعد رفع اليد (وإلا تقف فوراً)", glide) { glide = it }
+                    SwitchRow("انزلاق الصفحة بعد رفع اليد حتى مع الزوم (التمرير العادي ينزلق دايماً)", glide) { glide = it }
                     SwitchRow("حساسية الكتابة العالية جداً (أي لمسة خفيفة أو صغيرة تُكتب)", sensitive) { sensitive = it }
                     SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
                     SectionTitle("الصفحات")
