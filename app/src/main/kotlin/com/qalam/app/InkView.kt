@@ -120,7 +120,7 @@ class InkView(
     var smoothing = 0.3f
     /** Every touch of the pen leaves ink at once, however light or short: no smoothing lag, and a light press counts as a firm one. */
     var sensitive = false
-    /** Zoomed in or out, the page stops the moment the fingers are lifted; scrolling at normal size still glides. This keeps the glide in every case. */
+    /** A touch that changed the zoom stops the moment the fingers are lifted; plain scrolling always glides. On: it glides after zooming too. */
     var glide = false
     var erasing = false
     var partialErase = false
@@ -596,6 +596,7 @@ class InkView(
     private var gesture = false
     private var gestureStart = 0L
     private var maxFingers = 0
+    private var pinched = false // this touch changed the zoom
     private var travelled = 0f
     private var focusX = 0f
     private var focusY = 0f
@@ -1605,7 +1606,7 @@ class InkView(
             val k = newZoom / zoom
             offX = x - (focusX - offX) * k
             offY = y - (focusY - offY) * k
-            if (newZoom != zoom) onZoom(newZoom)
+            if (newZoom != zoom) { onZoom(newZoom); pinched = true }
             zoom = newZoom
             clampOffset()
         }
@@ -1655,6 +1656,7 @@ class InkView(
                     gesture = false
                     fingers = 0
                     maxFingers = 0
+                    pinched = false
                     travelled = 0f
                     gestureStart = e.eventTime
                 }
@@ -1714,7 +1716,7 @@ class InkView(
                     }
                     if (tap && maxFingers == 2) undo()
                     if (tap && maxFingers == 3) redo()
-                    if ((glide || kotlin.math.abs(zoom - 1f) < 0.02f) && !tap && penId == -1) tracker?.let {
+                    if ((glide || !pinched) && !tap && penId == -1) tracker?.let {
                         it.computeCurrentVelocity(1000, 12000f)
                         fling(it.xVelocity * 1.6f, it.yVelocity * 1.6f)
                     }
