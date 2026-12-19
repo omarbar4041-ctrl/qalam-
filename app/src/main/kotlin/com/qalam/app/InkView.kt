@@ -120,6 +120,8 @@ class InkView(
     var smoothing = 0.3f
     /** Every touch of the pen leaves ink at once, however light or short: no smoothing lag, and a light press counts as a firm one. */
     var sensitive = false
+    /** Off: the page stops the moment the fingers are lifted. On: it keeps gliding for a moment. */
+    var glide = false
     var erasing = false
     var partialErase = false
     var eraseFilter = EraseFilter.ALL
@@ -1712,7 +1714,7 @@ class InkView(
                     }
                     if (tap && maxFingers == 2) undo()
                     if (tap && maxFingers == 3) redo()
-                    if (!tap && penId == -1) tracker?.let {
+                    if (glide && !tap && penId == -1) tracker?.let {
                         it.computeCurrentVelocity(1000, 12000f)
                         fling(it.xVelocity * 1.6f, it.yVelocity * 1.6f)
                     }

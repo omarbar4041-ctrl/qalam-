@@ -220,6 +220,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var hand by remember { mutableStateOf(prefs.getBoolean("hand", true)) }
     var sensitive by remember { mutableStateOf(prefs.getBoolean("sensitive", false)) }
     LaunchedEffect(sensitive) { prefs.edit().putBoolean("sensitive", sensitive).apply() }
+    var glide by remember { mutableStateOf(prefs.getBoolean("glide", false)) }
+    LaunchedEffect(glide) { prefs.edit().putBoolean("glide", glide).apply() }
     var handSize by remember { mutableFloatStateOf(prefs.getFloat("handSize", 36f)) }
     var scribbleLevel by remember { mutableIntStateOf(prefs.getInt("scribbleLevel", 1)) }
     var shapeFix by remember { mutableIntStateOf(prefs.getInt("shapeFix", 0)) }
@@ -624,6 +626,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         }
                     }
                     SwitchRow("المسح بظهر اليد", hand) { hand = it }
+                    SwitchRow("انزلاق الصفحة بعد رفع اليد (وإلا تقف فوراً)", glide) { glide = it }
                     SwitchRow("حساسية الكتابة العالية جداً (أي لمسة خفيفة أو صغيرة تُكتب)", sensitive) { sensitive = it }
                     SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
                     SectionTitle("الصفحات")
@@ -768,6 +771,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.lassoBox = lassoBox
                     it.handErases = hand
                     it.sensitive = sensitive
+                    it.glide = glide
                     it.handSize = handSize
                     it.scribbleLevel = scribbleLevel
                     it.laserColor = laserColor
