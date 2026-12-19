@@ -211,7 +211,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var picking by remember { mutableStateOf(false) }
     var straight by remember { mutableStateOf(prefs.getBoolean("straight", false)) }
     var density by remember { mutableFloatStateOf(prefs.getFloat("density", 0.35f)) }
-    if (picking) ColorDialog(myColors, color, { picking = false }) {
+    if (picking) ColorDialog(myColors, color, tool, { picking = false }) {
         color = it
         erasing = false
     }
@@ -490,7 +490,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 "SHAPE" -> if (id !in hidden) ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE, onLongClick = { askHide = "SHAPE" to "الأشكال" }) { special = toggle(special, Special.SHAPE); erasing = false }
                                 "COLORS" -> Row(verticalAlignment = Alignment.CenterVertically) {
                                     Separator()
-                                    myColors.list.forEachIndexed { i, value ->
+                                    myColors.listFor(tool).forEachIndexed { i, value ->
                                         val c = Color(value)
                                         Swatch("لون ${i + 1}", c, color.toArgb() == value, { deletingColor = value }) { color = c }
                                     }
@@ -561,7 +561,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     )
                 }
                 deletingColor?.let { gone ->
-                    Confirm("حذف هذا اللون من الشريط؟", { deletingColor = null }) { myColors.remove(gone) }
+                    Confirm("حذف هذا اللون من الشريط؟", { deletingColor = null }) { myColors.remove(tool, gone) }
                 }
                 if (showIndex) IndexDialog(notebook, index, { go(it) }, { i, t -> notebook = library.setTitle(notebook, i, t) }) { showIndex = false }
                 if (showCopy) CopyDialog(library, notebook, index) { showCopy = false }
@@ -815,7 +815,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 left = !flipOn || flipLeft, right = !flipOn || flipRight)
         }
         if ((bubbleOn || full) && !quiet) Bubble(
-            tool, erasing, color, myColors.list.map { Color(it) },
+            tool, erasing, color, myColors.listFor(tool).map { Color(it) },
             (if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), "القلم")) else listOf(
                 Triple(inkKind, Icons.ink, "حبر"), Triple(Tool.BALLPOINT, Icons.ballpoint, "جاف"),
                 Triple(calKind, Icons.calligraphy, "خط عربي"),

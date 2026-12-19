@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.qalam.app.core.Tool
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -47,22 +48,56 @@ private val defaults = listOf(
     0xFF8B0F1A, 0xFF000000, 0xFF0066FF, 0xFFFF1744, 0xFF00C853, 0xFFFFD600, 0xFFFF6D00, 0xFFAA00FF, 0xFFFFFFFF,
 ).map { it.toInt() }
 
-/** The colours shown in the toolbar, kept between launches. */
+private val highlighterDefaults = listOf(
+    0xFFFFD600, 0xFF69F0AE, 0xFFFF80AB, 0xFFFFAB40, 0xFF40C4FF, 0xFFEA80FC, 0xFFB2FF59,
+).map { it.toInt() }
+
+/** Each kind of pen has its own colours; the three Arabic scripts share one set. Null is the shared set. */
+private fun colorKey(tool: Tool?) = when (tool) {
+    null -> ""
+    Tool.CALLIGRAPHY, Tool.RUQAA, Tool.THULUTH -> "CALLIGRAPHY"
+    Tool.PENCIL, Tool.INK -> Tool.TEACHER.name
+    else -> tool.name
+}
+
+/** The name of a tool's colour set, for the colour panel. */
+fun colorSetName(tool: Tool?) = when (colorKey(tool)) {
+    "TEACHER" -> "الحبر السائل"
+    "BALLPOINT" -> "الجاف"
+    "CALLIGRAPHY" -> "الخط العربي"
+    "HIGHLIGHTER" -> "الهايلايتر"
+    "TEXT" -> "النص"
+    else -> ""
+}
+
+/** The colours shown in the toolbar and the circle: one set for every kind of pen, kept between launches. */
 class MyColors(context: Context) {
     private val prefs = context.getSharedPreferences("qalam", Context.MODE_PRIVATE)
-    var list by mutableStateOf(
-        prefs.getString("colors", null)?.split(',')?.mapNotNull { it.toIntOrNull() } ?: defaults
-    )
-        private set
+    private val sets = mutableStateMapOf<String, List<Int>>()
+    private val read = HashMap<String, List<Int>>()
 
-    private fun store(value: List<Int>) {
-        list = value
-        prefs.edit().putString("colors", value.joinToString(",")).apply()
+    private fun storeKey(key: String) = if (key.isEmpty()) "colors" else "colors_$key"
+    private fun parse(text: String?) = text?.split(',')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.isNotEmpty() }
+    private fun defaultsFor(key: String) = if (key == "HIGHLIGHTER") highlighterDefaults else defaults
+
+    /** A pen that has no colours of its own yet starts from the set the person already made. */
+    private fun saved(key: String): List<Int> =
+        parse(prefs.getString(storeKey(key), null))
+            ?: if (key == "HIGHLIGHTER") highlighterDefaults else parse(prefs.getString("colors", null)) ?: defaults
+
+    fun listFor(tool: Tool?): List<Int> = colorKey(tool).let { k -> sets[k] ?: read.getOrPut(k) { saved(k) } }
+
+    /** The shared set, used where there are no separate pens. */
+    val list get() = listFor(null)
+
+    private fun store(key: String, value: List<Int>) {
+        sets[key] = value
+        prefs.edit().putString(storeKey(key), value.joinToString(",")).apply()
     }
 
-    fun reset() = store(defaults)
-    fun add(color: Int) { if (color !in list) store(list + color) }
-    fun remove(color: Int) { if (list.size > 1) store(list - color) }
+    fun reset(tool: Tool?) = colorKey(tool).let { store(it, defaultsFor(it)) }
+    fun add(tool: Tool?, color: Int) { val cur = listFor(tool); if (color !in cur) store(colorKey(tool), cur + color) }
+    fun remove(tool: Tool?, color: Int) { val cur = listFor(tool); if (cur.size > 1) store(colorKey(tool), cur - color) }
 }
 
 @Composable
@@ -128,7 +163,9 @@ private fun ColorSquare(picked: Color, height: Dp, select: (Color) -> Unit) {
  * The panel moves when dragged by any empty part of it, and a touch outside it closes it.
  */
 @Composable
-fun ColorDialog(colors: MyColors, current: Color, close: () -> Unit, choose: (Color) -> Unit) {
+fun ColorDialog(colors: MyColors, current: Color, tool: Tool?, close: () -> Unit, choose: (Color) -> Unit) {
+    val setName = colorSetName(tool)
+    val mine = colors.listFor(tool)
     var picked by remember { mutableStateOf(current) }
     val setup = LocalConfiguration.current
     val wide = setup.screenWidthDp > setup.screenHeightDp
@@ -189,16 +226,16 @@ fun ColorDialog(colors: MyColors, current: Color, close: () -> Unit, choose: (Co
         }
     }
     val saved: @Composable () -> Unit = {
-        Text("ألواني (المس لوناً لاختياره)")
-        colors.list.chunked(6).forEach { row ->
+        Text(if (setName.isEmpty()) "ألواني (المس لوناً لاختياره)" else "ألوان $setName (المس لوناً لاختياره)")
+        mine.chunked(6).forEach { row ->
             Row { row.forEach { c -> Dot(Color(c), 44, picked.toArgb() == c) { picked = Color(c) } } }
         }
-        if (picked.toArgb() in colors.list) {
-            TextButton(onClick = { colors.remove(picked.toArgb()) }, enabled = colors.list.size > 1) {
+        if (picked.toArgb() in mine) {
+            TextButton(onClick = { colors.remove(tool, picked.toArgb()) }, enabled = mine.size > 1) {
                 Text("حذف هذا اللون من ألواني")
             }
         }
-        TextButton(onClick = { colors.reset() }) { Text("رجّع الألوان الزاهية الأساسية") }
+        TextButton(onClick = { colors.reset(tool) }) { Text("رجّع الألوان الزاهية الأساسية") }
     }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -224,14 +261,14 @@ fun ColorDialog(colors: MyColors, current: Color, close: () -> Unit, choose: (Co
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp)
                         .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(3.dp)))
-                    Text("الألوان", style = MaterialTheme.typography.titleLarge)
+                    Text(if (setName.isEmpty()) "الألوان" else "ألوان $setName", style = MaterialTheme.typography.titleLarge)
                     if (wide) Row(Modifier.weight(1f, fill = false), Arrangement.spacedBy(20.dp)) {
                         Scrolling(Modifier.weight(1f)) { square() }
                         Scrolling(Modifier.weight(1f)) { amounts(); saved() }
                     } else Scrolling(Modifier.weight(1f, fill = false)) { square(); amounts(); saved() }
                     Row(Modifier.align(Alignment.End), Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = close) { Text("إلغاء") }
-                        Button(onClick = { colors.add(picked.toArgb()); choose(picked); close() }) { Text("استخدم واحفظ") }
+                        Button(onClick = { colors.add(tool, picked.toArgb()); choose(picked); close() }) { Text("استخدم واحفظ") }
                     }
                 }
             }

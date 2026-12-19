@@ -200,6 +200,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
     var width by remember { mutableFloatStateOf(2f) }
     var penKind by remember { mutableStateOf(Tool.TEACHER) }
     val myColors = rememberMyColors()
+    val colorTool = if (mode == WebMode.HIGHLIGHT) Tool.HIGHLIGHTER else penKind
     var picking by remember { mutableStateOf(false) }
     var full by remember { mutableStateOf(false) }
     val bubbleOn = prefs.getBoolean("bubble", true)
@@ -236,7 +237,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                             penKind = penKinds[(i + 1) % penKinds.size].first
                             mode = WebMode.PEN
                         }
-                        myColors.list.forEach { value ->
+                        myColors.listFor(colorTool).forEach { value ->
                             val c = Color(value)
                             Box(Modifier.size(30.dp).clickable { color = c; if (mode == WebMode.ERASE || mode == WebMode.BROWSE) mode = WebMode.PEN }.padding(if (color == c) 2.dp else 5.dp)
                                 .background(c, CircleShape).border(if (color == c) 3.dp else 1.dp, if (color == c) Accent else Color.Gray, CircleShape))
@@ -278,7 +279,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
             if (flipOn || full) PanStrips({ dy -> web?.panBy(dy) }, { vy -> web?.fling(vy * 1.6f) }, { web?.stopFling() }, left = flipLeft, right = flipRight)
             if (bubbleOn || full) Bubble(
                 if (mode == WebMode.HIGHLIGHT) Tool.HIGHLIGHTER else penKind, mode == WebMode.ERASE, color,
-                myColors.list.map { Color(it) },
+                myColors.listFor(colorTool).map { Color(it) },
                 listOf(Triple(penKind, penIcon(penKind), "القلم"), Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر")),
                 width.coerceIn(0.5f, 6f), { width = it },
                 Offset(prefs.getFloat("bfx", -1f), prefs.getFloat("bfy", -1f)),
@@ -291,7 +292,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
             )
         }
     }
-    if (picking) ColorDialog(myColors, color, { picking = false }) { color = it; myColors.add(it.toArgb()); picking = false }
+    if (picking) ColorDialog(myColors, color, colorTool, { picking = false }) { color = it; myColors.add(colorTool, it.toArgb()); picking = false }
     if (ai) AiDialog(
         prefs, canAll = false,
         gather = {
