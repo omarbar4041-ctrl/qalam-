@@ -48,6 +48,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
         runCatching { useFastestRefreshRate() }
+        val screenEvents = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(screenState, screenEvents, android.content.Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(screenState, screenEvents)
         // the page reaches the very edge of the screen, also under the camera, on every side
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = if (android.os.Build.VERSION.SDK_INT >= 30) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -69,10 +75,56 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // While the screen is off, the way it is turned (wide or tall) is held, because the lock screen is
+    // upright and would otherwise drag the app with it. Unlocking brings the app back the same way, and
+    // the screen is let free to turn again a moment later.
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var holding = false
+    private val release = Runnable { releaseOrientation() }
+    private val screenState = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> holdOrientation()
+                Intent.ACTION_USER_PRESENT -> if (holding) handler.postDelayed(release, 1200)
+            }
+        }
+    }
+
+    private fun holdOrientation() {
+        // recording already holds the screen still, and lets go by itself when it ends
+        if (RecordService.state != RecordState.IDLE) return
+        handler.removeCallbacks(release)
+        holding = true
+        runCatching { requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED }
+    }
+
+    private fun releaseOrientation() {
+        if (!holding) return
+        holding = false
+        if (RecordService.state == RecordState.IDLE) {
+            runCatching { requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (!getSystemService(android.os.PowerManager::class.java).isInteractive) holdOrientation()
+    }
+
     override fun onResume() {
         super.onResume()
         // some tablets fall back to 60 after the app has been away
         runCatching { useFastestRefreshRate() }
+        // coming back with no lock screen in the way: nothing more to wait for
+        if (holding && !getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) {
+            handler.postDelayed(release, 1200)
+        }
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(release)
+        runCatching { unregisterReceiver(screenState) }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

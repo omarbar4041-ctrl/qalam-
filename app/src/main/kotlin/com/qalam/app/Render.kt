@@ -285,13 +285,18 @@ class Renderer {
             hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
         }.toFloat()
         var travelled = 0f
-        var smooth = width * 0.8f
+        fun wantedAt(p: Point) = width * 0.8f * (0.75f + p.pressure * 0.5f)
+        // the line begins as if the pen were already in the middle of a word: its width starts from the
+        // pressure of the first samples (not a flat width), and follows the pressure quickly at first
+        // before settling into the usual slow smoothing
+        var smooth = points.take(3).map { wantedAt(it) }.average().toFloat()
         for (i in 1 until points.size) {
             val a = points[i - 1]
             val b = points[i]
             travelled += hypot(b.x - a.x, b.y - a.y)
-            val wanted = width * 0.8f * (0.75f + b.pressure * 0.5f)
-            smooth = smooth * 0.9f + wanted * 0.1f
+            val wanted = wantedAt(b)
+            val follow = (0.4f - 0.3f * i / 10f).coerceAtLeast(0.1f)
+            smooth = smooth * (1f - follow) + wanted * follow
             val head = (0.6f + 0.4f * travelled / 8f).coerceAtMost(1f)
             val tail = if (live || total < 16f) 1f else (0.55f + 0.45f * (total - travelled) / 8f).coerceAtMost(1f)
             paint.strokeWidth = smooth * head * tail

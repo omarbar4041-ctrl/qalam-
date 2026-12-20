@@ -687,12 +687,28 @@ class InkView(
         refresh()
     }
 
+    /** The view the reader chose (zoom, and the centre in page units), and what the last turn of the screen made of it. */
+    private var chosenView: FloatArray? = null
+    private var adaptedView: FloatArray? = null
+
+    private fun viewAt(w: Int, h: Int) = floatArrayOf(zoom, (w / 2f - offX) / scale, (h / 2f - offY) / scale)
+
+    private fun sameView(a: FloatArray, b: FloatArray) =
+        kotlin.math.abs(a[0] - b[0]) < 0.001f && kotlin.math.abs(a[1] - b[1]) < 0.5f && kotlin.math.abs(a[2] - b[2]) < 0.5f
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (w <= 0 || h <= 0) return
-        // turned or resized: remember the zoom and the spot in the middle of the screen
+        // turned or resized: remember the zoom and the spot in the middle of the screen. The lock screen
+        // is upright, so locking turns the page for a moment: if the reader has not touched the view
+        // since, the view they chose is kept, not what the passing size made of it
         val keep = if (oldw > 0 && oldh > 0 && fit > 0f && pendingView == null) {
-            floatArrayOf(zoom, (oldw / 2f - offX) / scale, (oldh / 2f - offY) / scale)
+            val now = viewAt(oldw, oldh)
+            val chosen = chosenView
+            val adapted = adaptedView
+            if (chosen != null && adapted != null && sameView(now, adapted)) chosen else now
         } else null
+        chosenView = keep
+        adaptedView = null
         cache?.recycle()
         cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         cacheValid = false
@@ -704,7 +720,10 @@ class InkView(
             offX = w / 2f - keep[1] * scale
             offY = h / 2f - keep[2] * scale
             if (zoom != keep[0]) onZoom(zoom)
-            clampOffset(); refresh(); reportView()
+            clampOffset(); refresh()
+            adaptedView = viewAt(w, h)
+            // what is saved to reopen on is the chosen view, not the passing one
+            onView(info.id, keep[0], keep[1], keep[2])
             return
         }
         if (w != oldw) {
