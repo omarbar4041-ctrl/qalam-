@@ -17,7 +17,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -30,6 +32,13 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.loadImageBitmap
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -84,7 +93,7 @@ fun Shelf(onOpen: (Notebook) -> Unit) {
     }
 }
 
-private enum class Pen { INK, HIGHLIGHTER, ERASER }
+private enum class Pen { INK, HIGHLIGHTER, ERASER, LASSO }
 
 private val palette = listOf(
     Color.Black, Color(0xFFC62828), Color(0xFF1565C0), Color(0xFF2E7D32),
@@ -104,6 +113,7 @@ fun Editor(start: Notebook, changed: (Notebook) -> Unit, leave: () -> Unit) {
     var pen by remember { mutableStateOf(Pen.INK) }
     var color by remember { mutableStateOf(palette[0]) }
     var width by remember { mutableFloatStateOf(3f) }
+    var boxLasso by remember { mutableStateOf(false) }
     var zoom by remember(page) { mutableFloatStateOf(1f) }
     var offX by remember(page) { mutableFloatStateOf(0f) }
     var offY by remember(page) { mutableFloatStateOf(0f) }
@@ -125,6 +135,8 @@ fun Editor(start: Notebook, changed: (Notebook) -> Unit, leave: () -> Unit) {
                 FilterChip(pen == Pen.INK, { pen = Pen.INK }, { Text("قلم") })
                 FilterChip(pen == Pen.HIGHLIGHTER, { pen = Pen.HIGHLIGHTER }, { Text("هايلايتر") })
                 FilterChip(pen == Pen.ERASER, { pen = Pen.ERASER }, { Text("ممحاة") })
+                FilterChip(pen == Pen.LASSO, { pen = Pen.LASSO }, { Text("تحديد") })
+                if (pen == Pen.LASSO) FilterChip(boxLasso, { boxLasso = !boxLasso }, { Text(if (boxLasso) "مربع" else "حر") })
                 palette.forEach { c ->
                     Box(
                         Modifier.size(if (c == color) 30.dp else 24.dp).background(c, CircleShape)
@@ -148,7 +160,7 @@ fun Editor(start: Notebook, changed: (Notebook) -> Unit, leave: () -> Unit) {
             }
         }
         InkSurface(
-            page, info, pen, color, width, version, zoom, offX, offY,
+            page, info, library.dir(notebook.id), pen, color, width, boxLasso, version, zoom, offX, offY,
             onView = { z, x, y -> zoom = z; offX = x; offY = y },
             onCommit = ::commit,
         )
@@ -158,13 +170,20 @@ fun Editor(start: Notebook, changed: (Notebook) -> Unit, leave: () -> Unit) {
 /** The page: draws it, and turns the mouse or pen into strokes, the wheel into scrolling and Ctrl+wheel into zoom. */
 @Composable
 private fun InkSurface(
-    page: Page, info: PageInfo, pen: Pen, color: Color, width: Float, version: Int,
+    page: Page, info: PageInfo, folder: File, pen: Pen, color: Color, width: Float, boxLasso: Boolean, version: Int,
     zoom: Float, offX: Float, offY: Float,
     onView: (Float, Float, Float) -> Unit, onCommit: (Change) -> Unit,
 ) {
     var live by remember { mutableStateOf<List<Point>>(emptyList()) }
     var session by remember { mutableStateOf<EraseSession?>(null) }
     var tick by remember { mutableIntStateOf(0) } // redraw while a stroke or an erase is going on
+    // the marked area (an outline) and the writing inside it
+    var region by remember(page) { mutableStateOf<List<Point>?>(null) }
+    var selected by remember(page) { mutableStateOf<List<Stroke>>(emptyList()) }
+    val measurer = rememberTextMeasurer()
+    val pictures = remember(folder) { HashMap<String, ImageBitmap?>() }
+    val boxNow by rememberUpdatedState(boxLasso)
+    LaunchedEffect(pen) { if (pen != Pen.LASSO) { region = null; selected = emptyList() } }
     val penNow by rememberUpdatedState(pen)
     val colorNow by rememberUpdatedState(color)
     val widthNow by rememberUpdatedState(width)
@@ -172,6 +191,7 @@ private fun InkSurface(
     val xNow by rememberUpdatedState(offX)
     val yNow by rememberUpdatedState(offY)
 
+    Box(Modifier.fillMaxSize()) {
     Canvas(
         Modifier.fillMaxSize().background(Color(0xFFB0B7C3)).pointerInput(page) {
             val fit = { size.width / PAGE_W }
@@ -196,7 +216,10 @@ private fun InkSurface(
                         PointerEventType.Press -> {
                             drawing = true
                             val p = toPage(c.position)
-                            if (penNow == Pen.ERASER) {
+                            if (penNow == Pen.LASSO) {
+                                region = null; selected = emptyList()
+                                live = listOf(p)
+                            } else if (penNow == Pen.ERASER) {
                                 session = EraseSession(page, partial = false, highlighterOnly = false)
                                 session?.erase(p.x, p.y, 12f / (fit() * zoomNow))
                             } else live = listOf(p.stylus(c.type, c.pressure))
@@ -214,7 +237,22 @@ private fun InkSurface(
                         PointerEventType.Release -> if (drawing) {
                             drawing = false
                             val s = session
-                            if (s != null) { onCommit(s.result()); session = null }
+                            if (penNow == Pen.LASSO) {
+                                val traced = live
+                                live = emptyList()
+                                val outline = if (boxNow && traced.size >= 2) {
+                                    val a = traced.first(); val b = traced.last()
+                                    listOf(Point(min(a.x, b.x), min(a.y, b.y)), Point(max(a.x, b.x), min(a.y, b.y)),
+                                        Point(max(a.x, b.x), max(a.y, b.y)), Point(min(a.x, b.x), max(a.y, b.y)))
+                                } else traced
+                                val wide = outline.size >= 3 && outline.maxOf { it.x } - outline.minOf { it.x } > 12f &&
+                                    outline.maxOf { it.y } - outline.minOf { it.y } > 12f
+                                if (wide) {
+                                    region = Selection.simplify(outline)
+                                    selected = Selection.lasso(page.strokes(), outline)
+                                }
+                            }
+                            else if (s != null) { onCommit(s.result()); session = null }
                             else if (live.isNotEmpty()) {
                                 val id = page.newId()
                                 val tool = if (penNow == Pen.HIGHLIGHTER) Tool.HIGHLIGHTER else Tool.INK
@@ -236,10 +274,70 @@ private fun InkSurface(
         withTransform({ translate(offX, offY); scale(scale, scale, Offset.Zero) }) {
             paper(info, size.height / scale, -offY / scale)
             val strokes = session?.visible() ?: page.strokes()
-            strokes.forEach { drawStroke(it) }
-            if (live.size > 0) drawInk(live, colorNow, widthNow, penNow == Pen.HIGHLIGHTER)
+            // pictures and cut-out patches lie on the paper, under the writing
+            strokes.forEach { if (it.tool == Tool.IMAGE || it.tool == Tool.PATCH) drawStroke(it, measurer, pictures, folder) }
+            strokes.forEach { if (it.tool != Tool.IMAGE && it.tool != Tool.PATCH) drawStroke(it, measurer, pictures, folder) }
+            if (live.isNotEmpty()) {
+                if (penNow == Pen.LASSO) drawOutline(if (boxNow && live.size >= 2) listOf(live.first(), live.last()) else live, boxNow, scale)
+                else drawInk(live, colorNow, widthNow, penNow == Pen.HIGHLIGHTER)
+            }
+            region?.let { drawOutline(it, false, scale, closed = true, red = true) }
+            Selection.bounds(selected)?.let {
+                drawRect(Color(0xFF1565C0), Offset(it.left, it.top), Size(it.right - it.left, it.bottom - it.top), style = DrawStroke(1.5f / scale))
+            }
         }
     }
+    // what can be done with the marked area
+    if (region != null) Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.TopCenter) {
+        Surface(shape = MaterialTheme.shapes.large, shadowElevation = 6.dp, tonalElevation = 3.dp) {
+            Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (selected.isNotEmpty()) TextButton(onClick = {
+                    onCommit(Change(selected, emptyList())); selected = emptyList(); region = null
+                }) { Text("حذف المحدد") }
+                TextButton(onClick = {
+                    val area = region ?: return@TextButton
+                    val cut = Selection.cut(page, page.strokes(), area)
+                    val box = Box(area.minOf { it.x }, area.minOf { it.y }, area.maxOf { it.x }, area.maxOf { it.y })
+                    // plain paper has nothing to cover; under a picture the place is filled with the colour of the paper
+                    val patch = if (page.strokes().any { it.tool == Tool.IMAGE && it.reach.intersects(box) }) {
+                        val id = page.newId()
+                        Stroke(id, id, Tool.PATCH, sheetColor(info).toArgb(), 1f, area)
+                    } else null
+                    onCommit(Change(cut.removed, cut.added + listOfNotNull(patch)))
+                    selected = emptyList(); region = null
+                }) { Text("✂ احذف المنطقة وامسح مكانها") }
+                TextButton(onClick = { selected = emptyList(); region = null }) { Text("إلغاء التحديد") }
+            }
+        }
+    }
+    }
+}
+
+/** The colour the sheet is painted with. */
+private fun sheetColor(info: PageInfo) = when {
+    info.paper == Paper.BLACKBOARD -> Color(0xFF1F2937)
+    info.paper == Paper.GREENBOARD -> Color(0xFF1B4D3E)
+    info.tint in 1 until tints.size -> tints[info.tint]
+    else -> Color.White
+}
+
+/** A dashed outline: the lasso being drawn, or the marked area. */
+private fun DrawScope.drawOutline(points: List<Point>, box: Boolean, scale: Float, closed: Boolean = false, red: Boolean = false) {
+    if (points.size < 2) return
+    val color = if (red) Color(0xFFC62828) else Color.Gray
+    val dash = PathEffect.dashPathEffect(floatArrayOf(10f / scale, 6f / scale))
+    if (box) {
+        val a = points.first(); val b = points.last()
+        drawRect(color, Offset(min(a.x, b.x), min(a.y, b.y)), Size(kotlin.math.abs(b.x - a.x), kotlin.math.abs(b.y - a.y)),
+            style = DrawStroke(1.5f / scale, pathEffect = dash))
+        return
+    }
+    val path = Path().apply {
+        moveTo(points[0].x, points[0].y)
+        for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
+        if (closed) close()
+    }
+    drawPath(path, color, style = DrawStroke(1.5f / scale, pathEffect = dash))
 }
 
 private fun Point.stylus(type: PointerType, pressure: Float) =
@@ -250,12 +348,7 @@ private fun DrawScope.paper(info: PageInfo, viewHeight: Float, viewTop: Float) {
     val h = if (info.aspect > 0f) PAGE_W * info.aspect else viewTop + viewHeight
     val top = if (info.aspect > 0f) 0f else viewTop
     val dark = info.paper == Paper.BLACKBOARD || info.paper == Paper.GREENBOARD
-    val sheet = when {
-        info.paper == Paper.BLACKBOARD -> Color(0xFF1F2937)
-        info.paper == Paper.GREENBOARD -> Color(0xFF1B4D3E)
-        info.tint in 1 until tints.size -> tints[info.tint]
-        else -> Color.White
-    }
+    val sheet = sheetColor(info)
     drawRect(sheet, Offset(if (info.aspect > 0f) 0f else -100000f, top), Size(if (info.aspect > 0f) PAGE_W else 200000f, h - top))
     if (dark) return
     val line = Color(0xFFBECDE1)
@@ -277,7 +370,7 @@ private val tints = listOf(
     Color(0xFFDEEDFA), Color(0xFFFBE4E9), Color(0xFFE8E3F8), Color(0xFFE5E6EA),
 )
 
-private fun DrawScope.drawStroke(s: Stroke) {
+private fun DrawScope.drawStroke(s: Stroke, measurer: androidx.compose.ui.text.TextMeasurer, pictures: HashMap<String, ImageBitmap?>, folder: File) {
     when (s.tool) {
         Tool.HIGHLIGHTER -> drawInk(s.points, Color(s.color), s.width, true)
         Tool.COVER -> drawRoundRect(
@@ -295,8 +388,20 @@ private fun DrawScope.drawStroke(s: Stroke) {
             drawPath(path, fill, style = Fill)
             drawPath(path, fill, style = DrawStroke(2f))
         }
-        // typed text and pictures are kept in the file untouched; they are not shown in this first Windows version
-        Tool.TEXT, Tool.IMAGE -> {}
+        Tool.TEXT -> {
+            // the size is in page units, and the page is scaled afterwards, so the screen's own density is taken out
+            val layout = measurer.measure(s.text, TextStyle(fontSize = (s.width / density).sp, color = Color(s.color)))
+            val b = s.bounds
+            drawText(layout, topLeft = Offset((b.left + b.right) / 2 - layout.size.width / 2f, (b.top + b.bottom) / 2 - layout.size.height / 2f))
+        }
+        Tool.IMAGE -> {
+            val picture = pictures.getOrPut(s.text) { runCatching { File(folder, s.text).inputStream().use(::loadImageBitmap) }.getOrNull() }
+            val b = s.bounds
+            if (picture != null) drawImage(
+                picture, dstOffset = IntOffset(b.left.toInt(), b.top.toInt()),
+                dstSize = IntSize((b.right - b.left).toInt().coerceAtLeast(1), (b.bottom - b.top).toInt().coerceAtLeast(1)),
+            )
+        }
         else -> drawInk(s.points, Color(s.color), s.width, false)
     }
 }
