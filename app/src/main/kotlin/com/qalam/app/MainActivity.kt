@@ -303,6 +303,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var shape by remember { mutableStateOf(Shape.AUTO) }
     var curtain by remember { mutableFloatStateOf(0f) }
     var hasSelection by remember { mutableStateOf(false) }
+    var hasRegion by remember { mutableStateOf(false) }
     var presenting by remember { mutableStateOf(false) }
     // laser and selection settings open on a second tap, like the pens, instead of sitting over the page
     var laserOpts by remember { mutableStateOf(false) }
@@ -381,6 +382,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     var showPages by remember { mutableStateOf(false) }
     var bubbleOn by remember { mutableStateOf(prefs.getBoolean("bubble", true)) }
+    // two circles: one for the pens and their thickness, one for the colours
+    var hold60 by remember { mutableStateOf(prefs.getBoolean("hold60", false)) }
+    var twoBubbles by remember { mutableStateOf(prefs.getBoolean("twoBubbles", false)) }
+    var bubbleSlot by remember { mutableIntStateOf(0) }
     var flipOn by remember { mutableStateOf(prefs.getBoolean("flip", true)) }
     var flipLeft by remember { mutableStateOf(prefs.getBoolean("flipL", true)) }
     var flipRight by remember { mutableStateOf(prefs.getBoolean("flipR", true)) }
@@ -419,7 +424,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         prefs.edit().putBoolean("bubble", bubbleOn).putBoolean("flip", flipOn).putBoolean("flipL", flipLeft).putBoolean("flipR", flipRight).putBoolean("eraseMiss", eraseMissReturns).apply()
     }
     Immersive(presenting)
-    ExternalScreen { view }
+    ExternalScreen(hold60) { view }
     LaunchedEffect(notebook.id, index) { RecordService.chapter("${notebook.title} - صفحة ${index + 1}") }
     BackHandler(enabled = presenting) { presenting = false; special = Special.NONE; curtain = 0f; cameraOn = false }
 
@@ -638,8 +643,17 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         library.newPageAspect = if (on) 1.4142f else 0f
                         prefs.edit().putBoolean("a4", on).apply()
                     }
+                    SwitchRow("ثبّت الشاشة على 60 هرتز للمشاركة (لو Smart View أو المشاركة بتعلق)", hold60) {
+                        hold60 = it
+                        prefs.edit().putBoolean("hold60", it).apply()
+                    }
                     SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
                     SwitchRow("دائرة الأقلام والألوان", bubbleOn) { bubbleOn = it }
+                    SwitchRow("دائرتان: واحدة للأقلام والسُمك وواحدة للألوان (تتفاعلان مع بعض)", twoBubbles) {
+                        twoBubbles = it
+                        bubbleSlot = 0
+                        prefs.edit().putBoolean("twoBubbles", it).apply()
+                    }
                     SwitchRow("الأقلام في أيقونة واحدة داخل الدائرة", bubbleOnePen) {
                         bubbleOnePen = it
                         resumePrefs.edit().putBoolean("bubbleOnePen", it).apply()
@@ -764,7 +778,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 ),
             ) {
             key(notebook.id, nav.anchor, info.paper, info.tint) {
-            DisposableEffect(Unit) { hasSelection = false; curtain = 0f; onDispose {} }
+            DisposableEffect(Unit) { hasSelection = false; hasRegion = false; curtain = 0f; onDispose {} }
             AndroidView(
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 factory = { viewContext ->
@@ -831,6 +845,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.laserTrail = laserTrail
                     it.laserSeconds = laserSeconds
                     it.onSelection = { value -> hasSelection = value }
+                    it.onRegion = { value -> hasRegion = value }
                     it.special = special
                     it.shape = shape
                     it.curtain = curtain
@@ -853,11 +868,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     Choice("سهم ربط", shape == Shape.LINK) { shape = Shape.LINK }
                     Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
                 }
-                if (hasSelection) Dock {
-                    Text("اسحب الدائرة في ركن المحدد لتكبيره أو تصغيره", Modifier.padding(horizontal = 8.dp))
-                    TextButton(onClick = { view?.recolorSelection(color.toArgb()) }) { Text("تطبيق اللون") }
-                    TextButton(onClick = { view?.duplicateSelection() }) { Text("نسخ") }
-                    TextButton(onClick = { view?.deleteSelection() }) { Text("حذف المحدد") }
+                if (hasSelection || hasRegion) Dock {
+                    if (hasSelection) {
+                        Text("اسحب الدائرة في ركن المحدد لتكبيره أو تصغيره", Modifier.padding(horizontal = 8.dp))
+                        TextButton(onClick = { view?.recolorSelection(color.toArgb()) }) { Text("تطبيق اللون") }
+                        TextButton(onClick = { view?.duplicateSelection() }) { Text("نسخ") }
+                        TextButton(onClick = { view?.deleteSelection() }) { Text("حذف المحدد") }
+                    }
+                    // takes the marked area out of the page itself: writing, PDF print and pictures, leaving clean paper
+                    if (hasRegion) TextButton(onClick = { view?.cutRegion() }) { Text("✂ احذف المنطقة وامسح مكانها") }
                 }
                 if (arabic) Dock { ArabicBar(library, notebook, color.toArgb(), hasSelection) { view } }
                 }
@@ -870,18 +889,42 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() },
                 left = !flipOn || flipLeft, right = !flipOn || flipRight)
         }
-        if ((bubbleOn || full) && !quiet) Bubble(
-            tool, erasing, color, myColors.listFor(tool).map { Color(it) },
-            (if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), "القلم")) else listOf(
+        if ((bubbleOn || full) && !quiet) {
+            val bubbleTools = (if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), "القلم")) else listOf(
                 Triple(inkKind, Icons.ink, "حبر"), Triple(Tool.BALLPOINT, Icons.ballpoint, "جاف"),
                 Triple(calKind, Icons.calligraphy, "خط عربي"),
-            )) + Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر"),
-            width, { width = it },
-            Offset(prefs.getFloat("bfx", -1f), prefs.getFloat("bfy", -1f)),
-            { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
-            { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
-            full, { full = !full },
-        )
+            )) + Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر")
+            val bubbleColors = myColors.listFor(tool).map { Color(it) }
+            if (twoBubbles) {
+                // pens and thickness in one circle, colours in the other; each shows what the other chose
+                Bubble(
+                    tool, erasing, color, bubbleColors, bubbleTools,
+                    width, { width = it },
+                    Offset(prefs.getFloat("bfx", -1f), prefs.getFloat("bfy", -1f)),
+                    { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
+                    { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
+                    full, { full = !full },
+                    mode = 1, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
+                )
+                Bubble(
+                    tool, erasing, color, bubbleColors, bubbleTools,
+                    width, { width = it },
+                    Offset(prefs.getFloat("bcx", -1f), prefs.getFloat("bcy", -1f)),
+                    { prefs.edit().putFloat("bcx", it.x).putFloat("bcy", it.y).apply() },
+                    { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
+                    full, { full = !full },
+                    mode = 2, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it }, home = Offset(0.94f, 0.76f),
+                )
+            } else Bubble(
+                tool, erasing, color, bubbleColors, bubbleTools,
+                width, { width = it },
+                Offset(prefs.getFloat("bfx", -1f), prefs.getFloat("bfy", -1f)),
+                { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
+                { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
+                full, { full = !full },
+                openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
+            )
+        }
         if (pointerOn) ReadingPointer()
         if (markMode) MarkOverlay { markMode = false }
         if (quiet) Box(

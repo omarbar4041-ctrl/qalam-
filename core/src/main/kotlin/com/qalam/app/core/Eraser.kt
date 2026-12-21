@@ -72,8 +72,8 @@ object Eraser {
 /** Accumulates a whole eraser drag so that one undo restores it. */
 enum class EraseFilter { ALL, HIGHLIGHTER, PEN }
 
-/** Pasted pictures are never erased by rubbing; they are removed with the selection tool. */
-fun EraseFilter.allows(s: Stroke) = s.tool != Tool.IMAGE && when (this) {
+/** Pasted pictures and cut-out patches are never erased by rubbing; they are removed with the selection tool or undo. */
+fun EraseFilter.allows(s: Stroke) = s.tool != Tool.IMAGE && s.tool != Tool.PATCH && when (this) {
     EraseFilter.ALL -> true
     EraseFilter.HIGHLIGHTER -> s.tool == Tool.HIGHLIGHTER
     EraseFilter.PEN -> s.tool != Tool.HIGHLIGHTER

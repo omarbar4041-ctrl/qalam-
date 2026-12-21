@@ -5,8 +5,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
@@ -429,6 +431,9 @@ class InkView(
     var curtain = 0f
         set(value) { if (field != value) { field = value; invalidate() } }
     var onSelection: (Boolean) -> Unit = {}
+    /** True while an area is marked with the selection tool, even where it holds no writing (a part of a PDF, say). */
+    var onRegion: (Boolean) -> Unit = {}
+    private var region: List<Point>? = null
 
     private var selected: List<Stroke> = emptyList()
     private val gesturePoints = ArrayList<Point>() // lasso, shape, laser or temporary ink
@@ -531,6 +536,7 @@ class InkView(
     private fun clearSelection() {
         selected = emptyList()
         spot = null
+        if (region != null) { region = null; onRegion(false) }
         onSelection(false)
         invalidate()
     }
@@ -541,8 +547,68 @@ class InkView(
         current.commit(change)
         save(Op.Commit(change))
         selected = if (keep) change.added else emptyList()
+        // the marked area belonged to where the writing was before it was moved or removed
+        if (region != null) { region = null; onRegion(false) }
         onSelection(selected.isNotEmpty())
         refresh()
+    }
+
+    /**
+     * Removes the marked area from the page for good, as a part of it: writing that crosses the edge is cut
+     * exactly there, and on a PDF or under a picture the place is filled with the colour of the page around
+     * it, so it looks as if nothing was ever written or printed there. One undo brings it all back.
+     */
+    fun cutRegion() {
+        val current = page ?: return
+        val area = region ?: return
+        if (busy) return
+        val cut = Selection.cut(current, current.strokes(), area)
+        val left = area.minOf { it.x }; val top = area.minOf { it.y }
+        val right = area.maxOf { it.x }; val bottom = area.maxOf { it.y }
+        val box = Box(left, top, right, bottom)
+        // plain paper has nothing to cover: its ruling and grain stay as they are. A PDF or a picture does
+        val needsPatch = backdrop != null || current.strokes().any { it.tool == Tool.IMAGE && it.reach.intersects(box) }
+        val patch = if (!needsPatch) null else {
+            val id = current.newId()
+            Stroke(id, id, Tool.PATCH, backgroundAround(RectF(left, top, right, bottom)), 1f, area)
+        }
+        val change = Change(cut.removed, cut.added + listOfNotNull(patch))
+        if (change.isEmpty) { toast("المنطقة فاضية، مفيش حاجة تتحذف"); return }
+        current.commit(change)
+        save(Op.Commit(change))
+        clearSelection()
+        refresh()
+    }
+
+    /** The colour of the page just outside [area]: the one that fills most of the ring around it. */
+    private fun backgroundAround(area: RectF): Int {
+        val fallback = paperColorOf(info)
+        val picture = backdrop ?: return fallback
+        if (info.aspect <= 0f) return fallback
+        return runCatching {
+            val sx = picture.width / PAGE_W
+            val sy = picture.height / (PAGE_W * info.aspect)
+            val m = 6f
+            val l = (area.left - m).coerceIn(0f, PAGE_W - 1f)
+            val r = (area.right + m).coerceIn(0f, PAGE_W - 1f)
+            val t = (area.top - m).coerceIn(0f, PAGE_W * info.aspect - 1f)
+            val b = (area.bottom + m).coerceIn(0f, PAGE_W * info.aspect - 1f)
+            // bucket (4 bits a channel) -> count and the sums of its colours
+            val seen = HashMap<Int, IntArray>()
+            fun look(x: Float, y: Float) {
+                val c = picture.getPixel((x * sx).toInt().coerceIn(0, picture.width - 1), (y * sy).toInt().coerceIn(0, picture.height - 1))
+                val key = ((Color.red(c) shr 4) shl 8) or ((Color.green(c) shr 4) shl 4) or (Color.blue(c) shr 4)
+                val e = seen.getOrPut(key) { IntArray(4) }
+                e[0]++; e[1] += Color.red(c); e[2] += Color.green(c); e[3] += Color.blue(c)
+            }
+            val step = 4f
+            var x = l
+            while (x <= r) { look(x, t); look(x, b); x += step }
+            var y = t
+            while (y <= b) { look(l, y); look(r, y); y += step }
+            val top = seen.values.maxByOrNull { it[0] } ?: return fallback
+            Color.rgb(top[1] / top[0], top[2] / top[0], top[3] / top[0])
+        }.getOrDefault(fallback)
     }
 
     fun scaleSelection(factor: Float) { page?.let { applySelection(Selection.scale(it, selected, factor), true) } }
@@ -579,8 +645,9 @@ class InkView(
     private val detailMatrix = Matrix()
     private var wanted: Matrix? = null
     private var version = 0 // bumped whenever the saved content changes
-    private var audience: Bitmap? = null
-    private var audienceVersion = -1
+    /** Bumped every time this view draws, so another screen knows when there is something new to show. */
+    var drawStamp = 0
+        private set
     private val cacheMatrix = Matrix() // transform the cache was rendered with
 
     private var penId = -1
@@ -806,6 +873,7 @@ class InkView(
     }
 
     override fun onDraw(canvas: Canvas) {
+        drawStamp++
         val bitmap = cache ?: return
         replay?.let {
             drawReplay(canvas, it)
@@ -841,38 +909,35 @@ class InkView(
         drawOverlay(canvas)
     }
 
-    private var audienceKey = ""
-
-    /** The whole page (on an infinite page: what the teacher is looking at) fitted into another screen. */
+    /**
+     * What the teacher sees on this screen, zoom and scrolling included, fitted into another screen.
+     * It is made from the pictures this view already keeps, so it never redraws the page by itself
+     * and never slows the writing. Toolbars and the selection box are left out.
+     */
     fun drawForAudience(canvas: Canvas, w: Int, h: Int) {
-        val e = extent()
-        if (w <= 0 || h <= 0 || e.width() <= 0f || e.height() <= 0f) return
-        val k = minOf(w / e.width(), h / e.height())
-        val bw = (e.width() * k).toInt().coerceAtLeast(1)
-        val bh = (e.height() * k).toInt().coerceAtLeast(1)
-        var bitmap = audience
-        if (bitmap == null || bitmap.width != bw || bitmap.height != bh) {
-            bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-            audience = bitmap
-            audienceVersion = -1
-        }
-        val key = if (infinite) "${e.left},${e.top},${e.right}" else ""
-        if (audienceVersion != version || audienceKey != key) {
-            val c = Canvas(bitmap)
-            c.scale(k, k)
-            c.translate(-e.left, -e.top)
-            renderer.view = if (infinite) e else null
-            renderer.page(c, info, backdrop, eraseSession?.visible() ?: page?.strokes() ?: emptyList(), revealed)
-            audienceVersion = version
-            audienceKey = key
-        }
+        val bitmap = cache ?: return
+        if (w <= 0 || h <= 0 || width <= 0 || height <= 0) return
+        val k = minOf(w.toFloat() / width, h.toFloat() / height)
+        val keepView = renderer.view
         canvas.save()
-        canvas.translate((w - bw) / 2f, (h - bh) / 2f)
-        canvas.clipRect(0, 0, bw, bh)
-        canvas.drawBitmap(bitmap, 0f, 0f, null)
+        canvas.translate((w - width * k) / 2f, (h - height * k) / 2f)
         canvas.scale(k, k)
-        canvas.translate(-e.left, -e.top)
-        if (livePoints.isNotEmpty() && eraseSession == null) renderer.stroke(canvas, liveTool, color, penWidth, shown())
+        canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
+        val replaying = replay
+        // while the view moves (or is about to be redrawn) the whole-page pictures are used, the same as on this screen
+        if (replaying != null) drawReplay(canvas, replaying)
+        else if ((gesture || panning || cacheDirty) && sheets[nbKey(info)] != null) drawGesture(canvas, bitmap)
+        else canvas.drawBitmap(bitmap, 0f, 0f, null)
+        renderer.view = keepView
+        canvas.save()
+        canvas.concat(currentMatrix())
+        if (livePoints.isNotEmpty() && eraseSession == null) {
+            renderer.step = 3f
+            renderer.live = true
+            renderer.stroke(canvas, liveTool, color, penWidth, shown())
+            renderer.step = 1.5f
+            renderer.live = false
+        }
         drawFading(canvas)
         drawLiveLaser(canvas)
         if (busy && gestureSpecial == Special.TEMP_INK) {
@@ -881,14 +946,15 @@ class InkView(
         if (curtain > 0f) {
             overlay.style = Paint.Style.FILL
             overlay.color = android.graphics.Color.rgb(55, 65, 81)
-            canvas.drawRect(curtainRect(e), overlay)
+            canvas.drawRect(curtainRect(extent()), overlay)
         }
+        canvas.restore()
         spot?.let {
-            val ring = e.width() + e.height()
+            val ring = (width + height).toFloat()
             overlay.style = Paint.Style.STROKE
             overlay.strokeWidth = ring * 2
             overlay.color = android.graphics.Color.argb(190, 0, 0, 0)
-            canvas.drawCircle(it.x, it.y, 160f + ring, overlay)
+            canvas.drawCircle(it.x * scale + offX, it.y * scale + offY, 110f * resources.displayMetrics.density + ring, overlay)
         }
         canvas.restore()
     }
@@ -1165,11 +1231,15 @@ class InkView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        // Android 15 and later: keep the screen at its high refresh rate while this view draws
-        if (android.os.Build.VERSION.SDK_INT >= 35) {
-            // the screen's own top rate (144 Hz where it has it), not just "high"
-            requestedFrameRate = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
-        }
+        applyFrameRate()
+    }
+
+    /** Android 15 and later: keep the screen at its high refresh rate while this view draws, or at 60 while sharing. */
+    fun applyFrameRate() {
+        if (android.os.Build.VERSION.SDK_INT < 35) return
+        // the screen's own top rate (144 Hz where it has it), not just "high"
+        requestedFrameRate = if (Sharing.limit) 60f
+        else display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
     }
 
     private fun drawOverlay(canvas: Canvas) {
@@ -1208,6 +1278,19 @@ class InkView(
                 }
                 else -> {}
             }
+        }
+        region?.let { outline ->
+            val path = Path().apply {
+                moveTo(outline[0].x, outline[0].y)
+                for (i in 1 until outline.size) lineTo(outline[i].x, outline[i].y)
+                close()
+            }
+            overlay.style = Paint.Style.STROKE
+            overlay.strokeWidth = 1.5f * density / scale
+            overlay.color = android.graphics.Color.rgb(198, 40, 40)
+            overlay.pathEffect = DashPathEffect(floatArrayOf(10f * density / scale, 6f * density / scale), 0f)
+            canvas.drawPath(path, overlay)
+            overlay.pathEffect = null
         }
         Selection.bounds(selected)?.let { box ->
             overlay.style = Paint.Style.STROKE
@@ -1584,6 +1667,10 @@ class InkView(
                 } else points
                 selected = Selection.lasso(current.strokes(), region)
                 onSelection(selected.isNotEmpty())
+                val wide = region.isNotEmpty() && region.maxOf { it.x } - region.minOf { it.x } > 12f &&
+                    region.maxOf { it.y } - region.minOf { it.y } > 12f
+                this.region = if (region.size >= 3 && wide) Selection.simplify(region) else null
+                onRegion(this.region != null)
             }
             Special.SHAPE -> {
                 val added = Shapes.build(shape, points).map {

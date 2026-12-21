@@ -50,12 +50,18 @@ fun BoxScope.Bubble(
     start: Offset, moved: (Offset) -> Unit,
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
     full: Boolean, onFull: () -> Unit,
+    /** 0: one circle with the colours around it and the pens beyond. 1: only pens and thickness. 2: only colours. */
+    mode: Int = 0,
+    /** Which circle is open (0: none), shared by both circles so that opening one closes the other. */
+    openSlot: Int = 0, onOpenSlot: (Int) -> Unit = {},
+    home: Offset = Offset(0.94f, 0.5f),
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     // the real size of the screen area, so a thrown circle bounces exactly at its edges
     BoxWithConstraints(Modifier.fillMaxSize()) {
         BubbleBody(
             constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(),
             tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull,
+            mode, openSlot, onOpenSlot, home,
         )
     }
 }
@@ -73,15 +79,20 @@ private fun BoxScope.BubbleBody(
     start: Offset, moved: (Offset) -> Unit,
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
     full: Boolean, onFull: () -> Unit,
+    mode: Int, openSlot: Int, onOpenSlot: (Int) -> Unit, home: Offset,
 ) {
     val density = LocalDensity.current
     var frac by remember {
-        mutableStateOf(if (start.x in 0f..1f && start.y in 0f..1f) start else Offset(0.94f, 0.5f))
+        mutableStateOf(if (start.x in 0f..1f && start.y in 0f..1f) start else home)
     }
     val size by rememberUpdatedState(Offset(w, h))
     val pos = Offset(frac.x * w, frac.y * h)
-    var open by remember { mutableStateOf(false) }
+    // the circle's own number is its mode (1 pens, 2 colours), 3 when it is the only one
+    val slot = if (mode == 0) 3 else mode
+    val open = openSlot == slot
+    fun setOpen(value: Boolean) = onOpenSlot(if (value) slot else 0)
     var sizing by remember { mutableStateOf(false) }
+    LaunchedEffect(open) { if (!open) sizing = false }
     val t by animateFloatAsState(if (open) 1f else 0f, label = "bubble")
     val scope = rememberCoroutineScope()
     var flight by remember { mutableStateOf<Job?>(null) }
@@ -147,40 +158,52 @@ private fun BoxScope.BubbleBody(
         )
     }
 
-    if (open) Box(Modifier.fillMaxSize().onTouchOutside { open = false; sizing = false })
+    if (open) Box(Modifier.fillMaxSize().onTouchOutside { setOpen(false); sizing = false })
 
     if (t > 0.01f) {
-        // colours: a full circle around the bubble
-        val shown = colors.take(10)
-        shown.forEachIndexed { i, c ->
-            Item(ring(64.dp, i, shown.size + 1), 28.dp, c == color, c, { onColor(c); open = false; sizing = false }) {}
-        }
-        Item(ring(64.dp, shown.size, shown.size + 1), 28.dp, false, BarColor, { open = false; sizing = false; onMore() }) {
-            Icon(Icons.plus, "ألوان أكثر", Modifier.size(16.dp), tint = BarContent)
-        }
-        // pens: an arc beyond the colours
-        val pens = tools.size + 2
-        tools.forEachIndexed { i, (kind, icon, name) ->
-            val chosen = !erasing && kind == tool
-            Item(fan(112.dp, i, pens), 38.dp, chosen, BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
-                Icon(icon, name, Modifier.size(22.dp), tint = if (chosen) Accent else BarContent)
+        if (mode != 1) {
+            // colours: a full circle around the bubble
+            val shown = colors.take(if (mode == 2) 12 else 10)
+            val around = if (mode == 2) 70.dp else 64.dp
+            shown.forEachIndexed { i, c ->
+                Item(ring(around, i, shown.size + 1), 28.dp, c == color, c, { onColor(c); setOpen(false); sizing = false }) {}
+            }
+            Item(ring(around, shown.size, shown.size + 1), 28.dp, false, BarColor, { setOpen(false); sizing = false; onMore() }) {
+                Icon(Icons.plus, "ألوان أكثر", Modifier.size(16.dp), tint = BarContent)
             }
         }
-        Item(fan(112.dp, tools.size, pens), 38.dp, erasing, BarColor, { onEraser(); sizing = false }) {
-            Icon(Icons.eraser, "ممحاة", Modifier.size(22.dp), tint = if (erasing) Accent else BarContent)
-        }
-        Item(fan(112.dp, tools.size + 1, pens), 38.dp, full, BarColor, { onFull(); open = false; sizing = false }) {
-            Icon(Icons.fullscreen, "ملء الشاشة", Modifier.size(22.dp), tint = if (full) Accent else BarContent)
+        if (mode != 2) {
+            // pens: an arc beyond the colours (or close to the circle, when the colours have a circle of their own)
+            val pens = tools.size + 2
+            val reach = if (mode == 1) 96.dp else 112.dp
+            tools.forEachIndexed { i, (kind, icon, name) ->
+                val chosen = !erasing && kind == tool
+                // the chosen pen wears the colour it writes with, so the two circles always agree
+                Item(fan(reach, i, pens), 38.dp, chosen, if (chosen && mode == 1) color else BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
+                    Icon(icon, name, Modifier.size(22.dp), tint = when {
+                        chosen && mode == 1 -> if (color.luminance() > 0.55f) Color.Black else Color.White
+                        chosen -> Accent
+                        else -> BarContent
+                    })
+                }
+            }
+            Item(fan(reach, tools.size, pens), 38.dp, erasing, BarColor, { onEraser(); sizing = false }) {
+                Icon(Icons.eraser, "ممحاة", Modifier.size(22.dp), tint = if (erasing) Accent else BarContent)
+            }
+            Item(fan(reach, tools.size + 1, pens), 38.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
+                Icon(Icons.fullscreen, "ملء الشاشة", Modifier.size(22.dp), tint = if (full) Accent else BarContent)
+            }
         }
     }
 
-    if (open && sizing && !erasing) {
+    if (open && sizing && !erasing && mode != 2) {
         val panelW = 220.dp
         val below = pos.y < h / 2
         Surface(
             Modifier.align(Alignment.TopStart).absoluteOffset {
                 val x = (pos.x - panelW.toPx() / 2).coerceIn(8.dp.toPx(), (w - panelW.toPx() - 8.dp.toPx()).coerceAtLeast(8.dp.toPx()))
-                val y = if (below) pos.y + 150.dp.toPx() else pos.y - 150.dp.toPx() - 56.dp.toPx()
+                val gap = (if (mode == 1) 134.dp else 150.dp).toPx()
+                val y = if (below) pos.y + gap else pos.y - gap - 56.dp.toPx()
                 IntOffset(x.roundToInt(), y.coerceIn(8.dp.toPx(), (h - 64.dp.toPx()).coerceAtLeast(8.dp.toPx())).roundToInt())
             }.width(panelW),
             shape = RoundedCornerShape(28.dp), color = BarColor, contentColor = BarContent, shadowElevation = 10.dp,
@@ -230,13 +253,19 @@ private fun BoxScope.BubbleBody(
                         caught = flight?.isActive == true
                         if (caught) { flight?.cancel(); saveAt(frac) }
                     },
-                    onTap = { if (!caught) { open = !open; if (!open) sizing = false } },
+                    onTap = { if (!caught) { setOpen(!open); if (open) sizing = false } },
                 )
             },
         Alignment.Center,
     ) {
-        val icon = if (erasing) Icons.eraser else tools.firstOrNull { it.first == tool }?.second
-        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = if (color.luminance() > 0.55f) Color.Black else Color.White)
+        val ink = if (color.luminance() > 0.55f) Color.Black else Color.White
+        if (mode == 2) {
+            // the colour circle shows what the pen will write: the colour, with a dot as thick as the line
+            Box(Modifier.size((4 + width * 3.2f).coerceAtMost(30f).dp).background(ink, CircleShape))
+        } else {
+            val icon = if (erasing) Icons.eraser else tools.firstOrNull { it.first == tool }?.second
+            if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = ink)
+        }
     }
 }
 

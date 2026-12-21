@@ -2,7 +2,7 @@ package com.qalam.app.core
 
 data class Point(val x: Float, val y: Float, val pressure: Float = 0.5f, val tilt: Float = 0f)
 
-enum class Tool { INK, BALLPOINT, PENCIL, CALLIGRAPHY, HIGHLIGHTER, TEXT, COVER, TEACHER, IMAGE, RUQAA, THULUTH }
+enum class Tool { INK, BALLPOINT, PENCIL, CALLIGRAPHY, HIGHLIGHTER, TEXT, COVER, TEACHER, IMAGE, RUQAA, THULUTH, PATCH }
 
 /** [order] is the drawing order; pieces left by the partial eraser keep their parent's order. */
 data class Stroke(
@@ -15,8 +15,11 @@ data class Stroke(
     /** The words of a [Tool.TEXT], or the file name of a [Tool.IMAGE]; their two points are the box. */
     val text: String = "",
 ) {
-    /** Text and covers are rectangles given by two opposite corners. */
-    val isBox get() = tool == Tool.TEXT || tool == Tool.COVER || tool == Tool.IMAGE
+    /**
+     * Text, covers and pictures are rectangles given by two opposite corners. A [Tool.PATCH] (a part of the
+     * page cut out and filled with the colour of the paper) is handled the same way: whole, never rubbed in pieces.
+     */
+    val isBox get() = tool == Tool.TEXT || tool == Tool.COVER || tool == Tool.IMAGE || tool == Tool.PATCH
     val hasText get() = tool == Tool.TEXT || tool == Tool.IMAGE
 
     /** The box around the points, worked out once: it lets erasing and drawing skip strokes that are far away. */
@@ -35,7 +38,7 @@ data class Stroke(
     val reach: Box get() {
         val m = when (tool) {
             Tool.TEXT -> width * 2
-            Tool.COVER, Tool.IMAGE -> 4f
+            Tool.COVER, Tool.IMAGE, Tool.PATCH -> 4f
             else -> width * 3 + 8f
         }
         return Box(bounds.left - m, bounds.top - m, bounds.right + m, bounds.bottom + m)

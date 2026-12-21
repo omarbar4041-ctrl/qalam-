@@ -119,11 +119,13 @@ class Renderer {
             detailMatrix.invert(back)
             canvas.drawBitmap(detail, back, null)
         }
-        // pictures lie on the paper, under any writing
-        strokes.forEach { if (it.tool == Tool.IMAGE) images(it.text)?.let { picture ->
-            paint.color = Color.BLACK
-            canvas.drawBitmap(picture, null, bounds(it), paint)
-        } }
+        // pictures and cut-out patches lie on the paper, under any writing, in the order they were made
+        strokes.forEach {
+            if (it.tool == Tool.IMAGE) images(it.text)?.let { picture ->
+                paint.color = Color.BLACK
+                canvas.drawBitmap(picture, null, bounds(it), paint)
+            } else if (it.tool == Tool.PATCH) patch(canvas, it)
+        }
         // highlighter first, so it sits behind the writing
         highlighters(canvas, strokes.filter { it.tool == Tool.HIGHLIGHTER })
         strokes.forEach {
@@ -196,6 +198,22 @@ class Renderer {
             canvas.drawText(line, box.centerX(), y, paint)
             y += height
         }
+    }
+
+    /** A part cut out of the page: the outline filled with the colour of the paper, as if nothing was ever there. */
+    private fun patch(canvas: Canvas, s: Stroke) {
+        if (s.points.size < 3) return
+        val path = Path().apply {
+            moveTo(s.points[0].x, s.points[0].y)
+            for (i in 1 until s.points.size) lineTo(s.points[i].x, s.points[i].y)
+            close()
+        }
+        paint.color = s.color or 0xFF000000.toInt()
+        // the outline too, so no thin line of the old page shows along the edge
+        paint.style = Paint.Style.FILL_AND_STROKE
+        paint.strokeWidth = 2f
+        canvas.drawPath(path, paint)
+        paint.style = Paint.Style.FILL
     }
 
     private fun cover(canvas: Canvas, s: Stroke, revealed: Boolean) {
