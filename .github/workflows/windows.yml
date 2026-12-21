@@ -1,0 +1,23 @@
+name: Build Windows
+on: [push, workflow_dispatch]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      # runs without installing: a folder with Qalam.exe inside
+      - run: gradle :desktop:createDistributable --no-daemon
+      - uses: actions/upload-artifact@v4
+        with: { name: qalam-windows-portable, path: desktop/build/compose/binaries/main/app/Qalam }
+      # an installer too, when the machine can make one
+      - run: gradle :desktop:packageMsi --no-daemon
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qalam-windows-installer
+          path: desktop/build/compose/binaries/main/msi/*.msi
+          if-no-files-found: ignore
