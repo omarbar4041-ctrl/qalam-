@@ -44,13 +44,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-/** The bright red of the platforms pen; it takes the place of the dull dark red of earlier versions. */
-const val VIVID_RED = 0xFFD90D12.toInt()
+/** The rich red of the platforms pen; it takes the place of the reds of earlier versions. */
+const val VIVID_RED = 0xFFBC0A14.toInt()
 
-fun vivid(color: Int) = if (color == 0xFF8B0F1A.toInt()) VIVID_RED else color
+fun vivid(color: Int) = if (color == 0xFF8B0F1A.toInt() || color == 0xFFD90D12.toInt()) VIVID_RED else color
 
 private val defaults = listOf(
-    0xFFD90D12, 0xFF000000, 0xFF0066FF, 0xFFFF1744, 0xFF00C853, 0xFFFFD600, 0xFFFF6D00, 0xFFAA00FF, 0xFFFFFFFF,
+    0xFFBC0A14, 0xFF000000, 0xFF0066FF, 0xFFFF1744, 0xFF00C853, 0xFFFFD600, 0xFFFF6D00, 0xFFAA00FF, 0xFFFFFFFF,
 ).map { it.toInt() }
 
 private val highlighterDefaults = listOf(

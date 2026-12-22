@@ -298,18 +298,32 @@ class Renderer {
 
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
     /**
-     * The platforms pen, as on the teachers' screens: an even, solid line with round ends.
-     * Pressure changes the width only a little, with no thin start and no blob at the end.
+     * The platforms pen, as on the teachers' screens: liquid ink whose strokes going down are fuller
+     * than strokes going across, which swells with pressure and gathers a small drop where it stops.
      */
     private fun teacher(canvas: Canvas, width: Float, points: List<Point>) {
-        fun wantedAt(p: Point) = width * 0.8f * (0.92f + p.pressure * 0.16f)
-        // the width starts from the first few samples together, so one light touch does not thin the start
-        var smooth = points.take(6).map { wantedAt(it) }.average().toFloat()
-        for (i in 1 until points.size) {
+        val n = points.size
+        val travelled = FloatArray(n)
+        for (i in 1 until n) travelled[i] = travelled[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+        val total = travelled[n - 1]
+        fun wanted(i: Int): Float {
             val a = points[i - 1]
             val b = points[i]
-            smooth = smooth * 0.94f + wantedAt(b) * 0.06f
-            paint.strokeWidth = smooth
+            val length = travelled[i] - travelled[i - 1]
+            val down = if (length > 0.01f) kotlin.math.abs(b.y - a.y) / length else 0.5f
+            return width * 0.8f * (0.75f + b.pressure * 0.5f) * (0.82f + 0.36f * down)
+        }
+        // no thin start: the width begins from the first stretch of the stroke taken together
+        val first = minOf(n - 1, 6)
+        var smooth = (1..first).map { wanted(it) }.average().toFloat()
+        for (i in 1 until n) {
+            val a = points[i - 1]
+            val b = points[i]
+            smooth = smooth * 0.8f + wanted(i) * 0.2f
+            // the drop is added when the pen lifts, and only to a stroke long enough to carry it
+            val left = total - travelled[i]
+            val drop = if (live || total < 16f || left >= 7f) 1f else 1f + 0.16f * (1f - left / 7f)
+            paint.strokeWidth = smooth * drop
             canvas.drawLine(a.x, a.y, b.x, b.y, paint)
         }
     }
