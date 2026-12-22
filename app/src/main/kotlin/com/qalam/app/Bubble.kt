@@ -55,13 +55,15 @@ fun BoxScope.Bubble(
     /** Which circle is open (0: none), shared by both circles so that opening one closes the other. */
     openSlot: Int = 0, onOpenSlot: (Int) -> Unit = {},
     home: Offset = Offset(0.94f, 0.5f),
+    /** The colour each pen last wrote with. */
+    penColor: (Tool) -> Color = { color },
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     // the real size of the screen area, so a thrown circle bounces exactly at its edges
     BoxWithConstraints(Modifier.fillMaxSize()) {
         BubbleBody(
             constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(),
             tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull,
-            mode, openSlot, onOpenSlot, home,
+            mode, openSlot, onOpenSlot, home, penColor,
         )
     }
 }
@@ -79,7 +81,7 @@ private fun BoxScope.BubbleBody(
     start: Offset, moved: (Offset) -> Unit,
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
     full: Boolean, onFull: () -> Unit,
-    mode: Int, openSlot: Int, onOpenSlot: (Int) -> Unit, home: Offset,
+    mode: Int, openSlot: Int, onOpenSlot: (Int) -> Unit, home: Offset, penColor: (Tool) -> Color,
 ) {
     val density = LocalDensity.current
     var frac by remember {
@@ -180,7 +182,7 @@ private fun BoxScope.BubbleBody(
                 val chosen = !erasing && kind == tool
                 // the chosen pen wears the colour it writes with, so the two circles always agree
                 Item(fan(reach, i, pens), 38.dp, chosen, if (chosen && mode == 1) color else BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
-                    Icon(icon, name, Modifier.size(22.dp), tint = when {
+                    InkIcon(icon, name, Modifier.size(24.dp), ink = if (chosen && mode == 1) null else penColor(kind), tint = when {
                         chosen && mode == 1 -> if (color.luminance() > 0.55f) Color.Black else Color.White
                         chosen -> Accent
                         else -> BarContent

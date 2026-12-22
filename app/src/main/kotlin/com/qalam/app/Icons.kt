@@ -1,5 +1,10 @@
 package com.qalam.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -19,8 +24,26 @@ object Icons {
     val ballpoint = icon("ballpoint", "M16 3 L21 8 L9 20 L4 21 L5 16 Z M14 5 L19 10")
     val pencil = icon("pencil", "M8 3 L16 3 L16 16 L12 22 L8 16 Z M8 7 L16 7 M8 16 L16 16")
     val calligraphy = icon("calligraphy", "M5 19 L15 4 L20 7 L10 22 Z M5 19 L4 22 L10 22")
-    val highlighter = icon("highlighter", "M9 3 L15 3 L15 11 L12 15 L9 11 Z M9 7 L15 7 M12 15 L12 17 M4 21 L20 21")
-    val eraser = icon("eraser", "M5 8 L19 8 C20.1 8 21 8.9 21 10 L21 14 C21 15.1 20.1 16 19 16 L5 16 C3.9 16 3 15.1 3 14 L3 10 C3 8.9 3.9 8 5 8 Z M9 8 L9 16 M6 20 L8 20 M11 20 L18 20")
+    // the familiar slanted marker with its chisel tip, and the familiar tilted block eraser
+    val highlighter = icon("highlighter", "M15 2.5 L20.5 8 L12.5 16 L7 10.5 Z M7 10.5 L6 14.5 L8.5 17 L12.5 16 M6 14.5 L4 18 L6.5 18.5 L8.5 17")
+    val eraser = icon("eraser", "M14.5 4 L21 10.5 L12 19.5 L7.5 19.5 L3 15 C2.5 14.5 2.5 14 3 13.5 Z M8.5 9 L15.5 16 M12 19.5 L21 19.5")
+
+    private fun filled(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
+        pathData = addPathNodes(path), fill = SolidColor(Color.Black),
+    ).build()
+
+    /** The part of each pen that wears the colour it writes with, drawn under its outline. */
+    private val fills by lazy {
+        mapOf(
+            ink to filled("inkFill", "M12 3 L18 12 L14 17 L10 17 L6 12 Z"),
+            ballpoint to filled("ballpointFill", "M16 3 L21 8 L9 20 L4 21 L5 16 Z"),
+            pencil to filled("pencilFill", "M8 3 L16 3 L16 16 L12 22 L8 16 Z"),
+            calligraphy to filled("calligraphyFill", "M5 19 L15 4 L20 7 L10 22 Z"),
+            highlighter to filled("highlighterFill", "M15 2.5 L20.5 8 L12.5 16 L7 10.5 Z M6 14.5 L8.5 17 L6.5 18.5 L4 18 Z M3 20.5 L21 20.5 L21 23.5 L3 23.5 Z"),
+        )
+    }
+
+    fun fillOf(icon: ImageVector): ImageVector? = fills[icon]
     val lasso = icon("lasso", "M12 4 C18 4 21 7 21 10 C21 14 16 16 11 16 C6 16 3 13 3 10 C3 7 6 4 12 4 Z M7 15 C5 17 8 19 7 22")
     val shapes = icon("shapes", "M3 13 L11 13 L11 21 L3 21 Z M17 13 C19 13 21 15 21 17 C21 19 19 21 17 21 C15 21 13 19 13 17 C13 15 15 13 17 13 Z M12 3 L16 10 L8 10 Z")
     val undo = icon("undo", "M9 5 L4 10 L9 15 M4 10 L15 10 C22 10 22 20 15 20 L11 20")
@@ -39,4 +62,12 @@ object Icons {
     val more = icon("more", "M12 5 L12 5.1 M12 12 L12 12.1 M12 19 L12 19.1")
     val settings = icon("settings", "M4 7 L20 7 M4 17 L20 17 M9 4 L9 10 M15 14 L15 20")
     val plus = icon("plus", "M12 5 L12 19 M5 12 L19 12")
+}
+
+/** An icon whose pen part is filled with [ink]; the outline keeps [tint], so even black ink shows on a dark bar. */
+@Composable
+fun InkIcon(icon: ImageVector, name: String?, modifier: Modifier, tint: Color, ink: Color?) = Box(modifier) {
+    val fill = Icons.fillOf(icon)
+    if (ink != null && fill != null) Icon(fill, null, Modifier.fillMaxSize(), tint = ink.copy(alpha = 1f))
+    Icon(icon, name, Modifier.fillMaxSize(), tint = tint)
 }

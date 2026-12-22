@@ -364,6 +364,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var showAi by remember { mutableStateOf(false) }
     var aiSettings by remember { mutableStateOf(false) }
     var wiping by remember { mutableStateOf(false) }
+    // the colour each pen last wrote with, shown on its icon
+    fun colorOf(t: Tool) = if (t == tool) color else toolColors[t] ?: color
     fun selectTool(t: Tool) {
         toolColors[tool] = color
         toolWidths[tool] = width
@@ -463,7 +465,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 when (id) {
                                     "PEN" -> if (id !in hidden) Box {
                                         val on = drawing && tool != Tool.HIGHLIGHTER
-                                        ToolIcon(penIcon(penKind), "القلم", on, dot = if (on) color else null,
+                                        ToolIcon(penIcon(penKind), "القلم", on, ink = colorOf(penKind),
                                             onLongClick = { askHide = id to "القلم" }) { pen(penKind) }
                                         DropdownMenu(options && !erasing && tool != Tool.HIGHLIGHTER, { options = false }) {
                                             Column(Modifier.width(300.dp).padding(horizontal = 16.dp)) {
@@ -481,7 +483,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     }
                                     "HIGHLIGHTER" -> if (id !in hidden) Box {
                                         val on = drawing && tool == Tool.HIGHLIGHTER
-                                        ToolIcon(Icons.highlighter, "هايلايتر", on, dot = if (on) color else null,
+                                        ToolIcon(Icons.highlighter, "هايلايتر", on, ink = colorOf(Tool.HIGHLIGHTER),
                                             onLongClick = { askHide = id to "هايلايتر" }) { pen(Tool.HIGHLIGHTER) }
                                         DropdownMenu(options && !erasing && tool == Tool.HIGHLIGHTER, { options = false }) {
                                             Column(Modifier.width(300.dp).padding(horizontal = 16.dp)) {
@@ -904,7 +906,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
                     { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
                     full, { full = !full },
-                    mode = 1, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
+                    penColor = ::colorOf, mode = 1, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
                 )
                 Bubble(
                     tool, erasing, color, bubbleColors, bubbleTools,
@@ -913,7 +915,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     { prefs.edit().putFloat("bcx", it.x).putFloat("bcy", it.y).apply() },
                     { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
                     full, { full = !full },
-                    mode = 2, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it }, home = Offset(0.94f, 0.76f),
+                    penColor = ::colorOf, mode = 2, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it }, home = Offset(0.94f, 0.76f),
                 )
             } else Bubble(
                 tool, erasing, color, bubbleColors, bubbleTools,
@@ -922,7 +924,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
                 { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
                 full, { full = !full },
-                openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
+                penColor = ::colorOf, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
             )
         }
         if (pointerOn) ReadingPointer()
@@ -1015,7 +1017,7 @@ private fun Pill(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ToolIcon(
-    icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, dot: Color? = null,
+    icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, ink: Color? = null,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
     Modifier.size(34.dp).padding(2.dp).clip(RoundedCornerShape(if (Ui.classic) 12.dp else 16.dp))
@@ -1023,10 +1025,7 @@ private fun ToolIcon(
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {
-    Icon(icon, name, Modifier.size(21.dp), tint = if (selected) (if (Ui.classic) BarColor else Accent) else BarContent.copy(alpha = if (enabled) 1f else 0.35f))
-    if (dot != null && !Ui.classic) {
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(9.dp).background(dot, CircleShape).border(1.5.dp, Color.White, CircleShape))
-    }
+    InkIcon(icon, name, Modifier.size(23.dp), if (selected) (if (Ui.classic) BarColor else Accent) else BarContent.copy(alpha = if (enabled) 1f else 0.35f), ink)
 }
 
 @Composable

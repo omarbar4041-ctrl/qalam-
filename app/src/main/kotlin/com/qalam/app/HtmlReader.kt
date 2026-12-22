@@ -289,6 +289,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                 { color = it; if (mode == WebMode.ERASE || mode == WebMode.BROWSE) mode = WebMode.PEN },
                 { picking = true },
                 full, { full = !full },
+                penColor = { color },
             )
         }
     }
