@@ -20,6 +20,17 @@ class ScribbleTest {
         assertFalse(Scribble.isScribble(zigzag, durationMs = 2000))
     }
 
+    @Test fun aFastLetterWithTeethStays() {
+        val three = path(100f to 0f, 80f to 30f, 60f to 0f, 45f to 25f, 30f to 0f, 30f to 90f)
+        assertFalse(Scribble.isScribble(three, durationMs = 100))
+        // two turns, as in a fast Z
+        assertFalse(Scribble.isScribble(path(0f to 0f, 100f to 0f, 0f to 60f, 100f to 60f), durationMs = 100))
+    }
+
+    @Test fun aSmallMarkOnTheScreenIsNotAScribble() {
+        assertFalse(Scribble.isScribble(zigzag, durationMs = 100, dpPerUnit = 0.3f))
+    }
+
     @Test fun levelChangesTheSpeedNeeded() {
         // about 380 units in 0.6 seconds
         assertTrue(Scribble.isScribble(zigzag, durationMs = 600, level = 2))

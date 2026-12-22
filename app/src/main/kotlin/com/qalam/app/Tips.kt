@@ -69,7 +69,7 @@ class TipSettings(context: Context) {
     }
 }
 
-private const val TOUCHES = 6
+private const val TOUCHES = 10
 
 /** Teaches the two ends by touching with each a few times, then chooses what each one does. */
 @OptIn(ExperimentalComposeUiApi::class)

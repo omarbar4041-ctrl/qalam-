@@ -4,6 +4,16 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 
 object Curve {
+    /** The pen turns by more than about 60 degrees at [p]. */
+    private fun sharp(a: Point, p: Point, b: Point): Boolean {
+        val ux = p.x - a.x
+        val uy = p.y - a.y
+        val vx = b.x - p.x
+        val vy = b.y - p.y
+        val lengths = hypot(ux, uy) * hypot(vx, vy)
+        return lengths > 0f && (ux * vx + uy * vy) / lengths < 0.5f
+    }
+
     /** Averages out hand shake; long shape edges and both ends stay where they are. */
     fun steady(points: List<Point>, longest: Float = 14f): List<Point> {
         if (points.size < 3) return points
@@ -11,6 +21,8 @@ object Curve {
             val a = points.getOrNull(i - 1)
             val b = points.getOrNull(i + 1)
             if (a == null || b == null || hypot(p.x - a.x, p.y - a.y) > longest || hypot(p.x - b.x, p.y - b.y) > longest) p
+            // the tip of a tooth (س, ٣, a tick) is meant to be sharp
+            else if (sharp(a, p, b)) p
             else p.copy(x = (a.x + 2 * p.x + b.x) / 4, y = (a.y + 2 * p.y + b.y) / 4)
         }
     }

@@ -30,8 +30,9 @@ object Scribble {
         // average speed on the screen, in dp per second (level 0 needs the fastest hand)
         val minSpeed = when (level) { 0 -> 1200f; 1 -> 800f; else -> 500f }
         val speed = length * dpPerUnit * 1000f / durationMs
-        // two turns only rule out a fast straight line or a single loop
-        return speed >= minSpeed && turns(points).size >= 2 && length > size * 2.1f
+        // letters like ٣ and س turn twice when written fast, so scratching out takes three turns,
+        // and something as small as a letter on the screen is never a scratch
+        return speed >= minSpeed && size * dpPerUnit >= 48f && turns(points).size >= 3 && length > size * 2.8f
     }
 
     /** Indices of the points where the pen turned back along the longer side. */

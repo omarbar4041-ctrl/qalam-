@@ -154,6 +154,7 @@ class InkView(
     var lassoBox = false
     private var holdAnchor: Point? = null
     private var holdAt = 0L
+    private var holdStart = 0L
     /** When the pen really started to move, for measuring how fast a scribble is. */
     private var moveStart = 0L
     private var pendingBg = false
@@ -1385,6 +1386,7 @@ class InkView(
         enterNeighbor(e, index)
         holdAnchor = null
         holdAt = SystemClock.uptimeMillis()
+        holdStart = e.eventTime
         moveStart = 0L
         val current = page ?: return
         penId = e.getPointerId(index)
@@ -1415,7 +1417,8 @@ class InkView(
             if (special == Special.LASSO && !moving && !resizing) clearSelection()
         } else {
             liveTool = tool
-            smoother = Smoother(if (sensitive) 0f else smoothing)
+            // the lag allowed is the same on the screen at any zoom, so zoomed-out small writing keeps its shape
+            smoother = Smoother(if (sensitive) 0f else smoothing, maxLag = 1.5f / zoom.coerceAtLeast(1f))
         }
         addSample(point(e, index), e.eventTime)
     }
@@ -1454,7 +1457,7 @@ class InkView(
             // at touch-down the direction is only noise, so predict once the pen has really moved
             val first = livePoints[0]
             predicted = if (livePoints.size < 5 || hypot(p.x - first.x, p.y - first.y) < 10f / scale) null
-            else lastRaw?.let { Predictor.predict(it, lastTime, p, time, maxDistance = 20f / zoom) }
+            else lastRaw?.let { Predictor.predict(it, lastTime, p, time, maxDistance = 9f / zoom) }
         }
         lastRaw = p
         lastTime = time
@@ -1541,6 +1544,8 @@ class InkView(
     }
 
     private fun finishPen(cancelled: Boolean) {
+        // a palm coming down right after writing with a finger-type pen must not count as a wipe either
+        if (!cancelled && penIsFinger && handRadius == 0f && eraseSession == null) penLiftedAt = lastTime
         val current = page
         val session = eraseSession
         var appended: Stroke? = null
@@ -1760,6 +1765,21 @@ class InkView(
         } else offY.coerceIn(height - h - down, up)
     }
 
+    /** The line under way is long enough, in time or distance, not to be the start of a pinch. */
+    private fun travelled(e: MotionEvent): Boolean {
+        val first = livePoints.firstOrNull() ?: return false
+        val last = livePoints.last()
+        return e.eventTime - holdStart > 250 ||
+            hypot(last.x - first.x, last.y - first.y) * scale > 24f * resources.displayMetrics.density
+    }
+
+    /** No hand moves a pen this far in a couple of frames. */
+    private fun jumped(p: Point, time: Long): Boolean {
+        val from = lastRaw ?: return false
+        return eraseSession == null && gestureSpecial == Special.NONE && time - lastTime < 25 &&
+            hypot(p.x - from.x, p.y - from.y) * scale > 140f * resources.displayMetrics.density
+    }
+
     private fun isStylus(e: MotionEvent, i: Int) =
         e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
 
@@ -1796,6 +1816,16 @@ class InkView(
                     onTip(tip)
                     requestUnbufferedDispatch(e)
                     startPen(e, index)
+                } else if (busy && penIsFinger && !isStylus(e, index) && handRadius == 0f &&
+                    (travelled(e) || e.getTouchMajor(index) / resources.displayMetrics.density >= handSize)
+                ) {
+                    // the side of the hand touching while a line is being written must not cancel it
+                } else if (handRadius > 0f && !handMoved && !isStylus(e, index) && fingerDraws &&
+                    e.getTouchMajor(index) / resources.displayMetrics.density < handSize
+                ) {
+                    // the hand rested first and the pen came after it: write with the pen
+                    finishPen(cancelled = true)
+                    startPen(e, index)
                 } else if (handRadius > 0f && !isStylus(e, index)) {
                     // more knuckles touching: keep wiping with the first one
                 } else if (isHand(e, index) && !busy) {
@@ -1821,8 +1851,13 @@ class InkView(
                         handMoved = hypot(e.getX(i) - handX, e.getY(i) - handY) > 20f * resources.displayMetrics.density
                     }
                     if (i >= 0 && (handRadius == 0f || handMoved)) {
-                        for (h in 0 until e.historySize) addSample(point(e, i, h), e.getHistoricalEventTime(h))
-                        addSample(point(e, i), e.eventTime)
+                        for (h in 0 until e.historySize) {
+                            if (jumped(point(e, i, h), e.getHistoricalEventTime(h))) break
+                            addSample(point(e, i, h), e.getHistoricalEventTime(h))
+                        }
+                        // a touch that leaps across the screen is another contact: end the line where it was
+                        if (jumped(point(e, i), e.eventTime)) finishPen(cancelled = false)
+                        else addSample(point(e, i), e.eventTime)
                         invalidate()
                     }
                 } else if (gesture && e.pointerCount == 1 && maxFingers == 1 && isHand(e, 0)) {
