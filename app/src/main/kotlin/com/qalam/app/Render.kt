@@ -299,7 +299,7 @@ class Renderer {
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
     /**
      * The platforms pen, as on the teachers' screens: liquid ink whose strokes going down are fuller
-     * than strokes going across, which swells with pressure and gathers a small drop where it stops.
+     * than strokes going across, which swells with pressure and is finer at both ends.
      */
     private fun teacher(canvas: Canvas, width: Float, points: List<Point>) {
         val n = points.size
@@ -311,7 +311,7 @@ class Renderer {
             val b = points[i]
             val length = travelled[i] - travelled[i - 1]
             val down = if (length > 0.01f) kotlin.math.abs(b.y - a.y) / length else 0.5f
-            return width * 0.8f * (0.75f + b.pressure * 0.5f) * (0.82f + 0.36f * down)
+            return width * 1.1f * (0.75f + b.pressure * 0.5f) * (0.88f + 0.24f * down)
         }
         // no thin start: the width begins from the first stretch of the stroke taken together
         val first = minOf(n - 1, 6)
@@ -320,10 +320,12 @@ class Renderer {
             val a = points[i - 1]
             val b = points[i]
             smooth = smooth * 0.8f + wanted(i) * 0.2f
-            // the drop is added when the pen lifts, and only to a stroke long enough to carry it
-            val left = total - travelled[i]
-            val drop = if (live || total < 16f || left >= 7f) 1f else 1f + 0.16f * (1f - left / 7f)
-            paint.strokeWidth = smooth * drop
+            // both ends carry less ink: the line narrows towards its tips, over a shorter stretch on a short stroke
+            val reach = minOf(10f, total * 0.3f).coerceAtLeast(0.01f)
+            fun thin(from: Float) = 0.55f + 0.45f * (from / reach).coerceIn(0f, 1f)
+            val head = thin(travelled[i] - (travelled[i] - travelled[i - 1]) / 2)
+            val tail = if (live) 1f else thin(total - travelled[i] + (travelled[i] - travelled[i - 1]) / 2)
+            paint.strokeWidth = smooth * minOf(head, tail)
             canvas.drawLine(a.x, a.y, b.x, b.y, paint)
         }
     }
