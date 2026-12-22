@@ -1,5 +1,9 @@
 package com.qalam.app
 
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import android.content.SharedPreferences
 import android.graphics.*
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
@@ -84,8 +88,27 @@ fun frameOf(info: PageInfo, strokes: List<Stroke>): RectF {
     return RectF(l, t, r, b)
 }
 
-/** Thickness of the platforms pen compared with the chosen size. */
-private const val TEACHER_BODY = 1.1f
+/** The shape of the platforms pen, set by eye on the device until it matches what the teacher wants. */
+object PenTune {
+    var body by mutableFloatStateOf(1.1f) // thickness compared with the chosen size
+    var tip by mutableFloatStateOf(0.55f) // thickness at the two ends: under 1 finer, over 1 a drop of ink
+    var reach by mutableFloatStateOf(10f) // how long each end is
+    var pressure by mutableFloatStateOf(0f) // how much pressing harder thickens the line
+    var down by mutableFloatStateOf(0f) // how much fuller strokes going down are than strokes going across
+
+    fun load(prefs: SharedPreferences) {
+        body = prefs.getFloat("penBody", 1.1f)
+        tip = prefs.getFloat("penTip", 0.55f)
+        reach = prefs.getFloat("penReach", 10f)
+        pressure = prefs.getFloat("penPressure", 0f)
+        down = prefs.getFloat("penDown", 0f)
+    }
+
+    fun save(prefs: SharedPreferences) = prefs.edit().putFloat("penBody", body).putFloat("penTip", tip)
+        .putFloat("penReach", reach).putFloat("penPressure", pressure).putFloat("penDown", down).apply()
+
+    fun reset() { body = 1.1f; tip = 0.55f; reach = 10f; pressure = 0f; down = 0f }
+}
 
 /** Draws in page coordinates. Not thread safe: use one instance per thread. */
 class Renderer {
@@ -312,20 +335,26 @@ class Renderer {
         val travelled = FloatArray(n)
         for (i in 1 until n) travelled[i] = travelled[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
         val total = travelled[n - 1]
-        val body = width * TEACHER_BODY
+        val body = width * PenTune.body
         tipWidth = body
         // the tips are narrower; a dot or a very short mark stays full
-        val reach = if (total < 6f) 0f else minOf(maxOf(10f, body * 1.5f), total * 0.3f)
+        val reach = if (total < 6f) 0f else minOf(PenTune.reach * maxOf(1f, body / 7f), total * 0.3f)
         fun widthAt(at: Float): Float {
             if (reach <= 0f) return body
             // while the pen is down the far end is still being written, so only the start is narrowed
             val fromEnd = if (live) reach else total - at
             val t = (minOf(at, fromEnd) / reach).coerceIn(0f, 1f)
-            return body * (0.55f + 0.45f * t * (2f - t))
+            return body * (PenTune.tip + (1f - PenTune.tip) * t * (2f - t))
         }
+        // pressure and direction change the line only gradually, so it never jumps in the middle of a stroke
+        var swell = 1f
         for (i in 1 until n) {
             val a = points[i - 1]
             val b = points[i]
+            val step = travelled[i] - travelled[i - 1]
+            val goingDown = if (step > 0.01f) kotlin.math.abs(b.y - a.y) / step else 0.5f
+            val wanted = (1f + PenTune.pressure * (b.pressure - 0.6f)) * (1f + PenTune.down * (goingDown - 0.5f))
+            swell += (wanted - swell) * 0.12f
             val from = travelled[i - 1]
             val length = travelled[i] - from
             val inTip = from < reach || (!live && travelled[i] > total - reach)
@@ -334,7 +363,7 @@ class Renderer {
             for (k in 0 until pieces) {
                 val s = k.toFloat() / pieces
                 val e = (k + 1f) / pieces
-                paint.strokeWidth = widthAt(from + length * (s + e) / 2)
+                paint.strokeWidth = widthAt(from + length * (s + e) / 2) * swell
                 canvas.drawLine(a.x + (b.x - a.x) * s, a.y + (b.y - a.y) * s,
                     a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e, paint)
             }
@@ -393,7 +422,7 @@ class Renderer {
         }
         if (points.size == 1) {
             paint.style = Paint.Style.FILL
-            val dot = if (tool == Tool.TEACHER) width * TEACHER_BODY else widthAt(points[0])
+            val dot = if (tool == Tool.TEACHER) width * PenTune.body else widthAt(points[0])
             if (tool == Tool.TEACHER) tipWidth = dot
             canvas.drawCircle(points[0].x, points[0].y, dot / 2, paint)
             return

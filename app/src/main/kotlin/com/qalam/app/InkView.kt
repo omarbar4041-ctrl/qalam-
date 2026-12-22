@@ -391,6 +391,11 @@ class InkView(
     var tipsOn = false
     var tipThin = 0f
     var tipThick = 0f
+    var tipBySize = false
+    /** The end taken to be writing now, and how wide it has shown itself so far. */
+    private var tipNow = -1
+    private var tipPeak = 0f
+    private var tipLooks = 0
     /** Sets this view up for the end that touched, before its stroke begins. */
     var onTip: (Int) -> Unit = {}
     /** Contact size (dp) above which a touch counts as the back of the hand. */
@@ -1631,6 +1636,9 @@ class InkView(
     }
 
     /** Reads the pages again after their files were changed from outside this view. */
+    /** Draws everything again after the look of a pen was changed. */
+    fun restyle() = refresh()
+
     fun reload() {
         if (busy) finishPen(cancelled = true)
         nbCache.clear()
@@ -1765,6 +1773,24 @@ class InkView(
         } else offY.coerceIn(height - h - down, up)
     }
 
+    /** The wide end often shows its width only after it has settled: take the stroke over to it then. */
+    private fun lookAgain(e: MotionEvent, i: Int) {
+        tipLooks++
+        tipPeak = maxOf(tipPeak, widestOf(e, i, resources.displayMetrics.density, tipBySize))
+        val tip = tipFor(tipPeak, tipThin, tipThick)
+        if (tip < 0 || tip == tipNow) return
+        tipNow = tip
+        val written = livePoints.toList()
+        if (eraseSession != null) cacheDirty = true
+        finishPen(cancelled = true)
+        onTip(tip)
+        startPen(e, i)
+        if (eraseSession == null && gestureSpecial == Special.NONE && written.isNotEmpty()) {
+            livePoints.clear()
+            livePoints.addAll(written)
+        }
+    }
+
     /** The line under way is long enough, in time or distance, not to be the start of a pinch. */
     private fun travelled(e: MotionEvent): Boolean {
         val first = livePoints.firstOrNull() ?: return false
@@ -1810,8 +1836,11 @@ class InkView(
                     gestureStart = e.eventTime
                 }
                 val tip = if (tipsOn && !busy && !gesture && e.pointerCount == 1 && !isStylus(e, index)) {
-                    tipFor(contactOf(e, index, resources.displayMetrics.density), tipThin, tipThick)
+                    tipPeak = contactOf(e, index, resources.displayMetrics.density, tipBySize)
+                    tipFor(tipPeak, tipThin, tipThick)
                 } else -1
+                tipNow = tip
+                tipLooks = 0
                 if (tip >= 0) {
                     onTip(tip)
                     requestUnbufferedDispatch(e)
@@ -1850,6 +1879,7 @@ class InkView(
                         // nothing is erased until the hand really wipes
                         handMoved = hypot(e.getX(i) - handX, e.getY(i) - handY) > 20f * resources.displayMetrics.density
                     }
+                    if (i >= 0 && handRadius == 0f && tipNow >= 0 && tipLooks < 8) lookAgain(e, i)
                     if (i >= 0 && (handRadius == 0f || handMoved)) {
                         for (h in 0 until e.historySize) {
                             if (jumped(point(e, i, h), e.getHistoricalEventTime(h))) break

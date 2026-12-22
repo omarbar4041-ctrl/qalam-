@@ -46,6 +46,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PenTune.load(getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE))
         CrashLog.install(this)
         runCatching { useFastestRefreshRate() }
         val screenEvents = android.content.IntentFilter().apply {
@@ -273,6 +274,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val tipsContext = LocalContext.current
     val tips = remember { TipSettings(tipsContext) }
     var tipsOpen by remember { mutableStateOf(false) }
+    var tuneOpen by remember { mutableStateOf(false) }
     var sensitive by remember { mutableStateOf(prefs.getBoolean("sensitive", false)) }
     LaunchedEffect(sensitive) { prefs.edit().putBoolean("sensitive", sensitive).apply() }
     var glide by remember { mutableStateOf(prefs.getBoolean("glide", false)) }
@@ -702,6 +704,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SectionTitle("الكتابة والمسح")
                     SwitchRow("الكتابة بالإصبع", finger) { finger = it }
                     ActionRow("القلم ذو السنّين: عرّف السنّ الرفيع والغليظ", close { tipsOpen = true })
+                    ActionRow("ظبط شكل قلم المنصات (لحد ما يبقى زي الفيديو)", close { tuneOpen = true; selectTool(Tool.TEACHER); erasing = false; special = Special.NONE })
                     Text("المسح بالشخبطة (لا يعمل مع الهايلايتر)", Modifier.padding(top = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                         Choice("إيقاف", !scribble) { scribble = false }
@@ -834,6 +837,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 it.tipsOn = tips.on
                 it.tipThin = tips.thin
                 it.tipThick = tips.thick
+                it.tipBySize = tips.bySize
                 val surface = it
                 it.onTip = { which ->
                     val use = tips.use(which)
@@ -993,6 +997,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         }
         // with the bar put away a very small button stays: move it anywhere, press it to bring the bar back
         if ((full || quiet) && !presenting) TinyButton { full = false; quiet = false }
+        if (tuneOpen) PenTunePanel(
+            Modifier.align(Alignment.BottomCenter),
+            changed = { view?.restyle(); sheet?.restyle() },
+        ) { PenTune.save(prefs); tuneOpen = false }
         if (pointerOn) ReadingPointer()
         if (markMode) MarkOverlay { markMode = false }
         if (quiet) Box(

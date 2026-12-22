@@ -23,13 +23,25 @@ import com.qalam.app.core.Tool
 import kotlin.math.abs
 import kotlin.math.ln
 
-/** How wide a touch is, in the device's own units; some screens report the area and not the length. */
-fun contactOf(e: MotionEvent, i: Int, density: Float): Float =
-    if (e.getTouchMajor(i) > 0f) e.getTouchMajor(i) / density else e.getSize(i) * 1000f
+/**
+ * How wide a touch is. Screens report it in two ways, the length of the contact or a "size" figure,
+ * and on each device one of them tells the two ends apart better than the other.
+ */
+fun contactOf(e: MotionEvent, i: Int, density: Float, bySize: Boolean): Float =
+    if (bySize) e.getSize(i) * 1000f else e.getTouchMajor(i) / density
+
+/** The widest the contact has been within this event: a touch is narrow as it lands and settles a moment later. */
+fun widestOf(e: MotionEvent, i: Int, density: Float, bySize: Boolean): Float {
+    var most = contactOf(e, i, density, bySize)
+    for (h in 0 until e.historySize) {
+        most = maxOf(most, if (bySize) e.getHistoricalSize(i, h) * 1000f else e.getHistoricalTouchMajor(i, h) / density)
+    }
+    return most
+}
 
 /** Which end touched: 0 thin, 1 thick, -1 neither (far wider than the thick end, so a hand). */
 fun tipFor(contact: Float, thin: Float, thick: Float): Int = when {
-    contact <= 0f || contact > thick * 1.7f -> -1
+    contact <= 0f || contact > thick * 2.2f -> -1
     abs(ln(contact / thin)) <= abs(ln(contact / thick)) -> 0
     else -> 1
 }
@@ -42,6 +54,8 @@ class TipSettings(context: Context) {
     var thin by mutableFloatStateOf(prefs.getFloat("tipThin", 0f))
         private set
     var thick by mutableFloatStateOf(prefs.getFloat("tipThick", 0f))
+        private set
+    var bySize by mutableStateOf(prefs.getBoolean("tipBySize", false))
         private set
     private var switched by mutableStateOf(prefs.getBoolean("tipsOn", false))
     var on: Boolean
@@ -61,7 +75,9 @@ class TipSettings(context: Context) {
         prefs.edit().putString("tipTool$i", use.tool?.name ?: "ERASER").putInt("tipColor$i", use.color).apply()
     }
 
-    fun learn(thinSize: Float, thickSize: Float) {
+    fun learn(thinSize: Float, thickSize: Float, size: Boolean) {
+        bySize = size
+        prefs.edit().putBoolean("tipBySize", size).apply()
         thin = thinSize
         thick = thickSize
         prefs.edit().putFloat("tipThin", thinSize).putFloat("tipThick", thickSize).apply()
@@ -76,29 +92,37 @@ private const val TOUCHES = 10
 @Composable
 fun TipsDialog(tips: TipSettings, close: () -> Unit) {
     val density = LocalContext.current.resources.displayMetrics.density
-    val thinTouches = remember { mutableStateListOf<Float>() }
-    val thickTouches = remember { mutableStateListOf<Float>() }
+    // every touch is measured both ways
+    val thinTouches = remember { mutableStateListOf<Pair<Float, Float>>() }
+    val thickTouches = remember { mutableStateListOf<Pair<Float, Float>>() }
     var learning by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    val widest = remember { floatArrayOf(0f, 0f) }
 
     fun median(values: List<Float>) = values.sorted()[values.size / 2]
-    fun touched(size: Float) {
-        if (size <= 0f) {
-            message = "الشاشة لا ترسل حجم اللمسة، فلا يمكن التفريق بين السنّين على هذا الجهاز."
-            learning = false
-            return
+    fun finished() {
+        val results = listOf(false, true).map { size ->
+            val thin = thinTouches.map { if (size) it.second else it.first }
+            val thick = thickTouches.map { if (size) it.second else it.first }
+            val a = median(thin)
+            val b = median(thick)
+            // how many of the learning touches this measure would have told apart correctly
+            val edge = kotlin.math.sqrt(a * b)
+            val right = thin.count { it < edge } + thick.count { it >= edge }
+            Triple(size, a to b, if (a > 0f && b > a) right else 0)
         }
-        if (thinTouches.size < TOUCHES) thinTouches.add(size) else thickTouches.add(size)
-        if (thickTouches.size == TOUCHES) {
-            val thin = median(thinTouches)
-            val thick = median(thickTouches)
-            learning = false
-            if (thick >= thin * 1.2f) {
-                tips.learn(thin, thick)
-                message = "تم التعرف على السنّين."
-            } else message = "الشاشة ترى السنّين بنفس الحجم تقريباً (${"%.1f".format(thin)} و ${"%.1f".format(thick)}). " +
-                "جرّب مرة أخرى، وإن تكرر فالشاشة لا تستطيع التفريق بينهما."
-        }
+        val (size, ends, right) = results.maxWith(compareBy<Triple<Boolean, Pair<Float, Float>, Int>> { it.third }
+            .thenBy { if (it.second.first > 0f) it.second.second / it.second.first else 0f })
+        val numbers = results.joinToString(" | ") { "${"%.1f".format(it.second.first)} و ${"%.1f".format(it.second.second)} (${it.third}/${TOUCHES * 2})" }
+        learning = false
+        if (right >= TOUCHES * 2 * 3 / 4) {
+            tips.learn(ends.first, ends.second, size)
+            message = "تم التعرف على السنّين: $right من ${TOUCHES * 2} لمسة اتفرقت صح.\n$numbers"
+        } else message = "الشاشة بترى السنّين بحجم متقارب جداً. صوّر الأرقام دي وابعتها:\n$numbers"
+    }
+    fun touched(major: Float, size: Float) {
+        if (thinTouches.size < TOUCHES) thinTouches.add(major to size) else thickTouches.add(major to size)
+        if (thickTouches.size == TOUCHES) finished()
     }
 
     AlertDialog(
@@ -110,12 +134,15 @@ fun TipsDialog(tips: TipSettings, close: () -> Unit) {
                 if (learning) {
                     val thinStep = thinTouches.size < TOUCHES
                     val done = if (thinStep) thinTouches.size else thickTouches.size
-                    Text("المس المربع بالسنّ ${if (thinStep) "الرفيع" else "الغليظ"} كما تكتب عادة ($done من $TOUCHES)")
+                    Text("اكتب شرطة صغيرة في المربع بالسنّ ${if (thinStep) "الرفيع" else "الغليظ"} كما تكتب عادة ($done من $TOUCHES)")
                     Box(
                         Modifier.fillMaxWidth().height(220.dp)
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
                             .pointerInteropFilter { e ->
-                                if (e.actionMasked == MotionEvent.ACTION_DOWN) touched(contactOf(e, 0, density))
+                                if (e.actionMasked == MotionEvent.ACTION_DOWN) widest.fill(0f)
+                                widest[0] = maxOf(widest[0], widestOf(e, 0, density, false))
+                                widest[1] = maxOf(widest[1], widestOf(e, 0, density, true))
+                                if (e.actionMasked == MotionEvent.ACTION_UP) touched(widest[0], widest[1])
                                 true
                             },
                     )
