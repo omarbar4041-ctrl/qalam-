@@ -386,6 +386,12 @@ class InkView(
     var fingerDraws = false
     var scribbleErases = true
     var handErases = true
+    /** The two ends of a passive pen, told apart by how wide they touch. */
+    var tipsOn = false
+    var tipThin = 0f
+    var tipThick = 0f
+    /** Sets this view up for the end that touched, before its stroke begins. */
+    var onTip: (Int) -> Unit = {}
     /** Contact size (dp) above which a touch counts as the back of the hand. */
     var handSize = 36f
     var scribbleLevel = 1
@@ -1783,7 +1789,14 @@ class InkView(
                     travelled = 0f
                     gestureStart = e.eventTime
                 }
-                if (handRadius > 0f && !isStylus(e, index)) {
+                val tip = if (tipsOn && !busy && !gesture && e.pointerCount == 1 && !isStylus(e, index)) {
+                    tipFor(contactOf(e, index, resources.displayMetrics.density), tipThin, tipThick)
+                } else -1
+                if (tip >= 0) {
+                    onTip(tip)
+                    requestUnbufferedDispatch(e)
+                    startPen(e, index)
+                } else if (handRadius > 0f && !isStylus(e, index)) {
                     // more knuckles touching: keep wiping with the first one
                 } else if (isHand(e, index) && !busy) {
                     startHand(e, index)

@@ -47,14 +47,27 @@ import androidx.compose.ui.unit.dp
 /** The rich red of the platforms pen; it takes the place of the reds of earlier versions. */
 const val VIVID_RED = 0xFFBC0A14.toInt()
 
-fun vivid(color: Int) = if (color == 0xFF8B0F1A.toInt() || color == 0xFFD90D12.toInt()) VIVID_RED else color
+/** The colours of earlier versions, each with the calmer, professional one that takes its place. */
+private val newPenColors = mapOf(
+    0xFF8B0F1A to 0xFFBC0A14, 0xFFD90D12 to 0xFFBC0A14, 0xFF000000 to 0xFF1A1A1A, 0xFF0066FF to 0xFF0A5BD3,
+    0xFFFF1744 to 0xFFE53935, 0xFF00C853 to 0xFF1E8E3E, 0xFFFFD600 to 0xFFF5B400, 0xFFFF6D00 to 0xFFF57C00,
+    0xFFAA00FF to 0xFF7B1FA2,
+).entries.associate { it.key.toInt() to it.value.toInt() }
+
+private val newHighlighterColors = mapOf(
+    0xFFFFD600 to 0xFFFFE45C, 0xFF69F0AE to 0xFF8FE9C0, 0xFFFF80AB to 0xFFFF9EC4, 0xFFFFAB40 to 0xFFFFB866,
+    0xFF40C4FF to 0xFF7FD3F7, 0xFFEA80FC to 0xFFD3A6F5, 0xFFB2FF59 to 0xFFB5EC74,
+).entries.associate { it.key.toInt() to it.value.toInt() }
+
+fun vivid(color: Int, highlighter: Boolean = false) =
+    (if (highlighter) newHighlighterColors else newPenColors)[color] ?: color
 
 private val defaults = listOf(
-    0xFFBC0A14, 0xFF000000, 0xFF0066FF, 0xFFFF1744, 0xFF00C853, 0xFFFFD600, 0xFFFF6D00, 0xFFAA00FF, 0xFFFFFFFF,
+    0xFFBC0A14, 0xFF1A1A1A, 0xFF0A5BD3, 0xFFE53935, 0xFF1E8E3E, 0xFFF5B400, 0xFFF57C00, 0xFF7B1FA2, 0xFFFFFFFF,
 ).map { it.toInt() }
 
 private val highlighterDefaults = listOf(
-    0xFFFFD600, 0xFF69F0AE, 0xFFFF80AB, 0xFFFFAB40, 0xFF40C4FF, 0xFFEA80FC, 0xFFB2FF59,
+    0xFFFFE45C, 0xFF8FE9C0, 0xFFFF9EC4, 0xFFFFB866, 0xFF7FD3F7, 0xFFD3A6F5, 0xFFB5EC74,
 ).map { it.toInt() }
 
 /** Each kind of pen has its own colours; the three Arabic scripts share one set. Null is the shared set. */
@@ -82,12 +95,13 @@ class MyColors(context: Context) {
     private val read = HashMap<String, List<Int>>()
 
     private fun storeKey(key: String) = if (key.isEmpty()) "colors" else "colors_$key"
-    private fun parse(text: String?) = text?.split(',')?.mapNotNull { it.toIntOrNull()?.let(::vivid) }?.distinct()?.takeIf { it.isNotEmpty() }
+    private fun parse(text: String?, highlighter: Boolean = false) =
+        text?.split(',')?.mapNotNull { it.toIntOrNull()?.let { c -> vivid(c, highlighter) } }?.distinct()?.takeIf { it.isNotEmpty() }
     private fun defaultsFor(key: String) = if (key == "HIGHLIGHTER") highlighterDefaults else defaults
 
     /** A pen that has no colours of its own yet starts from the set the person already made. */
     private fun saved(key: String): List<Int> =
-        parse(prefs.getString(storeKey(key), null))
+        parse(prefs.getString(storeKey(key), null), key == "HIGHLIGHTER")
             ?: if (key == "HIGHLIGHTER") highlighterDefaults else parse(prefs.getString("colors", null)) ?: defaults
 
     fun listFor(tool: Tool?): List<Int> = colorKey(tool).let { k -> sets[k] ?: read.getOrPut(k) { saved(k) } }
@@ -240,7 +254,7 @@ fun ColorDialog(colors: MyColors, current: Color, tool: Tool?, close: () -> Unit
                 Text("حذف هذا اللون من ألواني")
             }
         }
-        TextButton(onClick = { colors.reset(tool) }) { Text("رجّع الألوان الزاهية الأساسية") }
+        TextButton(onClick = { colors.reset(tool) }) { Text("رجّع الألوان الأساسية") }
     }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {

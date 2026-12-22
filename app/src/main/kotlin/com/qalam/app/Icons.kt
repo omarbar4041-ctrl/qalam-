@@ -20,10 +20,10 @@ object Icons {
         strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
     ).build()
 
-    val ink = icon("ink", "M12 3 L18 12 L14 17 L10 17 L6 12 Z M12 3 L12 11 M9 21 L15 21 M10 17 L9 21 M14 17 L15 21")
-    val ballpoint = icon("ballpoint", "M16 3 L21 8 L9 20 L4 21 L5 16 Z M14 5 L19 10")
-    val pencil = icon("pencil", "M8 3 L16 3 L16 16 L12 22 L8 16 Z M8 7 L16 7 M8 16 L16 16")
-    val calligraphy = icon("calligraphy", "M5 19 L15 4 L20 7 L10 22 Z M5 19 L4 22 L10 22")
+    val ink = icon("ink", "M15 3 L21 9 L12 18 L6 12 Z M6 12 L4 20 L12 18 M4 20 L8.5 15.5")
+    val ballpoint = icon("ballpoint", "M16 3 L21 8 L10 19 L5 14 Z M5 14 L3.5 20.5 L10 19")
+    val pencil = icon("pencil", "M8 3 L16 3 L16 16 L8 16 Z M8 16 L12 22 L16 16 M8 7 L16 7")
+    val calligraphy = icon("calligraphy", "M14.5 3 L21 9.5 L13 17.5 L6.5 11 Z M6.5 11 L3 18 L6 21 L13 17.5")
     // the familiar slanted marker with its chisel tip, and the familiar tilted block eraser
     val highlighter = icon("highlighter", "M15 2.5 L20.5 8 L12.5 16 L7 10.5 Z M7 10.5 L6 14.5 L8.5 17 L12.5 16 M6 14.5 L4 18 L6.5 18.5 L8.5 17")
     val eraser = icon("eraser", "M14.5 4 L21 10.5 L12 19.5 L7.5 19.5 L3 15 C2.5 14.5 2.5 14 3 13.5 Z M8.5 9 L15.5 16 M12 19.5 L21 19.5")
@@ -35,11 +35,11 @@ object Icons {
     /** The part of each pen that wears the colour it writes with, drawn under its outline. */
     private val fills by lazy {
         mapOf(
-            ink to filled("inkFill", "M12 3 L18 12 L14 17 L10 17 L6 12 Z"),
-            ballpoint to filled("ballpointFill", "M16 3 L21 8 L9 20 L4 21 L5 16 Z"),
-            pencil to filled("pencilFill", "M8 3 L16 3 L16 16 L12 22 L8 16 Z"),
-            calligraphy to filled("calligraphyFill", "M5 19 L15 4 L20 7 L10 22 Z"),
-            highlighter to filled("highlighterFill", "M15 2.5 L20.5 8 L12.5 16 L7 10.5 Z M6 14.5 L8.5 17 L6.5 18.5 L4 18 Z M3 20.5 L21 20.5 L21 23.5 L3 23.5 Z"),
+            ink to filled("inkFill", "M15 3 L21 9 L12 18 L6 12 Z"),
+            ballpoint to filled("ballpointFill", "M16 3 L21 8 L10 19 L5 14 Z"),
+            pencil to filled("pencilFill", "M8 3 L16 3 L16 16 L8 16 Z"),
+            calligraphy to filled("calligraphyFill", "M14.5 3 L21 9.5 L13 17.5 L6.5 11 Z"),
+            highlighter to filled("highlighterFill", "M15 2.5 L20.5 8 L12.5 16 L7 10.5 Z M3 20.5 L21 20.5 L21 23.5 L3 23.5 Z"),
         )
     }
 

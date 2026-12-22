@@ -245,7 +245,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             if (w != null) androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         }
     }
-    var color by remember { mutableStateOf(Color(vivid(prefs.getInt("color", VIVID_RED)))) }
+    var color by remember { mutableStateOf(Color(vivid(prefs.getInt("color", VIVID_RED), prefs.getString("tool", "") == Tool.HIGHLIGHTER.name))) }
     var width by remember { mutableFloatStateOf(prefs.getFloat("width", 2f).coerceIn(PEN_SIZES)) }
     var smoothing by remember { mutableFloatStateOf(prefs.getFloat("smoothing", 0.3f)) }
     var erasing by remember { mutableStateOf(false) }
@@ -270,6 +270,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     // these settings are remembered between launches
     var scribble by remember { mutableStateOf(prefs.getBoolean("scribble", true)) }
     var hand by remember { mutableStateOf(prefs.getBoolean("hand", true)) }
+    val tipsContext = LocalContext.current
+    val tips = remember { TipSettings(tipsContext) }
+    var tipsOpen by remember { mutableStateOf(false) }
     var sensitive by remember { mutableStateOf(prefs.getBoolean("sensitive", false)) }
     LaunchedEffect(sensitive) { prefs.edit().putBoolean("sensitive", sensitive).apply() }
     var glide by remember { mutableStateOf(prefs.getBoolean("glide", false)) }
@@ -313,11 +316,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val toggleCamera = rememberCameraToggle(cameraOn) { cameraOn = it }
     // every pen remembers its own colour
     val toolColors = remember {
-        mutableStateMapOf(Tool.HIGHLIGHTER to Color(0xFFFFD600), Tool.TEACHER to Color(VIVID_RED)).apply {
+        mutableStateMapOf(Tool.HIGHLIGHTER to Color(0xFFFFE45C), Tool.TEACHER to Color(VIVID_RED)).apply {
             runCatching {
                 (prefs.getString("toolColors", "") ?: "").split(',').filter { it.contains(':') }.forEach { e ->
                     val (n, v) = e.split(':')
-                    put(Tool.valueOf(n), Color(vivid(v.toInt())))
+                    put(Tool.valueOf(n), Color(vivid(v.toInt(), n == Tool.HIGHLIGHTER.name)))
                 }
             }
         }
@@ -680,6 +683,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     }
                     SectionTitle("الكتابة والمسح")
                     SwitchRow("الكتابة بالإصبع", finger) { finger = it }
+                    ActionRow("القلم ذو السنّين: عرّف السنّ الرفيع والغليظ", close { tipsOpen = true })
                     Text("المسح بالشخبطة (لا يعمل مع الهايلايتر)", Modifier.padding(top = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                         Choice("إيقاف", !scribble) { scribble = false }
@@ -732,6 +736,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }
                 if (clearing) Confirm("مسح كل الكتابة في هذه الصفحة؟ (التراجع يرجّعها)", { clearing = false }) { view?.clearPage() }
                 if (arranging) ArrangeDialog(barOrder) { arranging = false }
+                if (tipsOpen) TipsDialog(tips) { tipsOpen = false }
                 if (aiSettings) AiSettingsDialog(prefs) { aiSettings = false }
                 if (showAi) AiDialog(
                     prefs, canAll = notebook.pages.size > 1,
@@ -838,6 +843,28 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.shapeFix = shapeFix
                     it.lassoBox = lassoBox
                     it.handErases = hand
+                    it.tipsOn = tips.on
+                    it.tipThin = tips.thin
+                    it.tipThick = tips.thick
+                    val surface = it
+                    it.onTip = { which ->
+                        val use = tips.use(which)
+                        val t = use.tool
+                        if (t == null) {
+                            erasing = true
+                            special = Special.NONE
+                        } else {
+                            selectTool(t)
+                            color = Color(use.color)
+                        }
+                        // the stroke starts now, before the screen is composed again
+                        surface.special = special
+                        surface.erasing = erasing
+                        surface.tool = tool
+                        surface.color = if (tool == Tool.HIGHLIGHTER) color.copy(alpha = density).toArgb() else color.toArgb()
+                        surface.penWidth = width
+                        surface.smoothing = smoothing
+                    }
                     it.sensitive = sensitive
                     it.glide = glide
                     it.handSize = handSize
