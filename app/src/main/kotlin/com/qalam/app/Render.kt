@@ -297,27 +297,19 @@ class Renderer {
     }
 
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
-    /** Thin, smooth marker line like the teachers' recordings, with a softly tapered end. */
+    /**
+     * The platforms pen, as on the teachers' screens: an even, solid line with round ends.
+     * Pressure changes the width only a little, with no thin start and no blob at the end.
+     */
     private fun teacher(canvas: Canvas, width: Float, points: List<Point>) {
-        val total = (1 until points.size).sumOf {
-            hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
-        }.toFloat()
-        var travelled = 0f
-        fun wantedAt(p: Point) = width * 0.8f * (0.75f + p.pressure * 0.5f)
-        // the line begins as if the pen were already in the middle of a word: its width starts from the
-        // pressure of the first samples (not a flat width), and follows the pressure quickly at first
-        // before settling into the usual slow smoothing
-        var smooth = points.take(3).map { wantedAt(it) }.average().toFloat()
+        fun wantedAt(p: Point) = width * 0.8f * (0.92f + p.pressure * 0.16f)
+        // the width starts from the first few samples together, so one light touch does not thin the start
+        var smooth = points.take(6).map { wantedAt(it) }.average().toFloat()
         for (i in 1 until points.size) {
             val a = points[i - 1]
             val b = points[i]
-            travelled += hypot(b.x - a.x, b.y - a.y)
-            val wanted = wantedAt(b)
-            val follow = (0.4f - 0.3f * i / 10f).coerceAtLeast(0.1f)
-            smooth = smooth * (1f - follow) + wanted * follow
-            val head = (0.6f + 0.4f * travelled / 8f).coerceAtMost(1f)
-            val tail = if (live || total < 16f) 1f else (0.55f + 0.45f * (total - travelled) / 8f).coerceAtMost(1f)
-            paint.strokeWidth = smooth * head * tail
+            smooth = smooth * 0.94f + wantedAt(b) * 0.06f
+            paint.strokeWidth = smooth
             canvas.drawLine(a.x, a.y, b.x, b.y, paint)
         }
     }

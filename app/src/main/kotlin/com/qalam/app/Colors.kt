@@ -44,8 +44,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
+/** The bright red of the platforms pen; it takes the place of the dull dark red of earlier versions. */
+const val VIVID_RED = 0xFFD90D12.toInt()
+
+fun vivid(color: Int) = if (color == 0xFF8B0F1A.toInt()) VIVID_RED else color
+
 private val defaults = listOf(
-    0xFF8B0F1A, 0xFF000000, 0xFF0066FF, 0xFFFF1744, 0xFF00C853, 0xFFFFD600, 0xFFFF6D00, 0xFFAA00FF, 0xFFFFFFFF,
+    0xFFD90D12, 0xFF000000, 0xFF0066FF, 0xFFFF1744, 0xFF00C853, 0xFFFFD600, 0xFFFF6D00, 0xFFAA00FF, 0xFFFFFFFF,
 ).map { it.toInt() }
 
 private val highlighterDefaults = listOf(
@@ -77,7 +82,7 @@ class MyColors(context: Context) {
     private val read = HashMap<String, List<Int>>()
 
     private fun storeKey(key: String) = if (key.isEmpty()) "colors" else "colors_$key"
-    private fun parse(text: String?) = text?.split(',')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.isNotEmpty() }
+    private fun parse(text: String?) = text?.split(',')?.mapNotNull { it.toIntOrNull()?.let(::vivid) }?.distinct()?.takeIf { it.isNotEmpty() }
     private fun defaultsFor(key: String) = if (key == "HIGHLIGHTER") highlighterDefaults else defaults
 
     /** A pen that has no colours of its own yet starts from the set the person already made. */

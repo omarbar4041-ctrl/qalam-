@@ -245,7 +245,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             if (w != null) androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         }
     }
-    var color by remember { mutableStateOf(Color(prefs.getInt("color", 0xFF8B0F1A.toInt()))) }
+    var color by remember { mutableStateOf(Color(vivid(prefs.getInt("color", VIVID_RED)))) }
     var width by remember { mutableFloatStateOf(prefs.getFloat("width", 2f).coerceIn(0.5f, 6f)) }
     var smoothing by remember { mutableFloatStateOf(prefs.getFloat("smoothing", 0.3f)) }
     var erasing by remember { mutableStateOf(false) }
@@ -313,11 +313,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val toggleCamera = rememberCameraToggle(cameraOn) { cameraOn = it }
     // every pen remembers its own colour
     val toolColors = remember {
-        mutableStateMapOf(Tool.HIGHLIGHTER to Color(0xFFFFD600), Tool.TEACHER to Color(0xFF8B0F1A)).apply {
+        mutableStateMapOf(Tool.HIGHLIGHTER to Color(0xFFFFD600), Tool.TEACHER to Color(VIVID_RED)).apply {
             runCatching {
                 (prefs.getString("toolColors", "") ?: "").split(',').filter { it.contains(':') }.forEach { e ->
                     val (n, v) = e.split(':')
-                    put(Tool.valueOf(n), Color(v.toInt()))
+                    put(Tool.valueOf(n), Color(vivid(v.toInt())))
                 }
             }
         }
@@ -958,7 +958,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             // three favourite pens, one tap each
             listOf(
                 Triple("قلم أسود", Tool.TEACHER, Color.Black),
-                Triple("قلم أحمر", Tool.TEACHER, Color(0xFFC62828)),
+                Triple("قلم أحمر", Tool.TEACHER, Color(VIVID_RED)),
                 Triple("هايلايتر", Tool.HIGHLIGHTER, Color(0xFFFBC02D)),
             ).forEach { (name, t, c) ->
                 Choice(name, !erasing && special == Special.NONE && tool == t && color == c) {
