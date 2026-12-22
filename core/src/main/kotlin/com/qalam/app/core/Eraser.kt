@@ -14,9 +14,12 @@ object Eraser {
         return hypot(px - a.x - t * dx, py - a.y - t * dy)
     }
 
+    /** Half of the thickness a stroke is painted with; a highlighter is painted five times its width. */
+    private fun half(s: Stroke) = if (s.tool == Tool.HIGHLIGHTER) s.width * 2.5f else s.width / 2
+
     fun hits(s: Stroke, x: Float, y: Float, radius: Float): Boolean {
         if (s.isBox) return s.boxContains(x, y, radius)
-        val r = radius + s.width / 2
+        val r = radius + half(s)
         val box = s.bounds
         if (x < box.left - r || x > box.right + r || y < box.top - r || y > box.bottom + r) return false
         val p = s.points
@@ -34,14 +37,17 @@ object Eraser {
     /** Removes only the part under the eraser. Returns the surviving pieces as point lists. */
     fun split(s: Stroke, x: Float, y: Float, radius: Float): List<List<Point>> {
         if (s.isBox) return emptyList() // boxes are erased whole
-        val step = max(radius / 4, 0.5f)
+        // a wide highlighter's round end reaches far past its last point, so more of it is taken away
+        // for the eraser's circle to come out clean
+        val cut = if (s.tool == Tool.HIGHLIGHTER) radius + half(s) else radius
+        val step = max(cut / 4, 0.1f)
         val dense = ArrayList<Point>()
         dense.add(s.points.first())
         for (i in 1 until s.points.size) {
             val a = s.points[i - 1]
             val b = s.points[i]
             // only add detail to segments that pass under the eraser
-            if (distance(x, y, a, b) <= radius) {
+            if (distance(x, y, a, b) <= cut) {
                 val n = ceil(hypot(b.x - a.x, b.y - a.y) / step).toInt()
                 for (k in 1 until n) {
                     val t = k.toFloat() / n
@@ -58,7 +64,7 @@ object Eraser {
         val pieces = ArrayList<List<Point>>()
         var run = ArrayList<Point>()
         for (p in dense) {
-            if (hypot(p.x - x, p.y - y) <= radius) {
+            if (hypot(p.x - x, p.y - y) <= cut) {
                 if (run.size > 1) pieces.add(run)
                 run = ArrayList()
             } else run.add(p)

@@ -315,7 +315,7 @@ class Renderer {
         val body = width * TEACHER_BODY
         tipWidth = body
         // the tips are narrower; a dot or a very short mark stays full
-        val reach = if (total < 6f) 0f else minOf(10f, total * 0.3f)
+        val reach = if (total < 6f) 0f else minOf(maxOf(10f, body * 1.5f), total * 0.3f)
         fun widthAt(at: Float): Float {
             if (reach <= 0f) return body
             // while the pen is down the far end is still being written, so only the start is narrowed

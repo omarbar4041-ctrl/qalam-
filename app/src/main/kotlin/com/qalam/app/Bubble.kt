@@ -212,9 +212,9 @@ private fun BoxScope.BubbleBody(
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(28.dp), Alignment.Center) {
-                    Box(Modifier.size((4 + width * 1.8f).dp).background(color, CircleShape))
+                    Box(Modifier.size((2 + width * 1.8f).coerceAtMost(28f).dp).background(color, CircleShape))
                 }
-                Slider(width, onWidth, Modifier.weight(1f), valueRange = 0.5f..6f)
+                SizeSlider(width, onWidth, PEN_SIZES, Modifier.weight(1f))
             }
         }
     }
@@ -306,3 +306,18 @@ fun Modifier.onTouchOutside(close: () -> Unit) = pointerInput(Unit) {
         close()
     }
 }
+
+/** The thinnest and thickest a pen or highlighter can be. */
+val PEN_SIZES = 0.1f..30f
+
+/** The eraser's radius, in dp. */
+val ERASER_SIZES = 1f..200f
+
+/** A size slider on a logarithmic scale: fine steps among the small sizes, and still quick to the large ones. */
+@Composable
+fun SizeSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier) = Slider(
+    kotlin.math.ln(value.coerceIn(range.start, range.endInclusive)),
+    { onChange(kotlin.math.exp(it).coerceIn(range.start, range.endInclusive)) },
+    modifier,
+    valueRange = kotlin.math.ln(range.start)..kotlin.math.ln(range.endInclusive),
+)

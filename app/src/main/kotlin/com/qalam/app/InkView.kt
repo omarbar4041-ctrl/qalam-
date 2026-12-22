@@ -2,6 +2,8 @@ package com.qalam.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.PorterDuffXfermode
+import android.graphics.PorterDuff
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -857,20 +859,35 @@ class InkView(
         pixels.roundOut(clip)
         clip.inset(-2, -2)
         if (!clip.intersect(0, 0, bitmap.width, bitmap.height)) return
-        val drawn = RectF(clip)
+        // the part is drawn apart, with a margin around it, and only its inside is copied onto the picture:
+        // drawing straight into the picture left thin white lines along the edges of the redrawn part
+        val margin = 8
+        val w = clip.width() + margin * 2
+        val h = clip.height() + margin * 2
+        val part = scratch?.takeIf { it.width >= w && it.height >= h } ?: Bitmap.createBitmap(
+            maxOf(w, scratch?.width ?: 0), maxOf(h, scratch?.height ?: 0), Bitmap.Config.ARGB_8888,
+        ).also { scratch = it }
+        val left = clip.left - margin
+        val top = clip.top - margin
+        val drawn = RectF(left.toFloat(), top.toFloat(), (left + w).toFloat(), (top + h).toFloat())
         val back = Matrix()
         cacheMatrix.invert(back)
         back.mapRect(drawn)
         val wide = Box(drawn.left, drawn.top, drawn.right, drawn.bottom)
-        val canvas = Canvas(bitmap)
-        canvas.clipRect(clip)
+        val canvas = Canvas(part)
+        canvas.clipRect(0, 0, w, h)
         canvas.drawColor(deskColor)
+        canvas.translate(-left.toFloat(), -top.toFloat())
         canvas.concat(cacheMatrix)
         val strokes = eraseSession?.visible(wide) ?: page?.strokes()?.filter { it.reach.intersects(wide) } ?: emptyList()
         renderer.view = if (infinite) viewRect() else null
         renderer.page(canvas, info, backdrop, strokes, revealed, detail = detail, detailMatrix = detailMatrix)
         if (!infinite && (wide.top < 0f || wide.bottom > pageH)) drawNeighbors(canvas)
+        Canvas(bitmap).drawBitmap(part, Rect(margin, margin, margin + clip.width(), margin + clip.height()), clip, copyPaint)
     }
+
+    private var scratch: Bitmap? = null
+    private val copyPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
 
     override fun onDraw(canvas: Canvas) {
         drawStamp++

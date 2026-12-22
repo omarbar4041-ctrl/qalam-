@@ -18,6 +18,15 @@ class EraserTest {
         assertEquals(listOf(ink), all.filter { EraseFilter.PEN.allows(it) })
     }
 
+    @Test fun eraserReachesAWideHighlightAndLeavesTheCircleClean() {
+        val mark = Stroke(1, 1, Tool.HIGHLIGHTER, 0, 10f, listOf(Point(0f, 0f), Point(200f, 0f)), "")
+        // 20 units off the centre line is still on the painted highlight (half width 25)
+        assertTrue(Eraser.hits(mark, 100f, 20f, 2f))
+        val pieces = Eraser.split(mark, 100f, 0f, 5f)
+        assertEquals(2, pieces.size)
+        assertTrue(pieces.flatten().all { kotlin.math.abs(it.x - 100f) > 30f })
+    }
+
     @Test fun pictureNameSurvivesSaving() {
         val file = File.createTempFile("image", ".qlm").apply { delete(); deleteOnExit() }
         val image = stroke(1, Tool.IMAGE, "img-1.png")

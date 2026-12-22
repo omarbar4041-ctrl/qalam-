@@ -246,7 +246,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         }
     }
     var color by remember { mutableStateOf(Color(vivid(prefs.getInt("color", VIVID_RED)))) }
-    var width by remember { mutableFloatStateOf(prefs.getFloat("width", 2f).coerceIn(0.5f, 6f)) }
+    var width by remember { mutableFloatStateOf(prefs.getFloat("width", 2f).coerceIn(PEN_SIZES)) }
     var smoothing by remember { mutableFloatStateOf(prefs.getFloat("smoothing", 0.3f)) }
     var erasing by remember { mutableStateOf(false) }
     var partial by remember { mutableStateOf(prefs.getBoolean("partial", false)) }
@@ -374,7 +374,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         tool = t
         if (t != Tool.HIGHLIGHTER) penKind = t
         color = toolColors[t] ?: color
-        width = (toolWidths[t] ?: if (t == Tool.HIGHLIGHTER) 4f else 2f).coerceIn(0.5f, 6f)
+        width = (toolWidths[t] ?: if (t == Tool.HIGHLIGHTER) 4f else 2f).coerceIn(PEN_SIZES)
         smoothing = toolSmooth[t] ?: 0.3f
         density = toolDensity[t] ?: 0.35f
         erasing = false
@@ -475,7 +475,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                                     }
                                                 }
                                                 Text("السمك")
-                                                Slider(width, { width = it }, valueRange = 0.5f..6f)
+                                                SizeSlider(width, { width = it }, PEN_SIZES)
                                                 Text("التنعيم")
                                                 Slider(smoothing, { smoothing = it })
                                             }
@@ -488,7 +488,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         DropdownMenu(options && !erasing && tool == Tool.HIGHLIGHTER, { options = false }) {
                                             Column(Modifier.width(300.dp).padding(horizontal = 16.dp)) {
                                                 Text("السمك")
-                                                Slider(width, { width = it }, valueRange = 0.5f..6f)
+                                                SizeSlider(width, { width = it }, PEN_SIZES)
                                                 Text("التنعيم")
                                                 Slider(smoothing, { smoothing = it })
                                                 Text("كثافة الهايلايتر: ${(density * 100).toInt()}%")
@@ -526,7 +526,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                             }
                                             if (!eraseArea) {
                                                 Text("حجم الممحاة")
-                                                Slider(eraserSize, { eraserSize = it }, valueRange = 5f..60f)
+                                                SizeSlider(eraserSize, { eraserSize = it }, ERASER_SIZES)
                                             }
                                             Choice("ارجع للقلم بعد المسح", eraseReturns) { eraseReturns = !eraseReturns }
                                             Choice("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = !eraseMissReturns }

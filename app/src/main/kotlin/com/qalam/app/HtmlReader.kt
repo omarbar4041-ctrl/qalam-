@@ -243,8 +243,8 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                                 .background(c, CircleShape).border(if (color == c) 3.dp else 1.dp, if (color == c) Accent else Color.Gray, CircleShape))
                         }
                         Choice("+ لون", false) { picking = true }
-                        Choice(when { width <= 1.5f -> "سمك رفيع"; width <= 3.5f -> "سمك متوسط"; else -> "سمك عريض" }, false) {
-                            width = when { width <= 1.5f -> 3f; width <= 3.5f -> 6f; else -> 1.5f }
+                        Choice(when { width <= 0.5f -> "سمك رفيع جدًا"; width <= 1.5f -> "سمك رفيع"; width <= 3.5f -> "سمك متوسط"; width <= 8f -> "سمك عريض"; else -> "سمك عريض جدًا" }, false) {
+                            width = when { width <= 0.5f -> 1.5f; width <= 1.5f -> 3f; width <= 3.5f -> 8f; width <= 8f -> 20f; else -> 0.4f }
                         }
                         key(history) {
                             Choice("تراجع", false) { web?.undo() }
@@ -281,7 +281,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                 if (mode == WebMode.HIGHLIGHT) Tool.HIGHLIGHTER else penKind, mode == WebMode.ERASE, color,
                 myColors.listFor(colorTool).map { Color(it) },
                 listOf(Triple(penKind, penIcon(penKind), "القلم"), Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر")),
-                width.coerceIn(0.5f, 6f), { width = it },
+                width.coerceIn(PEN_SIZES), { width = it },
                 Offset(prefs.getFloat("bfx", -1f), prefs.getFloat("bfy", -1f)),
                 { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
                 { mode = if (it == Tool.HIGHLIGHTER) WebMode.HIGHLIGHT else WebMode.PEN; if (it != Tool.HIGHLIGHTER) penKind = it },
