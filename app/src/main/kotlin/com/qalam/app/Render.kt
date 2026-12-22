@@ -84,6 +84,9 @@ fun frameOf(info: PageInfo, strokes: List<Stroke>): RectF {
     return RectF(l, t, r, b)
 }
 
+/** Thickness of the platforms pen compared with the chosen size. */
+private const val TEACHER_BODY = 1.1f
+
 /** Draws in page coordinates. Not thread safe: use one instance per thread. */
 class Renderer {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -92,6 +95,9 @@ class Renderer {
     }
 
     private var darkPaper = false
+
+    /** The thickness of the line last drawn, when the short predicted stretch has to match it. */
+    private var tipWidth = 0f
 
     /** Finds a pasted picture by its file name. */
     var images: (String) -> Bitmap? = { null }
@@ -298,35 +304,40 @@ class Renderer {
 
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
     /**
-     * The platforms pen, as on the teachers' screens: liquid ink whose strokes going down are fuller
-     * than strokes going across, which swells with pressure and is finer at both ends.
+     * The platforms pen: one even thickness from start to end, whatever the pressure or direction,
+     * narrowing smoothly only at the two tips.
      */
     private fun teacher(canvas: Canvas, width: Float, points: List<Point>) {
         val n = points.size
         val travelled = FloatArray(n)
         for (i in 1 until n) travelled[i] = travelled[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
         val total = travelled[n - 1]
-        fun wanted(i: Int): Float {
-            val a = points[i - 1]
-            val b = points[i]
-            val length = travelled[i] - travelled[i - 1]
-            val down = if (length > 0.01f) kotlin.math.abs(b.y - a.y) / length else 0.5f
-            return width * 1.1f * (0.75f + b.pressure * 0.5f) * (0.88f + 0.24f * down)
+        val body = width * TEACHER_BODY
+        tipWidth = body
+        // the tips are narrower; a dot or a very short mark stays full
+        val reach = if (total < 6f) 0f else minOf(10f, total * 0.3f)
+        fun widthAt(at: Float): Float {
+            if (reach <= 0f) return body
+            // while the pen is down the far end is still being written, so only the start is narrowed
+            val fromEnd = if (live) reach else total - at
+            val t = (minOf(at, fromEnd) / reach).coerceIn(0f, 1f)
+            return body * (0.55f + 0.45f * t * (2f - t))
         }
-        // no thin start: the width begins from the first stretch of the stroke taken together
-        val first = minOf(n - 1, 6)
-        var smooth = (1..first).map { wanted(it) }.average().toFloat()
         for (i in 1 until n) {
             val a = points[i - 1]
             val b = points[i]
-            smooth = smooth * 0.8f + wanted(i) * 0.2f
-            // both ends carry less ink: the line narrows towards its tips, over a shorter stretch on a short stroke
-            val reach = minOf(10f, total * 0.3f).coerceAtLeast(0.01f)
-            fun thin(from: Float) = 0.55f + 0.45f * (from / reach).coerceIn(0f, 1f)
-            val head = thin(travelled[i] - (travelled[i] - travelled[i - 1]) / 2)
-            val tail = if (live) 1f else thin(total - travelled[i] + (travelled[i] - travelled[i - 1]) / 2)
-            paint.strokeWidth = smooth * minOf(head, tail)
-            canvas.drawLine(a.x, a.y, b.x, b.y, paint)
+            val from = travelled[i - 1]
+            val length = travelled[i] - from
+            val inTip = from < reach || (!live && travelled[i] > total - reach)
+            // in the tips the segment is cut finely, so the narrowing shows no steps even zoomed in
+            val pieces = if (inTip) kotlin.math.ceil(length / 0.6f).toInt().coerceAtLeast(1) else 1
+            for (k in 0 until pieces) {
+                val s = k.toFloat() / pieces
+                val e = (k + 1f) / pieces
+                paint.strokeWidth = widthAt(from + length * (s + e) / 2)
+                canvas.drawLine(a.x + (b.x - a.x) * s, a.y + (b.y - a.y) * s,
+                    a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e, paint)
+            }
         }
     }
 
@@ -355,13 +366,15 @@ class Renderer {
     fun tip(canvas: Canvas, color: Int, width: Float, from: Point, to: Point) {
         paint.color = color
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = width * 0.8f
+        // the same thickness as the line it continues, so the end under the pen does not change size
+        paint.strokeWidth = if (tipWidth > 0f) tipWidth else width * 0.8f
         canvas.drawLine(from.x, from.y, to.x, to.y, paint)
     }
 
     fun stroke(canvas: Canvas, tool: Tool, color: Int, width: Float, points: List<Point>) {
         if (points.isEmpty()) return
         paint.color = color
+        tipWidth = 0f
         if (tool == Tool.HIGHLIGHTER) {
             marker(canvas, color, width, points, if (darkPaper) BlendMode.LIGHTEN else BlendMode.DARKEN)
             return
@@ -380,7 +393,9 @@ class Renderer {
         }
         if (points.size == 1) {
             paint.style = Paint.Style.FILL
-            canvas.drawCircle(points[0].x, points[0].y, widthAt(points[0]) / 2, paint)
+            val dot = if (tool == Tool.TEACHER) width * TEACHER_BODY else widthAt(points[0])
+            if (tool == Tool.TEACHER) tipWidth = dot
+            canvas.drawCircle(points[0].x, points[0].y, dot / 2, paint)
             return
         }
         if (tool == Tool.CALLIGRAPHY || tool == Tool.RUQAA || tool == Tool.THULUTH) {
