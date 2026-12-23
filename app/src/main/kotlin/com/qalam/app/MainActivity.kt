@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         Ui.night = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("night", false)
         Ui.classic = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("classic", true)
+        requestedOrientation = Turn.wanted(this)
         // not again after the screen is rebuilt, or when reopened from the recent apps list
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Incoming.take(intent)
         setContent {
@@ -105,7 +106,7 @@ class MainActivity : ComponentActivity() {
         if (!holding) return
         holding = false
         if (RecordService.state == RecordState.IDLE) {
-            runCatching { requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+            runCatching { requestedOrientation = Turn.wanted(this) }
         }
     }
 
@@ -200,7 +201,7 @@ private val barDefault = listOf(
     "MOVE" to "تحريك الشريط", "PEN" to "القلم", "KEYBOARD" to "الكيبورد", "LASER" to "ليزر", "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الإصبع",
     "SNIP" to "القص", "LASSO" to "التحديد", "SHAPE" to "الأشكال", "COLORS" to "الألوان", "LOCK" to "قفل الزوم",
     "UNDO" to "تراجع", "REDO" to "إعادة", "PAGES" to "التنقل بين الصفحات", "ADD" to "صفحة جديدة",
-    "SHEET" to "ستارة الكتابة", "NAME" to "اسم الملف", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "الإعدادات", "MORE" to "المزيد",
+    "SHEET" to "ستارة الكتابة", "NAME" to "اسم الملف", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "الإعدادات", "MORE" to "المزيد",
 )
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -480,7 +481,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                   CompositionLocalProvider(LocalContentColor provides BarContent) {
                     Box(
                         (if (upright) Modifier.fillMaxHeight() else Modifier.fillMaxWidth()).then(
-                            if (Ui.classic) Modifier.background(BarColor).windowInsetsPadding(cutoutSides).padding(if (upright) 2.dp else 0.dp)
+                            if (Ui.classic) Modifier.background(BarColor).border(0.7.dp, BarContent.copy(alpha = 0.14f)).windowInsetsPadding(cutoutSides)
+                                .padding(horizontal = if (upright) 3.dp else 2.dp, vertical = 3.dp)
                             else Modifier.windowInsetsPadding(cutoutSides).padding(horizontal = if (upright) 4.dp else 10.dp, vertical = 4.dp),
                         ),
                     ) {
@@ -594,6 +596,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 "ADD" -> if (id !in hidden) ToolIcon(Icons.addPage, "صفحة جديدة", onLongClick = { askHide = "ADD" to "صفحة جديدة" }) {
                                     addAndOpen(if (info.pdfPage < 0) info.paper else Paper.WHITE, if (info.pdfPage < 0) info.tint else library.newTint)
                                 }
+                                "ROTATE" -> ToolIcon(Icons.rotate, "تدوير الشاشة", onLongClick = { askHide = "ROTATE" to "تدوير الشاشة" }) {
+                                    activity?.let { Turn.flip(it) }
+                                }
                                 "AI" -> BarText("✦ ذكاء", BarContent, onLong = { askHide = "AI" to "الذكاء الاصطناعي" }) { showAi = true }
                                 "SHEET" -> if (id !in hidden) ToolIcon(Icons.sheet, "ستارة الكتابة", sheetOn, onLongClick = { askHide = "SHEET" to "ستارة الكتابة" }) { sheetOn = !sheetOn }
                                 "SETTINGS" -> ToolIcon(Icons.settings, "الإعدادات", onLongClick = { askHide = "SETTINGS" to "الإعدادات" }) { showSettings = true }
@@ -684,6 +689,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         hold60 = it
                         prefs.edit().putBoolean("hold60", it).apply()
                     }
+                    ActionRow("رجّع تدوير الشاشة التلقائي", close { activity?.let { Turn.free(it) } })
                     SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
                     SwitchRow("دائرة الأقلام والألوان", bubbleOn) { bubbleOn = it }
                     SwitchRow("دائرتان: واحدة للأقلام والسُمك وواحدة للألوان (تتفاعلان مع بعض)", twoBubbles) {
@@ -710,7 +716,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الكتابة بالإصبع", "SNIP" to "قص لصفحة جديدة", "KEYBOARD" to "الكتابة بالكيبورد", "NAME" to "اسم الملف على الشريط",
                         "LASSO" to "تحديد", "SHAPE" to "أشكال", "UNDO" to "تراجع", "REDO" to "إعادة",
                         "ADD" to "صفحة جديدة", "SHEET" to "ستارة الكتابة", "MOVE" to "تحريك الشريط", "COLORS" to "الألوان",
-                        "LOCK" to "قفل الزوم", "PAGES" to "التنقل بين الصفحات", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "زر الإعدادات",
+                        "LOCK" to "قفل الزوم", "PAGES" to "التنقل بين الصفحات", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "زر الإعدادات",
                     ).forEach { (id, name) ->
                         SwitchRow(name, id !in hidden) { on -> if (on) hidden.remove(id) else if (id !in hidden) hidden.add(id) }
                     }
@@ -1161,12 +1167,12 @@ private fun ToolIcon(
     icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, ink: Color? = null,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
-    Modifier.size(34.dp).padding(2.dp).clip(RoundedCornerShape(if (Ui.classic) 12.dp else 16.dp))
-        .background(if (!selected) Color.Transparent else if (Ui.classic) Accent else Accent.copy(alpha = 0.16f))
+    Modifier.size(38.dp).padding(2.dp).clip(RoundedCornerShape(if (Ui.classic) 10.dp else 16.dp))
+        .background(if (selected) Accent.copy(alpha = 0.15f) else Color.Transparent)
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {
-    InkIcon(icon, name, Modifier.size(23.dp), if (selected) (if (Ui.classic) BarColor else Accent) else BarContent.copy(alpha = if (enabled) 1f else 0.35f), ink)
+    InkIcon(icon, name, Modifier.size(22.dp), if (selected) Accent else BarContent.copy(alpha = if (enabled) 1f else 0.3f), ink)
 }
 
 /** A word on the bar, with the same long press as the icons. */
@@ -1182,7 +1188,7 @@ private fun BarText(text: String, color: Color, modifier: Modifier = Modifier, o
 
 @Composable
 private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(9.dp, 34.dp), Alignment.Center) {
-    Box(Modifier.size(1.dp, 18.dp).background(BarContent.copy(alpha = 0.25f)))
+    Box(Modifier.size(1.dp, 22.dp).background(BarContent.copy(alpha = 0.16f)))
 }
 
 @OptIn(ExperimentalFoundationApi::class)

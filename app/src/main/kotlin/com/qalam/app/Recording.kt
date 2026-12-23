@@ -211,7 +211,7 @@ fun RecordButtons() {
     // the video size is fixed once recording starts, so the screen must not rotate
     LaunchedEffect(state == RecordState.IDLE) {
         activity.requestedOrientation =
-            if (state == RecordState.IDLE) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (state == RecordState.IDLE) Turn.wanted(activity)
             else ActivityInfo.SCREEN_ORIENTATION_LOCKED
     }
 

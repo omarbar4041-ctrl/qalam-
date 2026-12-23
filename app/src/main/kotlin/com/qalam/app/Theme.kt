@@ -20,16 +20,20 @@ object Ui {
 
 /** The floating toolbar: white glass by day, deep slate by night. */
 val BarColor: Color get() = when {
-    Ui.classic -> if (Ui.night) Color(0xFF171B30) else Color(0xFF232946)
+    Ui.classic -> if (Ui.night) Color(0xFF1C1F27) else Color(0xFFFFFFFF)
     Ui.night -> Color(0xFF1F2230)
     else -> Color.White
 }
 val BarContent: Color get() = when {
-    Ui.classic -> Color(0xFFF2F3F8)
+    Ui.classic -> if (Ui.night) Color(0xFFE8EAF0) else Color(0xFF2B2F38)
     Ui.night -> Color(0xFFE9EAF3)
     else -> Color(0xFF23263A)
 }
-val Accent: Color get() = if (Ui.classic) Color(0xFFFF7A59) else Color(0xFFFF6B4A)
+val Accent: Color get() = when {
+    !Ui.classic -> Color(0xFFFF6B4A)
+    Ui.night -> Color(0xFF7AA7FF)
+    else -> Color(0xFF1F63E0)
+}
 
 private val Light = lightColorScheme(
     primary = Color(0xFF4F5BD5), onPrimary = Color.White,
@@ -53,7 +57,7 @@ private val Dark = darkColorScheme(
 )
 
 private val LightClassic = lightColorScheme(
-    primary = Color(0xFF3D4DB7), onPrimary = Color.White,
+    primary = Color(0xFF1F63E0), onPrimary = Color.White,
     primaryContainer = Color(0xFFE0E4FF), onPrimaryContainer = Color(0xFF111A5E),
     secondaryContainer = Color(0xFFFFE0D8), onSecondaryContainer = Color(0xFF5A1B0A),
     background = Color.White, onBackground = Color(0xFF1B1D29),

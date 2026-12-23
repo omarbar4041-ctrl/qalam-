@@ -1928,7 +1928,7 @@ class InkView(
                         // nothing is erased until the hand really wipes
                         handMoved = hypot(e.getX(i) - handX, e.getY(i) - handY) > 20f * resources.displayMetrics.density
                     }
-                    if (i >= 0 && handRadius == 0f && tipNow >= 0 && tipLooks < 8) lookAgain(e, i)
+                    if (i >= 0 && handRadius == 0f && tipNow >= 0 && tipLooks < TIP_LOOKS) lookAgain(e, i)
                     if (i >= 0 && (handRadius == 0f || handMoved)) {
                         for (h in 0 until e.historySize) {
                             if (jumped(point(e, i, h), e.getHistoricalEventTime(h))) break

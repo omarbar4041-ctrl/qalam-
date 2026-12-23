@@ -113,7 +113,7 @@ private fun BoxScope.BubbleBody(
                 val now = withFrameNanos { it }
                 val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
                 last = now
-                val m = 22f * dp
+                val m = 25f * dp
                 val sw = size.x
                 val sh = size.y
                 val right = (sw - m).coerceAtLeast(m)
@@ -153,8 +153,8 @@ private fun BoxScope.BubbleBody(
         Box(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(centre.x.roundToInt() - diameter.roundToPx() / 2, centre.y.roundToInt() - diameter.roundToPx() / 2) }
-                .alpha(t).size(diameter).shadow(4.dp, CircleShape).background(fill, CircleShape)
-                .border(if (selected) 3.dp else 1.dp, if (selected) Accent else Color.Black.copy(alpha = 0.12f), CircleShape)
+                .alpha(t).size(diameter).shadow(6.dp, CircleShape).background(fill, CircleShape)
+                .border(if (selected) 3.dp else if (fill == BarColor) 1.dp else 2.5.dp, if (selected) Accent else if (fill == BarColor) BarContent.copy(alpha = 0.10f) else Color.White, CircleShape)
                 .clickable(onClick = onClick),
             Alignment.Center, content = content,
         )
@@ -168,9 +168,9 @@ private fun BoxScope.BubbleBody(
             val shown = colors.take(if (mode == 2) 12 else 10)
             val around = if (mode == 2) 70.dp else 64.dp
             shown.forEachIndexed { i, c ->
-                Item(ring(around, i, shown.size + 1), 28.dp, c == color, c, { onColor(c); setOpen(false); sizing = false }) {}
+                Item(ring(around, i, shown.size + 1), 30.dp, c == color, c, { onColor(c); setOpen(false); sizing = false }) {}
             }
-            Item(ring(around, shown.size, shown.size + 1), 28.dp, false, BarColor, { setOpen(false); sizing = false; onMore() }) {
+            Item(ring(around, shown.size, shown.size + 1), 30.dp, false, BarColor, { setOpen(false); sizing = false; onMore() }) {
                 Icon(Icons.plus, "ألوان أكثر", Modifier.size(16.dp), tint = BarContent)
             }
         }
@@ -181,7 +181,7 @@ private fun BoxScope.BubbleBody(
             tools.forEachIndexed { i, (kind, icon, name) ->
                 val chosen = !erasing && kind == tool
                 // the chosen pen wears the colour it writes with, so the two circles always agree
-                Item(fan(reach, i, pens), 38.dp, chosen, if (chosen && mode == 1) color else BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
+                Item(fan(reach, i, pens), 42.dp, chosen, if (chosen && mode == 1) color else BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
                     InkIcon(icon, name, Modifier.size(24.dp), ink = if (chosen && mode == 1) null else penColor(kind), tint = when {
                         chosen && mode == 1 -> if (color.luminance() > 0.55f) Color.Black else Color.White
                         chosen -> Accent
@@ -189,10 +189,10 @@ private fun BoxScope.BubbleBody(
                     })
                 }
             }
-            Item(fan(reach, tools.size, pens), 38.dp, erasing, BarColor, { onEraser(); sizing = false }) {
+            Item(fan(reach, tools.size, pens), 42.dp, erasing, BarColor, { onEraser(); sizing = false }) {
                 Icon(Icons.eraser, "ممحاة", Modifier.size(22.dp), tint = if (erasing) Accent else BarContent)
             }
-            Item(fan(reach, tools.size + 1, pens), 38.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
+            Item(fan(reach, tools.size + 1, pens), 42.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
                 Icon(Icons.fullscreen, "ملء الشاشة", Modifier.size(22.dp), tint = if (full) Accent else BarContent)
             }
         }
@@ -219,11 +219,11 @@ private fun BoxScope.BubbleBody(
         }
     }
 
-    val half = 19.dp
+    val half = 23.dp
     Box(
         Modifier.align(Alignment.TopStart)
             .absoluteOffset { IntOffset(pos.x.roundToInt() - half.roundToPx(), pos.y.roundToInt() - half.roundToPx()) }
-            .size(half * 2).shadow(8.dp, CircleShape).background(color, CircleShape).border(3.dp, Color.White, CircleShape)
+            .size(half * 2).shadow(10.dp, CircleShape).background(BarColor, CircleShape).border(1.dp, BarContent.copy(alpha = 0.12f), CircleShape)
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
                 var total = Offset.Zero
@@ -240,7 +240,7 @@ private fun BoxScope.BubbleBody(
                     // measured from the finger's own path, because the circle moves under it
                     total += d
                     tracker.addPosition(c.uptimeMillis, total)
-                    val m = 22.dp.toPx()
+                    val m = 25.dp.toPx()
                     val (sw, sh) = size.let { it.x to it.y }
                     val x = (frac.x * sw + d.x).coerceIn(m, (sw - m).coerceAtLeast(m))
                     val y = (frac.y * sh + d.y).coerceIn(m, (sh - m).coerceAtLeast(m))
@@ -260,6 +260,8 @@ private fun BoxScope.BubbleBody(
             },
         Alignment.Center,
     ) {
+        // a white rim around the colour the pen writes with
+        Box(Modifier.size(36.dp).background(color, CircleShape).border(1.dp, Color.Black.copy(alpha = 0.10f), CircleShape))
         val ink = if (color.luminance() > 0.55f) Color.Black else Color.White
         if (mode == 2) {
             // the colour circle shows what the pen will write: the colour, with a dot as thick as the line

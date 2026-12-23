@@ -128,15 +128,15 @@ fun TinyButton(press: () -> Unit) = CompositionLocalProvider(LocalLayoutDirectio
         val h = constraints.maxHeight.toFloat()
         Box(
             Modifier.absoluteOffset {
-                val s = 38.dp.toPx()
+                val s = 42.dp.toPx()
                 IntOffset((at.x * (w - s)).roundToInt(), (at.y * (h - s)).roundToInt())
-            }.size(38.dp)
+            }.size(42.dp)
                 .pointerInput(w, h) {
                     detectDragGestures(
                         onDragEnd = { prefs.edit().putFloat("tinyX", at.x).putFloat("tinyY", at.y).apply() },
                     ) { c, d ->
                         c.consume()
-                        val s = 38.dp.toPx()
+                        val s = 42.dp.toPx()
                         at = Offset((at.x + d.x / (w - s)).coerceIn(0f, 1f), (at.y + d.y / (h - s)).coerceIn(0f, 1f))
                     }
                 }
@@ -145,7 +145,7 @@ fun TinyButton(press: () -> Unit) = CompositionLocalProvider(LocalLayoutDirectio
         ) {
             // the same shape and size as the full screen button in the circle
             Box(
-                Modifier.size(38.dp).shadow(4.dp, CircleShape).background(BarColor, CircleShape).border(3.dp, Accent, CircleShape),
+                Modifier.size(42.dp).shadow(4.dp, CircleShape).background(BarColor, CircleShape).border(2.dp, Accent, CircleShape),
                 Alignment.Center,
             ) { Icon(Icons.fullscreen, "إرجاع الشريط", Modifier.size(22.dp), tint = Accent) }
         }

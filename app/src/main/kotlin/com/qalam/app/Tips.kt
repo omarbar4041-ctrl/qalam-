@@ -55,6 +55,30 @@ fun widestOf(e: MotionEvent, i: Int, density: Float, measure: Int): Float {
 
 private const val MEASURES = 5
 
+/** How many movements after landing are read to tell the ends apart. */
+const val TIP_LOOKS = 8
+
+/**
+ * Where the line between the two ends lies for one measure: the value that sorts most of the learning
+ * touches rightly. Returns the two figures [tipFor] is to be given, and how many it then sorts rightly.
+ */
+private fun splitOf(thin: List<Float>, thick: List<Float>): Triple<Float, Float, Int> {
+    val a = thin.sorted()[thin.size / 2]
+    val b = thick.sorted()[thick.size / 2]
+    if (a <= 0f || b <= 0f || abs(ln(b / a)) <= 0.05f) return Triple(a, b, 0)
+    val all = (thin + thick).filter { it > 0f }.distinct().sorted()
+    var best = Triple(a, b, thin.count { tipFor(it, a, b) == 0 } + thick.count { tipFor(it, a, b) == 1 })
+    for (n in 0 until all.size - 1) {
+        val line = kotlin.math.sqrt(all[n] * all[n + 1])
+        // tipFor cuts half way (in proportion) between the two figures, so place the thin one opposite the thick
+        val low = line * line / b
+        if ((low < b) != (a < b)) continue
+        val right = thin.count { tipFor(it, low, b) == 0 } + thick.count { tipFor(it, low, b) == 1 }
+        if (right > best.third) best = Triple(low, b, right)
+    }
+    return best
+}
+
 /** Which end touched: 0 thin, 1 thick, -1 neither (far wider than the thick end, so a hand). */
 fun tipFor(contact: Float, thin: Float, thick: Float): Int = when {
     contact <= 0f || contact > maxOf(thin, thick) * 2.2f -> -1
@@ -119,24 +143,21 @@ fun TipsDialog(tips: TipSettings, close: () -> Unit) {
     var learning by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val widest = remember { FloatArray(MEASURES) }
+    val moves = remember { IntArray(1) }
 
     fun median(values: List<Float>) = values.sorted()[values.size / 2]
     fun finished() {
         val results = (0 until MEASURES).map { m ->
             val thin = thinTouches.map { it[m] }
             val thick = thickTouches.map { it[m] }
-            val a = median(thin)
-            val b = median(thick)
-            // how many of the learning touches this measure would have told apart correctly
-            val usable = a > 0f && b > 0f && abs(ln(b / a)) > 0.05f
-            val right = if (!usable) 0 else thin.count { tipFor(it, a, b) == 0 } + thick.count { tipFor(it, a, b) == 1 }
-            Triple(m, a to b, right)
+            val split = splitOf(thin, thick)
+            Triple(m, split.first to split.second, split.third)
         }
         val (measure, ends, right) = results.maxWith(compareBy<Triple<Int, Pair<Float, Float>, Int>> { it.third }
             .thenBy { if (it.third > 0) abs(ln(it.second.second / it.second.first)) else 0f })
         val numbers = results.joinToString(" | ") { "${"%.1f".format(it.second.first)} و ${"%.1f".format(it.second.second)} (${it.third}/${TOUCHES * 2})" }
         learning = false
-        if (right >= TOUCHES * 2 * 3 / 4) {
+        if (right >= TOUCHES * 2 * 17 / 20) {
             tips.learn(ends.first, ends.second, measure)
             message = "تم التعرف على السنّين: $right من ${TOUCHES * 2} لمسة اتفرقت صح."
         } else {
@@ -164,8 +185,10 @@ fun TipsDialog(tips: TipSettings, close: () -> Unit) {
                         Modifier.fillMaxWidth().height(220.dp)
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
                             .pointerInteropFilter { e ->
-                                if (e.actionMasked == MotionEvent.ACTION_DOWN) widest.fill(0f)
-                                for (m in 0 until MEASURES) widest[m] = maxOf(widest[m], widestOf(e, 0, density, m))
+                                if (e.actionMasked == MotionEvent.ACTION_DOWN) { widest.fill(0f); moves[0] = 0 }
+                                if (e.actionMasked == MotionEvent.ACTION_DOWN) for (m in 0 until MEASURES) widest[m] = contactOf(e, 0, density, m)
+                                else if (e.actionMasked == MotionEvent.ACTION_MOVE && moves[0]++ < TIP_LOOKS)
+                                    for (m in 0 until MEASURES) widest[m] = maxOf(widest[m], widestOf(e, 0, density, m))
                                 if (e.actionMasked == MotionEvent.ACTION_UP) touched(widest.copyOf())
                                 true
                             },
