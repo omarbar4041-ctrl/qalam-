@@ -280,6 +280,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     LaunchedEffect(sensitive) { prefs.edit().putBoolean("sensitive", sensitive).apply() }
     var glide by remember { mutableStateOf(prefs.getBoolean("glide", false)) }
     LaunchedEffect(glide) { prefs.edit().putBoolean("glide", glide).apply() }
+    var sense by remember { mutableStateOf(prefs.getBoolean("sense", true)) }
+    LaunchedEffect(sense) { prefs.edit().putBoolean("sense", sense).apply() }
     var handSize by remember { mutableFloatStateOf(prefs.getFloat("handSize", 36f)) }
     var scribbleLevel by remember { mutableIntStateOf(prefs.getInt("scribbleLevel", 1)) }
     var shapeFix by remember { mutableIntStateOf(prefs.getInt("shapeFix", 0)) }
@@ -725,6 +727,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         }
                     }
                     SwitchRow("المسح بظهر اليد", hand) { hand = it }
+                    SwitchRow("مستشعر الصباعين: السكرول من غير زوم، وافتح أو اقفل صوابعك للزوم", sense) { sense = it }
                     SwitchRow("الانزلاق بعد الزوم كمان (التمرير العادي ينزلق دايماً)", glide) { glide = it }
                     SwitchRow("حساسية الكتابة العالية جداً (أي لمسة خفيفة أو صغيرة تُكتب)", sensitive) { sensitive = it }
                     SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
@@ -865,6 +868,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }
                 it.sensitive = sensitive
                 it.glide = glide
+                it.sense = sense
                 it.handSize = handSize
                 it.scribbleLevel = scribbleLevel
                 it.laserColor = laserColor

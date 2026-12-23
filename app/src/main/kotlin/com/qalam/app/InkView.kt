@@ -126,6 +126,10 @@ class InkView(
     var sensitive = false
     /** A touch that changed the zoom stops the moment the fingers are lifted; plain scrolling always glides. On: it glides after zooming too. */
     var glide = false
+
+    /** Two fingers are told apart: travelling together scrolls without zooming. */
+    var sense = true
+    private val twoFingers = TwoFingers()
     var erasing = false
     var partialErase = false
     var eraseFilter = EraseFilter.ALL
@@ -282,14 +286,14 @@ class InkView(
             if (i >= 3) pages[i - 3].takeIf { it.aspect > 0f } else null,
             pages.getOrNull(i + 3)?.takeIf { it.aspect > 0f && i >= 0 },
         )
-        for (pi in ahead) {
+        for (pi in if (weak) listOfNotNull(p, n) else ahead) {
             val key = nbKey(pi)
             if (nbCache[key] != null || !loading.add(key)) continue
             work.execute {
                 val nb = runCatching {
                     Nb(
                         Journal(library.journalFile(notebook, pi.id)).load(),
-                        if (pi.pdfPage >= 0) Pdf.background(library, notebook, pi, 1400) else null,
+                        if (pi.pdfPage >= 0) Pdf.background(library, notebook, pi, if (weak) 1100 else 1400) else null,
                     )
                 }.getOrNull()
                 post {
@@ -653,6 +657,12 @@ class InkView(
     private val sharpRenderer by lazy { Renderer().apply { images = Pdf.images(library, notebook) } }
     private val sheetRenderer by lazy { Renderer().apply { images = Pdf.images(library, notebook) } }
     private val sheets = LinkedHashMap<String, Sheet>(8, 0.75f, true)
+
+    /** A tablet with little memory (3 or 4 GB) keeps fewer and lighter pictures. */
+    private val weak = android.app.ActivityManager.MemoryInfo().also {
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it)
+    }.totalMem < 4_500_000_000L
+    private val sheetsKept = if (weak) 3 else 5
     private val building = HashSet<String>()
     private var sheetsPosted = false
     private val sheetTask = Runnable { sheetsPosted = false; ensureSheets() }
@@ -1061,7 +1071,8 @@ class InkView(
         if (infinite) return
         val at = pages.indexOfFirst { it.id == info.id }
         val near = listOfNotNull(prevInfo, nextInfo, pages.getOrNull(at - 2), pages.getOrNull(at + 2))
-        for (i in near) if (i.aspect > 0f) nbCache[nbKey(i)]?.let { wantSheet(i, it.page.strokes(), it.backdrop) }
+        // never ask for more than are kept, or they push each other out and are drawn again for ever
+        for (i in near.take(sheetsKept - 1)) if (i.aspect > 0f) nbCache[nbKey(i)]?.let { wantSheet(i, it.page.strokes(), it.backdrop) }
     }
 
     private fun wantSheet(i: PageInfo, strokes: List<Stroke>, background: Bitmap?) {
@@ -1074,8 +1085,8 @@ class InkView(
             RectF(box.left, box.top, box.right, box.bottom)
         }
         // sharp at the size of the screen, without letting a few pages eat the memory
-        val most = if (i.aspect > 0f) width * 1.3f / PAGE_W else 2f
-        val k = minOf(most, kotlin.math.sqrt(3_000_000f / (area.width() * area.height())))
+        val most = if (i.aspect > 0f) width * (if (weak) 1.05f else 1.3f) / PAGE_W else 2f
+        val k = minOf(most, kotlin.math.sqrt((if (weak) 2_000_000f else 3_000_000f) / (area.width() * area.height())))
         val shownCovers = HashSet(revealed)
         val id = background?.generationId ?: -1
         building.add(key)
@@ -1098,7 +1109,7 @@ class InkView(
                 building.remove(key)
                 if (made != null) {
                     sheets[key] = made
-                    while (sheets.size > 4) sheets.remove(sheets.keys.first())
+                    while (sheets.size > sheetsKept) sheets.remove(sheets.keys.first())
                     invalidate()
                 }
             }
@@ -1746,13 +1757,19 @@ class InkView(
         if (n == fingers) {
             travelled += hypot(x - focusX, y - focusY) + kotlin.math.abs(s - span)
             if (lock == 2) { fingers = n; focusX = x; focusY = y; span = s; return }
-            val newZoom = if (lock == 0 && n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(minZoom, 20f) else zoom
+            val d = resources.displayMetrics.density
+            val meant = !sense || n < 2 || twoFingers.feed(x / d, y / d, s * 2f / d)
+            val newZoom = if (meant && lock == 0 && n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(minZoom, 20f) else zoom
             val k = newZoom / zoom
             offX = x - (focusX - offX) * k
             offY = y - (focusY - offY) * k
             if (newZoom != zoom) { onZoom(newZoom); pinched = true }
             zoom = newZoom
             clampOffset()
+        }
+        else {
+            twoFingers.reset()
+            if (n > 1) twoFingers.feed(x / resources.displayMetrics.density, y / resources.displayMetrics.density, s * 2f / resources.displayMetrics.density)
         }
         fingers = n
         maxFingers = maxOf(maxFingers, n)

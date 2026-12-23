@@ -1,5 +1,6 @@
 package com.qalam.app
 
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,23 +128,26 @@ fun TinyButton(press: () -> Unit) = CompositionLocalProvider(LocalLayoutDirectio
         val h = constraints.maxHeight.toFloat()
         Box(
             Modifier.absoluteOffset {
-                val s = 30.dp.toPx()
+                val s = 38.dp.toPx()
                 IntOffset((at.x * (w - s)).roundToInt(), (at.y * (h - s)).roundToInt())
-            }.size(30.dp)
+            }.size(38.dp)
                 .pointerInput(w, h) {
                     detectDragGestures(
                         onDragEnd = { prefs.edit().putFloat("tinyX", at.x).putFloat("tinyY", at.y).apply() },
                     ) { c, d ->
                         c.consume()
-                        val s = 30.dp.toPx()
+                        val s = 38.dp.toPx()
                         at = Offset((at.x + d.x / (w - s)).coerceIn(0f, 1f), (at.y + d.y / (h - s)).coerceIn(0f, 1f))
                     }
                 }
                 .pointerInput(Unit) { detectTapGestures { pressed() } },
             Alignment.Center,
         ) {
-            // the dot is small; the area that answers the finger around it is larger
-            Box(Modifier.size(16.dp).background(Color(0x99232744), CircleShape).border(1.5.dp, Color.White, CircleShape))
+            // the same shape and size as the full screen button in the circle
+            Box(
+                Modifier.size(38.dp).shadow(4.dp, CircleShape).background(BarColor, CircleShape).border(3.dp, Accent, CircleShape),
+                Alignment.Center,
+            ) { Icon(Icons.fullscreen, "إرجاع الشريط", Modifier.size(22.dp), tint = Accent) }
         }
     }
 }
