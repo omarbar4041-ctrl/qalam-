@@ -1,0 +1,89 @@
+package com.qalam.app
+
+import android.content.Context
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.qalam.app.core.Tool
+
+/**
+ * Typed text looks like the pen that was chosen. The pen is remembered by one invisible
+ * character at the start of the stored text, so older files stay exactly as they were.
+ */
+object TextFonts {
+    private const val MARK = 0xE000
+    private val kinds = listOf(Tool.TEACHER, Tool.BALLPOINT, Tool.CALLIGRAPHY, Tool.RUQAA, Tool.THULUTH)
+    private var faces: Map<Tool, Typeface> = emptyMap()
+
+    fun load(context: Context) {
+        if (faces.isNotEmpty()) return
+        val amiri = runCatching { Typeface.createFromAsset(context.assets, "fonts/Amiri-Regular.ttf") }.getOrDefault(Typeface.SERIF)
+        val ruqaa = runCatching { Typeface.createFromAsset(context.assets, "fonts/ArefRuqaa-Regular.ttf") }.getOrDefault(Typeface.SERIF)
+        faces = mapOf(
+            Tool.TEACHER to Typeface.create(Typeface.DEFAULT, Typeface.BOLD), Tool.BALLPOINT to Typeface.DEFAULT,
+            Tool.CALLIGRAPHY to amiri, Tool.RUQAA to ruqaa, Tool.THULUTH to Typeface.create(amiri, Typeface.BOLD),
+        )
+    }
+
+    fun mark(tool: Tool, text: String) = (MARK + kinds.indexOf(tool).coerceAtLeast(0)).toChar() + text
+
+    /** The typeface of a stored text and the words themselves. */
+    fun read(stored: String): Pair<Typeface, String> {
+        val kind = stored.firstOrNull()?.let { kinds.getOrNull(it.code - MARK) } ?: return Typeface.DEFAULT to stored
+        return (faces[kind] ?: Typeface.DEFAULT) to stored.substring(1)
+    }
+
+    fun face(tool: Tool) = faces[tool] ?: Typeface.DEFAULT
+
+    fun measure(stored: String, size: Float): Float {
+        val (face, words) = read(stored)
+        val paint = Paint().apply { textSize = size; typeface = face }
+        return words.split('\n').maxOf { paint.measureText(it) }
+    }
+
+    /** The height of typed letters on the page, from the pen's thickness. */
+    fun sizeFor(width: Float) = (24f + width * 8f).coerceIn(20f, 240f)
+}
+
+/** The line typed into, above the keyboard; it shows the words in the pen's own font and colour. */
+@Composable
+fun TypeBar(tool: Tool, color: Color, placed: Int, add: (String) -> Unit, close: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val context = LocalContext.current
+    remember { TextFonts.load(context); true }
+    // a new place on the page brings the keyboard back
+    LaunchedEffect(placed) { runCatching { focus.requestFocus() } }
+    // light letters need a dark line to be seen, and dark letters a light one
+    val dark = color.luminance() > 0.6f
+    Surface(
+        color = if (dark) Color(0xFF232532) else Color.White, contentColor = if (dark) Color.White else Color(0xFF1B1D29),
+        shadowElevation = 10.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+            Text(if (placed > 0) "المكان اتحدد ✓ اكتب واضغط «ضيف»" else "اضغط على الصفحة في المكان اللي عايز تكتب فيه، أو اكتب على طول في النص",
+                style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    text, { text = it }, Modifier.weight(1f).focusRequester(focus), maxLines = 4,
+                    textStyle = TextStyle(color = color, fontSize = 22.sp, fontFamily = FontFamily(TextFonts.face(tool))),
+                )
+                TextButton(enabled = text.isNotBlank(), onClick = { add(text.trim()); text = "" }) { Text("ضيف") }
+                TextButton(onClick = close) { Text("إغلاق") }
+            }
+        }
+    }
+}

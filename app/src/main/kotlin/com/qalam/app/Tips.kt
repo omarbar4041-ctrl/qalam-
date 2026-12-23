@@ -17,6 +17,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.qalam.app.core.Tool
@@ -24,24 +27,37 @@ import kotlin.math.abs
 import kotlin.math.ln
 
 /**
- * How wide a touch is. Screens report it in two ways, the length of the contact or a "size" figure,
- * and on each device one of them tells the two ends apart better than the other.
+ * A figure the screen reports about a touch. Devices differ in which one of them, if any,
+ * tells the two ends of a pen apart: contact length, size, tool length, contact width or pressure.
  */
-fun contactOf(e: MotionEvent, i: Int, density: Float, bySize: Boolean): Float =
-    if (bySize) e.getSize(i) * 1000f else e.getTouchMajor(i) / density
+fun contactOf(e: MotionEvent, i: Int, density: Float, measure: Int): Float = when (measure) {
+    1 -> e.getSize(i) * 1000f
+    2 -> e.getToolMajor(i) / density
+    3 -> e.getTouchMinor(i) / density
+    4 -> e.getPressure(i) * 100f
+    else -> e.getTouchMajor(i) / density
+}
 
 /** The widest the contact has been within this event: a touch is narrow as it lands and settles a moment later. */
-fun widestOf(e: MotionEvent, i: Int, density: Float, bySize: Boolean): Float {
-    var most = contactOf(e, i, density, bySize)
+fun widestOf(e: MotionEvent, i: Int, density: Float, measure: Int): Float {
+    var most = contactOf(e, i, density, measure)
     for (h in 0 until e.historySize) {
-        most = maxOf(most, if (bySize) e.getHistoricalSize(i, h) * 1000f else e.getHistoricalTouchMajor(i, h) / density)
+        most = maxOf(most, when (measure) {
+            1 -> e.getHistoricalSize(i, h) * 1000f
+            2 -> e.getHistoricalToolMajor(i, h) / density
+            3 -> e.getHistoricalTouchMinor(i, h) / density
+            4 -> e.getHistoricalPressure(i, h) * 100f
+            else -> e.getHistoricalTouchMajor(i, h) / density
+        })
     }
     return most
 }
 
+private const val MEASURES = 5
+
 /** Which end touched: 0 thin, 1 thick, -1 neither (far wider than the thick end, so a hand). */
 fun tipFor(contact: Float, thin: Float, thick: Float): Int = when {
-    contact <= 0f || contact > thick * 2.2f -> -1
+    contact <= 0f || contact > maxOf(thin, thick) * 2.2f -> -1
     abs(ln(contact / thin)) <= abs(ln(contact / thick)) -> 0
     else -> 1
 }
@@ -55,8 +71,13 @@ class TipSettings(context: Context) {
         private set
     var thick by mutableFloatStateOf(prefs.getFloat("tipThick", 0f))
         private set
-    var bySize by mutableStateOf(prefs.getBoolean("tipBySize", false))
+    var measure by mutableIntStateOf(prefs.getInt("tipMeasure", if (prefs.getBoolean("tipBySize", false)) 1 else 0))
         private set
+    /** A button on the page that changes between the two ends, for screens that cannot tell them apart. */
+    private var button by mutableStateOf(prefs.getBoolean("tipButton", false))
+    var switchButton: Boolean
+        get() = button
+        set(value) { button = value; prefs.edit().putBoolean("tipButton", value).apply() }
     private var switched by mutableStateOf(prefs.getBoolean("tipsOn", false))
     var on: Boolean
         get() = switched && thin > 0f && thick > 0f
@@ -75,9 +96,9 @@ class TipSettings(context: Context) {
         prefs.edit().putString("tipTool$i", use.tool?.name ?: "ERASER").putInt("tipColor$i", use.color).apply()
     }
 
-    fun learn(thinSize: Float, thickSize: Float, size: Boolean) {
-        bySize = size
-        prefs.edit().putBoolean("tipBySize", size).apply()
+    fun learn(thinSize: Float, thickSize: Float, by: Int) {
+        measure = by
+        prefs.edit().putInt("tipMeasure", by).apply()
         thin = thinSize
         thick = thickSize
         prefs.edit().putFloat("tipThin", thinSize).putFloat("tipThick", thickSize).apply()
@@ -92,36 +113,40 @@ private const val TOUCHES = 10
 @Composable
 fun TipsDialog(tips: TipSettings, close: () -> Unit) {
     val density = LocalContext.current.resources.displayMetrics.density
-    // every touch is measured both ways
-    val thinTouches = remember { mutableStateListOf<Pair<Float, Float>>() }
-    val thickTouches = remember { mutableStateListOf<Pair<Float, Float>>() }
+    // every touch is measured every way the screen offers
+    val thinTouches = remember { mutableStateListOf<FloatArray>() }
+    val thickTouches = remember { mutableStateListOf<FloatArray>() }
     var learning by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    val widest = remember { floatArrayOf(0f, 0f) }
+    val widest = remember { FloatArray(MEASURES) }
 
     fun median(values: List<Float>) = values.sorted()[values.size / 2]
     fun finished() {
-        val results = listOf(false, true).map { size ->
-            val thin = thinTouches.map { if (size) it.second else it.first }
-            val thick = thickTouches.map { if (size) it.second else it.first }
+        val results = (0 until MEASURES).map { m ->
+            val thin = thinTouches.map { it[m] }
+            val thick = thickTouches.map { it[m] }
             val a = median(thin)
             val b = median(thick)
             // how many of the learning touches this measure would have told apart correctly
-            val edge = kotlin.math.sqrt(a * b)
-            val right = thin.count { it < edge } + thick.count { it >= edge }
-            Triple(size, a to b, if (a > 0f && b > a) right else 0)
+            val usable = a > 0f && b > 0f && abs(ln(b / a)) > 0.05f
+            val right = if (!usable) 0 else thin.count { tipFor(it, a, b) == 0 } + thick.count { tipFor(it, a, b) == 1 }
+            Triple(m, a to b, right)
         }
-        val (size, ends, right) = results.maxWith(compareBy<Triple<Boolean, Pair<Float, Float>, Int>> { it.third }
-            .thenBy { if (it.second.first > 0f) it.second.second / it.second.first else 0f })
+        val (measure, ends, right) = results.maxWith(compareBy<Triple<Int, Pair<Float, Float>, Int>> { it.third }
+            .thenBy { if (it.third > 0) abs(ln(it.second.second / it.second.first)) else 0f })
         val numbers = results.joinToString(" | ") { "${"%.1f".format(it.second.first)} و ${"%.1f".format(it.second.second)} (${it.third}/${TOUCHES * 2})" }
         learning = false
         if (right >= TOUCHES * 2 * 3 / 4) {
-            tips.learn(ends.first, ends.second, size)
-            message = "تم التعرف على السنّين: $right من ${TOUCHES * 2} لمسة اتفرقت صح.\n$numbers"
-        } else message = "الشاشة بترى السنّين بحجم متقارب جداً. صوّر الأرقام دي وابعتها:\n$numbers"
+            tips.learn(ends.first, ends.second, measure)
+            message = "تم التعرف على السنّين: $right من ${TOUCHES * 2} لمسة اتفرقت صح."
+        } else {
+            tips.on = false
+            message = "شاشة الجهاز ده بتدّي نفس الأرقام للسنّين، فمفيش طريقة يتفرقوا بيها لوحدهم. " +
+                "استخدم «زر التبديل السريع» تحت: ضغطة واحدة تنقلك من قلم السنّ للتاني.\n$numbers"
+        }
     }
-    fun touched(major: Float, size: Float) {
-        if (thinTouches.size < TOUCHES) thinTouches.add(major to size) else thickTouches.add(major to size)
+    fun touched(values: FloatArray) {
+        if (thinTouches.size < TOUCHES) thinTouches.add(values) else thickTouches.add(values)
         if (thickTouches.size == TOUCHES) finished()
     }
 
@@ -140,9 +165,8 @@ fun TipsDialog(tips: TipSettings, close: () -> Unit) {
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
                             .pointerInteropFilter { e ->
                                 if (e.actionMasked == MotionEvent.ACTION_DOWN) widest.fill(0f)
-                                widest[0] = maxOf(widest[0], widestOf(e, 0, density, false))
-                                widest[1] = maxOf(widest[1], widestOf(e, 0, density, true))
-                                if (e.actionMasked == MotionEvent.ACTION_UP) touched(widest[0], widest[1])
+                                for (m in 0 until MEASURES) widest[m] = maxOf(widest[m], widestOf(e, 0, density, m))
+                                if (e.actionMasked == MotionEvent.ACTION_UP) touched(widest.copyOf())
                                 true
                             },
                     )
@@ -151,8 +175,9 @@ fun TipsDialog(tips: TipSettings, close: () -> Unit) {
                         Text(if (tips.thin > 0f) "أعد تعريف السنّين" else "ابدأ تعريف السنّين")
                     }
                     message?.let { Text(it) }
-                    if (tips.thin > 0f) {
-                        SwitchRow("تشغيل (كل لمسة بإصبع واحد تكتب، وإصبعان للتحريك)", tips.on) { tips.on = it }
+                    if (tips.thin > 0f) SwitchRow("تشغيل (كل لمسة بإصبع واحد تكتب، وإصبعان للتحريك)", tips.on) { tips.on = it }
+                    SwitchRow("زر التبديل السريع على الصفحة", tips.switchButton) { tips.switchButton = it }
+                    if (tips.thin > 0f || tips.switchButton) {
                         listOf("السنّ الرفيع", "السنّ الغليظ").forEachIndexed { i, name -> TipChoice(name, tips.use(i)) { tips.set(i, it) } }
                     }
                 }
@@ -179,4 +204,20 @@ private fun TipChoice(name: String, use: TipUse, choose: (TipUse) -> Unit) = Col
                 .clickable { choose(use.copy(color = c)) })
         }
     }
+}
+
+/** A round button that can be left anywhere; each press changes to the other end's tool. */
+@Composable
+fun TipSwitch(color: Color, label: String, press: () -> Unit) = Box(Modifier.fillMaxSize()) {
+    var x by remember { mutableFloatStateOf(0f) }
+    var y by remember { mutableFloatStateOf(0f) }
+    val pressed by rememberUpdatedState(press)
+    Box(
+        Modifier.align(Alignment.CenterStart).padding(10.dp)
+            .absoluteOffset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }
+            .size(54.dp).background(color, CircleShape).border(3.dp, Color.White, CircleShape)
+            .pointerInput(Unit) { detectTapGestures { pressed() } }
+            .pointerInput(Unit) { detectDragGestures { c, d -> c.consume(); x += d.x; y += d.y } },
+        Alignment.Center,
+    ) { Text(label, color = if (color.red + color.green > 1.4f) Color.Black else Color.White, style = MaterialTheme.typography.labelSmall) }
 }

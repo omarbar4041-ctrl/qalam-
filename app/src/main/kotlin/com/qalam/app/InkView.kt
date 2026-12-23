@@ -26,7 +26,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 // one writer thread for the whole process, so appends never overlap
-enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK, SNIP, ERASE_AREA }
+enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK, SNIP, ERASE_AREA, TYPE }
 
 private class Fading(val points: List<Point>, val color: Int, val width: Float, val laser: Boolean, val born: Long, val life: Long)
 
@@ -145,6 +145,8 @@ class InkView(
         refresh()
     }
     var onSnip: (Bitmap) -> Unit = {}
+    /** A tap while typing: the spot on the page where the words should go. */
+    var onTypeAt: (Float, Float) -> Unit = { _, _ -> }
     var onZoom: (Float) -> Unit = {}
     var straightHighlighter = false
     /** Lays a slightly slanted highlight flat along the line of writing. */
@@ -391,7 +393,7 @@ class InkView(
     var tipsOn = false
     var tipThin = 0f
     var tipThick = 0f
-    var tipBySize = false
+    var tipMeasure = 0
     /** The end taken to be writing now, and how wide it has shown itself so far. */
     private var tipNow = -1
     private var tipPeak = 0f
@@ -501,15 +503,15 @@ class InkView(
         refresh()
     }
 
-    fun insertText(text: String, textColor: Int, size: Float, dy: Float = 0f) {
+    fun insertText(text: String, textColor: Int, size: Float, dy: Float = 0f, at: Pair<Float, Float>? = null) {
         val current = page ?: return
         if (text.isBlank()) return
-        val measure = Paint().apply { textSize = size }
-        val lines = text.trim().split('\n')
-        val w = lines.maxOf { measure.measureText(it) } + 20f
+        val lines = TextFonts.read(text.trim()).second.split('\n')
+        val w = TextFonts.measure(text.trim(), size) + 20f
         val h = lines.size * size * 1.4f
-        val x = centerX()
-        val y = centerY() + dy
+        // a tapped spot is where the line begins, at its right end as Arabic is written
+        val x = at?.let { it.first - w / 2 } ?: centerX()
+        val y = at?.second ?: (centerY() + dy)
         val id = current.newId()
         insert(Change(emptyList(), listOf(Stroke(
             id, id, Tool.TEXT, textColor, size,
@@ -1776,7 +1778,7 @@ class InkView(
     /** The wide end often shows its width only after it has settled: take the stroke over to it then. */
     private fun lookAgain(e: MotionEvent, i: Int) {
         tipLooks++
-        tipPeak = maxOf(tipPeak, widestOf(e, i, resources.displayMetrics.density, tipBySize))
+        tipPeak = maxOf(tipPeak, widestOf(e, i, resources.displayMetrics.density, tipMeasure))
         val tip = tipFor(tipPeak, tipThin, tipThick)
         if (tip < 0 || tip == tipNow) return
         tipNow = tip
@@ -1835,8 +1837,14 @@ class InkView(
                     travelled = 0f
                     gestureStart = e.eventTime
                 }
+                if (special == Special.TYPE) {
+                    // while typing, fingers and pen only move the page or choose the spot
+                    if (!gesture) { if (!cacheValid) renderCache(); gesture = true }
+                    trackFingers(e, -1)
+                    return true
+                }
                 val tip = if (tipsOn && !busy && !gesture && e.pointerCount == 1 && !isStylus(e, index)) {
-                    tipPeak = contactOf(e, index, resources.displayMetrics.density, tipBySize)
+                    tipPeak = contactOf(e, index, resources.displayMetrics.density, tipMeasure)
                     tipFor(tipPeak, tipThin, tipThick)
                 } else -1
                 tipNow = tip
@@ -1890,7 +1898,7 @@ class InkView(
                         else addSample(point(e, i), e.eventTime)
                         invalidate()
                     }
-                } else if (gesture && e.pointerCount == 1 && maxFingers == 1 && isHand(e, 0)) {
+                } else if (gesture && special != Special.TYPE && e.pointerCount == 1 && maxFingers == 1 && isHand(e, 0)) {
                     // the contact grows after the first touch
                     startHand(e, 0)
                 } else if (gesture) {
@@ -1912,7 +1920,9 @@ class InkView(
                     val tap = e.eventTime - gestureStart < 300 &&
                         travelled < 12f * resources.displayMetrics.density
                     movedRefresh()
-                    if (tap && maxFingers == 1) {
+                    if (tap && maxFingers == 1 && special == Special.TYPE) {
+                        onTypeAt((e.x - offX) / scale, (e.y - offY) / scale)
+                    } else if (tap && maxFingers == 1) {
                         toggleCover((e.x - offX) / scale, (e.y - offY) / scale, hideAgain = true)
                     }
                     if (tap && maxFingers == 2) undo()

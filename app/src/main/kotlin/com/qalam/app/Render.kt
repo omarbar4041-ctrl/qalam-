@@ -88,26 +88,13 @@ fun frameOf(info: PageInfo, strokes: List<Stroke>): RectF {
     return RectF(l, t, r, b)
 }
 
-/** The shape of the platforms pen, set by eye on the device until it matches what the teacher wants. */
+/** The shape of the platforms pen. */
 object PenTune {
-    var body by mutableFloatStateOf(1.1f) // thickness compared with the chosen size
-    var tip by mutableFloatStateOf(0.55f) // thickness at the two ends: under 1 finer, over 1 a drop of ink
-    var reach by mutableFloatStateOf(10f) // how long each end is
-    var pressure by mutableFloatStateOf(0f) // how much pressing harder thickens the line
-    var down by mutableFloatStateOf(0f) // how much fuller strokes going down are than strokes going across
-
-    fun load(prefs: SharedPreferences) {
-        body = prefs.getFloat("penBody", 1.1f)
-        tip = prefs.getFloat("penTip", 0.55f)
-        reach = prefs.getFloat("penReach", 10f)
-        pressure = prefs.getFloat("penPressure", 0f)
-        down = prefs.getFloat("penDown", 0f)
-    }
-
-    fun save(prefs: SharedPreferences) = prefs.edit().putFloat("penBody", body).putFloat("penTip", tip)
-        .putFloat("penReach", reach).putFloat("penPressure", pressure).putFloat("penDown", down).apply()
-
-    fun reset() { body = 1.1f; tip = 0.55f; reach = 10f; pressure = 0f; down = 0f }
+    const val body = 1.1f // thickness compared with the chosen size
+    const val tip = 0.55f // thickness at the two ends
+    const val reach = 10f // how long each end is
+    const val pressure = 0f
+    const val down = 0f
 }
 
 /** Draws in page coordinates. Not thread safe: use one instance per thread. */
@@ -220,13 +207,16 @@ class Renderer {
         paint.color = s.color
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = s.width
-        val lines = s.text.split('\n')
+        val (face, words) = TextFonts.read(s.text)
+        paint.typeface = face
+        val lines = words.split('\n')
         val height = s.width * 1.4f
         var y = box.centerY() - height * (lines.size - 1) / 2 + s.width * 0.35f
         for (line in lines) {
             canvas.drawText(line, box.centerX(), y, paint)
             y += height
         }
+        paint.typeface = null
     }
 
     /** A part cut out of the page: the outline filled with the colour of the paper, as if nothing was ever there. */
