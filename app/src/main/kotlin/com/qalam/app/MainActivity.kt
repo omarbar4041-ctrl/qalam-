@@ -394,6 +394,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         erasing = false
         special = Special.NONE
     }
+    val gestures = remember {
+        androidx.compose.runtime.mutableStateListOf<Gesture>().apply { addAll(Gesture.entries.filter { prefs.getBoolean("g_" + it.name, it.byDefault) }) }
+    }
+    var gesturesOpen by remember { mutableStateOf(false) }
     var eraseMissReturns by remember { mutableStateOf(prefs.getBoolean("eraseMiss", false)) }
     var confirm by remember { mutableStateOf(false) }
     var showPages by remember { mutableStateOf(false) }
@@ -726,6 +730,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             Choice(name, shapeFix == i) { shapeFix = i }
                         }
                     }
+                    ActionRow("الإيماءات: شرح كل إيماءة وتشغيلها أو إيقافها", close { gesturesOpen = true })
                     SwitchRow("المسح بظهر اليد", hand) { hand = it }
                     SwitchRow("مستشعر الصباعين: السكرول من غير زوم، وافتح أو اقفل صوابعك للزوم", sense) { sense = it }
                     SwitchRow("الانزلاق بعد الزوم كمان (التمرير العادي ينزلق دايماً)", glide) { glide = it }
@@ -767,6 +772,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 if (clearing) Confirm("مسح كل الكتابة في هذه الصفحة؟ (التراجع يرجّعها)", { clearing = false }) { view?.clearPage() }
                 if (arranging) ArrangeDialog(barOrder) { arranging = false }
                 if (tipsOpen) TipsDialog(tips) { tipsOpen = false }
+                if (gesturesOpen) GesturesDialog(gestures, { g, on ->
+                    if (!on) gestures.remove(g) else if (g !in gestures) gestures.add(g)
+                    prefs.edit().putBoolean("g_" + g.name, on).apply()
+                }) { gesturesOpen = false }
                 if (aiSettings) AiSettingsDialog(prefs) { aiSettings = false }
                 if (showAi) AiDialog(
                     prefs, canAll = notebook.pages.size > 1,
@@ -869,6 +878,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 it.sensitive = sensitive
                 it.glide = glide
                 it.sense = sense
+                it.gestures = gestures.toSet()
                 it.handSize = handSize
                 it.scribbleLevel = scribbleLevel
                 it.laserColor = laserColor
@@ -893,6 +903,16 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     setUp(it)
                     it.onZoom = { z -> zoomPct.intValue = (z * 100).toInt(); zoomStamp.intValue++ }
                     it.onTypeAt = { x, y -> typeAt = x to y; typed++ }
+                    it.onGesture = { g, forward ->
+                        when (g) {
+                            Gesture.TURN -> go(if (forward) index + 1 else index - 1)
+                            // down hides the bars, up brings them back
+                            Gesture.BAR -> { full = forward; if (!forward) quiet = false }
+                            Gesture.ERASER -> { erasing = !erasing; special = Special.NONE; view?.erasing = erasing; view?.special = special }
+                            Gesture.FIT -> view?.resetZoom()
+                            else -> {}
+                        }
+                    }
                     it.onSnip = { picture ->
                         val from = notebook
                         val at = index

@@ -130,6 +130,20 @@ class InkView(
     /** Two fingers are told apart: travelling together scrolls without zooming. */
     var sense = true
     private val twoFingers = TwoFingers()
+
+    /** The finger gestures that are switched on, and what to do for the ones the screen around the page handles. */
+    var gestures: Set<Gesture> = Gesture.entries.filter { it.byDefault }.toSet()
+    var onGesture: (Gesture, Boolean) -> Unit = { _, _ -> }
+    private var swipeX = 0f
+    private var swipeY = 0f
+    private var held = false
+    private val holdTask = Runnable {
+        if (gesture && fingers == 2 && maxFingers == 2 && !pinched && travelled < 14f * resources.displayMetrics.density) {
+            held = true
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            onGesture(Gesture.ERASER, true)
+        }
+    }
     var erasing = false
     var partialErase = false
     var eraseFilter = EraseFilter.ALL
@@ -1756,6 +1770,10 @@ class InkView(
         // only move when the finger count is unchanged, to avoid jumps
         if (n == fingers) {
             travelled += hypot(x - focusX, y - focusY) + kotlin.math.abs(s - span)
+            if (n >= 3) { swipeX += x - focusX; swipeY += y - focusY }
+            // three fingers that mean a gesture must not drag the page along (nor must the two left while lifting)
+            val swiping = maxOf(n, maxFingers) >= 3 && (Gesture.TURN in gestures || Gesture.BAR in gestures)
+            if (swiping || held) { focusX = x; focusY = y; span = s; return }
             if (lock == 2) { fingers = n; focusX = x; focusY = y; span = s; return }
             val d = resources.displayMetrics.density
             val meant = !sense || n < 2 || twoFingers.feed(x / d, y / d, s * 2f / d)
@@ -1770,6 +1788,10 @@ class InkView(
         else {
             twoFingers.reset()
             if (n > 1) twoFingers.feed(x / resources.displayMetrics.density, y / resources.displayMetrics.density, s * 2f / resources.displayMetrics.density)
+        }
+        if (n != fingers) {
+            removeCallbacks(holdTask)
+            if (n == 2 && maxFingers <= 2 && Gesture.ERASER in gestures && special != Special.TYPE) postDelayed(holdTask, 500)
         }
         fingers = n
         maxFingers = maxOf(maxFingers, n)
@@ -1852,6 +1874,8 @@ class InkView(
                     maxFingers = 0
                     pinched = false
                     travelled = 0f
+                    swipeX = 0f; swipeY = 0f; held = false
+                    removeCallbacks(holdTask)
                     gestureStart = e.eventTime
                 }
                 if (special == Special.TYPE) {
@@ -1933,7 +1957,12 @@ class InkView(
                 if (e.actionMasked == MotionEvent.ACTION_UP && gesture) {
                     gesture = false
                     maybeSwitch()
+                    removeCallbacks(holdTask)
                     reportView()
+                    val d = resources.displayMetrics.density
+                    val meant = if (held || special == Special.TYPE) null
+                        else Gesture.of(maxFingers, e.eventTime - gestureStart, travelled / d, swipeX / d, swipeY / d)
+                            ?.takeIf { it in gestures }
                     val tap = e.eventTime - gestureStart < 300 &&
                         travelled < 12f * resources.displayMetrics.density
                     movedRefresh()
@@ -1942,15 +1971,21 @@ class InkView(
                     } else if (tap && maxFingers == 1) {
                         toggleCover((e.x - offX) / scale, (e.y - offY) / scale, hideAgain = true)
                     }
-                    if (tap && maxFingers == 2) undo()
-                    if (tap && maxFingers == 3) redo()
-                    if ((glide || !pinched) && !tap && penId == -1) tracker?.let {
+                    when (meant) {
+                        Gesture.UNDO -> undo()
+                        Gesture.REDO -> redo()
+                        null -> {}
+                        // after this touch is over, because turning the page changes what the view shows
+                        else -> { val forward = if (meant == Gesture.TURN) swipeX > 0f else swipeY > 0f; post { onGesture(meant, forward) } }
+                    }
+                    if ((glide || !pinched) && !tap && !held && meant == null && penId == -1) tracker?.let {
                         it.computeCurrentVelocity(1000, 12000f)
                         fling(it.xVelocity * 1.6f, it.yVelocity * 1.6f)
                     }
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(holdTask)
                 gesture = false
                 if (busy) finishPen(cancelled = true) else movedRefresh()
             }

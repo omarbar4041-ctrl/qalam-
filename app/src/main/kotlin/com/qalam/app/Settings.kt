@@ -213,3 +213,19 @@ fun RangeDialog(pages: Int, close: () -> Unit, ok: (Int, Int) -> Unit) {
         dismissButton = { TextButton(onClick = close) { Text("إلغاء") } },
     )
 }
+
+/** Every finger gesture with how to do it and its own switch. */
+@Composable
+fun GesturesDialog(on: List<Gesture>, set: (Gesture, Boolean) -> Unit, close: () -> Unit) = androidx.compose.material3.AlertDialog(
+    onDismissRequest = close,
+    title = { Text("الإيماءات") },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Gesture.entries.forEach { g ->
+                SwitchRow(g.title, g in on) { set(g, it) }
+                Text(g.help, Modifier.padding(bottom = 10.dp), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            }
+        }
+    },
+    confirmButton = { androidx.compose.material3.TextButton(close) { Text("تم") } },
+)
