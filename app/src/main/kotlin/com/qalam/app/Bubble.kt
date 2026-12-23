@@ -280,7 +280,7 @@ fun BoxScope.PanStrips(pan: (Float) -> Unit, fling: (Float) -> Unit, stop: () ->
     @Composable
     fun Strip(modifier: Modifier) {
         Box(
-            modifier.size(34.dp, 260.dp).pointerInput(Unit) {
+            modifier.width(30.dp).fillMaxHeight().pointerInput(Unit) {
                 val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 detectDragGestures(
                     onDragStart = { tracker.resetTracking(); stop() },
@@ -290,7 +290,7 @@ fun BoxScope.PanStrips(pan: (Float) -> Unit, fling: (Float) -> Unit, stop: () ->
             },
             Alignment.Center,
         ) {
-            Box(Modifier.size(5.dp, 80.dp).background(BarContent.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
+            Box(Modifier.width(4.dp).fillMaxHeight().padding(vertical = 10.dp).background(BarContent.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
         }
     }
     // left and right are screen sides, whatever the layout direction

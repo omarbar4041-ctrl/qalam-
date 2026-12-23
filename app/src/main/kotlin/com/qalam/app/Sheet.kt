@@ -81,12 +81,13 @@ fun WritingSheet(
 
 /** A grip that stays on the toolbar: pull it towards a side of the screen to move the bar there. */
 @Composable
-fun BarHandle(side: Int, move: (Int) -> Unit) {
+fun BarHandle(side: Int, move: (Int) -> Unit, hold: () -> Unit) {
+    val held by rememberUpdatedState(hold)
     var menu by remember { mutableStateOf(false) }
     val moveTo by rememberUpdatedState(move)
     Box(
         Modifier.size(34.dp)
-            .pointerInput(Unit) { detectTapGestures { menu = true } }
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { held() }) { menu = true } }
             .pointerInput(Unit) {
                 var total = Offset.Zero
                 detectDragGestures(

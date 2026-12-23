@@ -91,8 +91,8 @@ fun frameOf(info: PageInfo, strokes: List<Stroke>): RectF {
 /** The shape of the platforms pen. */
 object PenTune {
     const val body = 1.1f // thickness compared with the chosen size
-    const val tip = 0.55f // thickness at the two ends
-    const val reach = 10f // how long each end is
+    const val tip = 0.4f // thickness at the two ends
+    const val reach = 2.4f // how long each end is, in thicknesses
     const val pressure = 0f
     const val down = 0f
 }
@@ -328,7 +328,7 @@ class Renderer {
         val body = width * PenTune.body
         tipWidth = body
         // the tips are narrower; a dot or a very short mark stays full
-        val reach = if (total < 6f) 0f else minOf(PenTune.reach * maxOf(1f, body / 7f), total * 0.3f)
+        val reach = if (total < 6f) 0f else minOf(maxOf(10f, PenTune.reach * body), total * 0.3f)
         fun widthAt(at: Float): Float {
             if (reach <= 0f) return body
             // while the pen is down the far end is still being written, so only the start is narrowed
@@ -439,7 +439,10 @@ class Renderer {
         }
         paint.style = Paint.Style.STROKE
         if (tool == Tool.TEACHER) {
-            teacher(canvas, width, Curve.smooth(if (live) points else Curve.steady(points), step))
+            // steadied the same way while writing and after, so the line does not jump when the pen lifts
+            var steady = points
+            repeat(3) { steady = Curve.steady(steady, longest = 40f) }
+            teacher(canvas, width, Curve.smooth(steady, step, longest = 40f))
             return
         }
         if (tool == Tool.INK) {

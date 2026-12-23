@@ -540,16 +540,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         }
                                     }
                                 }
-                                "MOVE" -> BarHandle(barSide, ::moveBar)
-                                "KEYBOARD" -> if (id !in hidden) TextButton(
-                                    onClick = { if (special == Special.TYPE) special = Special.NONE else { typeAt = null; typed = 0; special = Special.TYPE; erasing = false } },
-                                    Modifier.height(34.dp), contentPadding = PaddingValues(horizontal = 6.dp),
-                                ) { Text("⌨", color = if (special == Special.TYPE) Accent else BarContent, style = MaterialTheme.typography.titleLarge) }
-                                "NAME" -> if (id !in hidden) TextButton(
-                                    onClick = { newName = notebook.title; naming = true },
-                                    Modifier.height(34.dp).widthIn(max = if (upright) 46.dp else 150.dp),
-                                    contentPadding = PaddingValues(horizontal = if (upright) 0.dp else 8.dp),
-                                ) { Text("✎ " + notebook.title, color = BarContent, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                                "MOVE" -> BarHandle(barSide, ::moveBar) { askHide = "MOVE" to "تحريك الشريط" }
+                                "KEYBOARD" -> BarText("⌨", if (special == Special.TYPE) Accent else BarContent,
+                                    onLong = { askHide = "KEYBOARD" to "الكيبورد" }, big = true) {
+                                    if (special == Special.TYPE) special = Special.NONE else { typeAt = null; typed = 0; special = Special.TYPE; erasing = false }
+                                }
+                                "NAME" -> BarText("✎ " + notebook.title, BarContent, Modifier.widthIn(max = if (upright) 46.dp else 150.dp),
+                                    onLong = { askHide = "NAME" to "اسم الملف" }) { newName = notebook.title; naming = true }
                                 "FINGER" -> if (id !in hidden) ToolIcon(Icons.finger, "الكتابة بالإصبع", finger, onLongClick = { askHide = "FINGER" to "الكتابة بالإصبع" }) { finger = !finger }
                                 "SNIP" -> if (id !in hidden) ToolIcon(Icons.snip, "قص لصفحة جديدة", special == Special.SNIP, onLongClick = { askHide = "SNIP" to "القص" }) { special = toggle(special, Special.SNIP); erasing = false }
                                 "LASSO" -> if (id !in hidden) Box {
@@ -570,33 +567,30 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         val c = Color(value)
                                         Swatch("لون ${i + 1}", c, color.toArgb() == value, { deletingColor = value }) { color = c }
                                     }
-                                    ToolIcon(Icons.plus, "ألوان أكثر") { picking = true }
+                                    ToolIcon(Icons.plus, "ألوان أكثر", onLongClick = { askHide = "COLORS" to "الألوان" }) { picking = true }
                                     Separator()
                                 }
-                                "LOCK" -> TextButton(onClick = { lock = (lock + 1) % 3 }, Modifier.height(34.dp), contentPadding = PaddingValues(horizontal = if (upright) 0.dp else 8.dp)) {
-                                    Text(listOf("زوم حر", "تحريك فقط", "مثبتة")[lock], color = if (lock == 0) BarContent else Accent)
-                                }
+                                "LOCK" -> BarText(listOf("زوم حر", "تحريك فقط", "مثبتة")[lock], if (lock == 0) BarContent else Accent,
+                                    onLong = { askHide = "LOCK" to "قفل الزوم" }) { lock = (lock + 1) % 3 }
                                 "UNDO" -> if (id !in hidden) ToolIcon(Icons.undo, "تراجع", enabled = canUndo, onLongClick = { askHide = id to "التراجع" }) { view?.undo() }
                                 "REDO" -> if (id !in hidden) ToolIcon(Icons.redo, "إعادة", enabled = canRedo, onLongClick = { askHide = id to "الإعادة" }) { view?.redo() }
                                 "PAGES" -> Group(upright) {
                                     Separator()
-                                ToolIcon(Icons.previous, "السابقة", enabled = index > 0) { go(index - 1) }
+                                ToolIcon(Icons.previous, "السابقة", enabled = index > 0, onLongClick = { askHide = "PAGES" to "التنقل بين الصفحات" }) { go(index - 1) }
                                 Text(
                                     "${index + 1}/${notebook.pages.size}",
                                     Modifier.clip(RoundedCornerShape(14.dp)).background(Accent.copy(alpha = 0.14f))
-                                        .clickable { showPages = !showPages }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        .combinedClickable(onClick = { showPages = !showPages }, onLongClick = { askHide = "PAGES" to "التنقل بين الصفحات" }).padding(horizontal = 12.dp, vertical = 8.dp),
                                     color = Accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
                                 )
-                                ToolIcon(Icons.next, "التالية", enabled = index < notebook.pages.lastIndex) { go(index + 1) }
+                                ToolIcon(Icons.next, "التالية", enabled = index < notebook.pages.lastIndex, onLongClick = { askHide = "PAGES" to "التنقل بين الصفحات" }) { go(index + 1) }
                                 }
                                 "ADD" -> if (id !in hidden) ToolIcon(Icons.addPage, "صفحة جديدة", onLongClick = { askHide = "ADD" to "صفحة جديدة" }) {
                                     addAndOpen(if (info.pdfPage < 0) info.paper else Paper.WHITE, if (info.pdfPage < 0) info.tint else library.newTint)
                                 }
-                                "AI" -> TextButton(onClick = { showAi = true }, Modifier.height(34.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                    Text("✦ ذكاء", color = BarContent)
-                                }
+                                "AI" -> BarText("✦ ذكاء", BarContent, onLong = { askHide = "AI" to "الذكاء الاصطناعي" }) { showAi = true }
                                 "SHEET" -> if (id !in hidden) ToolIcon(Icons.sheet, "ستارة الكتابة", sheetOn, onLongClick = { askHide = "SHEET" to "ستارة الكتابة" }) { sheetOn = !sheetOn }
-                                "SETTINGS" -> ToolIcon(Icons.settings, "الإعدادات") { showSettings = true }
+                                "SETTINGS" -> ToolIcon(Icons.settings, "الإعدادات", onLongClick = { askHide = "SETTINGS" to "الإعدادات" }) { showSettings = true }
                                 "MORE" -> Box {
                                     ToolIcon(Icons.more, "المزيد") { menu = true }
                                     DropdownMenu(menu, { menu = false }) {
@@ -626,13 +620,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             if (upright) Column(Modifier.width(48.dp).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 fixed()
                                 Column(Modifier.weight(1f).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    barOrder.forEach { key(it) { item(it) } }
+                                    barOrder.forEach { if (it !in hidden || it == "MORE") key(it) { item(it) } }
                                 }
                             } else Row(Modifier.padding(horizontal = if (Ui.classic) 6.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.padding(start = 4.dp)) { Row { fixed() } }
                                 Separator()
-                                if (barScroll) Row(Modifier.weight(1f).horizontalScroll(barScrollState).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) { barOrder.forEach { key(it) { item(it) } } }
-                                else FlowRow(Modifier.weight(1f).padding(end = 4.dp)) { barOrder.forEach { key(it) { item(it) } } }
+                                if (barScroll) Row(Modifier.weight(1f).horizontalScroll(barScrollState).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) { barOrder.forEach { if (it !in hidden || it == "MORE") key(it) { item(it) } } }
+                                else FlowRow(Modifier.weight(1f).padding(end = 4.dp)) { barOrder.forEach { if (it !in hidden || it == "MORE") key(it) { item(it) } } }
                             }
                         }
                     }
@@ -709,7 +703,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         "PEN" to "القلم", "LASER" to "ليزر",
                         "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الكتابة بالإصبع", "SNIP" to "قص لصفحة جديدة", "KEYBOARD" to "الكتابة بالكيبورد", "NAME" to "اسم الملف على الشريط",
                         "LASSO" to "تحديد", "SHAPE" to "أشكال", "UNDO" to "تراجع", "REDO" to "إعادة",
-                        "ADD" to "صفحة جديدة", "SHEET" to "ستارة الكتابة",
+                        "ADD" to "صفحة جديدة", "SHEET" to "ستارة الكتابة", "MOVE" to "تحريك الشريط", "COLORS" to "الألوان",
+                        "LOCK" to "قفل الزوم", "PAGES" to "التنقل بين الصفحات", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "زر الإعدادات",
                     ).forEach { (id, name) ->
                         SwitchRow(name, id !in hidden) { on -> if (on) hidden.remove(id) else if (id !in hidden) hidden.add(id) }
                     }
@@ -931,6 +926,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 made = { sheet = it }, setUp = { setUp(it) }, close = { sheetOn = false; sheet = null },
                 undo = { sheet?.undo() }, redo = { sheet?.redo() }, clear = { sheet?.clearPage() },
             )
+            // the strips run along the whole edge of the page area, under the circle and clear of the toolbar
+            if ((flipOn || full) && !quiet) Box(Modifier.fillMaxSize()) {
+                // right to left in the layout means start is the right side, so the sides are given by screen position
+                PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() },
+                    left = !flipOn || flipLeft, right = !flipOn || flipRight)
+            }
             if (options && !erasing && special == Special.NONE && tool != Tool.HIGHLIGHTER && !presenting && !quiet) {
                 Box(Modifier.fillMaxSize().onTouchOutside { options = false })
                 PenPanel(
@@ -995,12 +996,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }, close = { special = Special.NONE })
             }
             if (showBar && barSide == 1) toolBar(false)
-        }
-        // the strips lie under the circle, so the circle can be dragged and pressed over them
-        if ((flipOn || full) && !quiet) Box(Modifier.fillMaxSize()) {
-            // right to left in the layout means start is the right side, so the sides are given by screen position
-            PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() },
-                left = !flipOn || flipLeft, right = !flipOn || flipRight)
         }
         if ((bubbleOn || full) && !quiet) {
             val bubbleTools = ((if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), "القلم")) else listOf(
@@ -1148,6 +1143,17 @@ private fun ToolIcon(
     contentAlignment = Alignment.Center,
 ) {
     InkIcon(icon, name, Modifier.size(23.dp), if (selected) (if (Ui.classic) BarColor else Accent) else BarContent.copy(alpha = if (enabled) 1f else 0.35f), ink)
+}
+
+/** A word on the bar, with the same long press as the icons. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BarText(text: String, color: Color, modifier: Modifier = Modifier, onLong: () -> Unit, big: Boolean = false, onClick: () -> Unit) = Box(
+    modifier.height(34.dp).clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 8.dp),
+    contentAlignment = Alignment.Center,
+) {
+    Text(text, color = color, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge)
 }
 
 @Composable
