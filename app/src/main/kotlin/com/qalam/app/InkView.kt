@@ -602,10 +602,7 @@ class InkView(
         val box = Box(left, top, right, bottom)
         // plain paper has nothing to cover: its ruling and grain stay as they are. A PDF or a picture does
         val needsPatch = backdrop != null || current.strokes().any { it.tool == Tool.IMAGE && it.reach.intersects(box) }
-        val patch = if (!needsPatch) null else {
-            val id = current.newId()
-            Stroke(id, id, Tool.PATCH, backgroundAround(RectF(left, top, right, bottom)), 1f, area)
-        }
+        val patch = if (!needsPatch) null else hideBackground(current, area, box)
         val change = Change(cut.removed, cut.added + listOfNotNull(patch))
         if (change.isEmpty) { toast("المنطقة فاضية، مفيش حاجة تتحذف"); return }
         current.commit(change)
@@ -614,35 +611,61 @@ class InkView(
         refresh()
     }
 
-    /** The colour of the page just outside [area]: the one that fills most of the ring around it. */
-    private fun backgroundAround(area: RectF): Int {
-        val fallback = paperColorOf(info)
-        val picture = backdrop ?: return fallback
-        if (info.aspect <= 0f) return fallback
+    /**
+     * What covers [area] so that only background is seen there. Where the surroundings are one colour it is
+     * that colour, exactly; where they are shaded or banded, a picture rebuilt from the edges of the area.
+     */
+    private fun hideBackground(current: Page, area: List<Point>, box: Box): Stroke {
+        fun plain(colour: Int): Stroke {
+            val id = current.newId()
+            return Stroke(id, id, Tool.PATCH, colour, 1f, area)
+        }
         return runCatching {
-            val sx = picture.width / PAGE_W
-            val sy = picture.height / (PAGE_W * info.aspect)
-            val m = 6f
-            val l = (area.left - m).coerceIn(0f, PAGE_W - 1f)
-            val r = (area.right + m).coerceIn(0f, PAGE_W - 1f)
-            val t = (area.top - m).coerceIn(0f, PAGE_W * info.aspect - 1f)
-            val b = (area.bottom + m).coerceIn(0f, PAGE_W * info.aspect - 1f)
-            // bucket (4 bits a channel) -> count and the sums of its colours
-            val seen = HashMap<Int, IntArray>()
-            fun look(x: Float, y: Float) {
-                val c = picture.getPixel((x * sx).toInt().coerceIn(0, picture.width - 1), (y * sy).toInt().coerceIn(0, picture.height - 1))
-                val key = ((Color.red(c) shr 4) shl 8) or ((Color.green(c) shr 4) shl 4) or (Color.blue(c) shr 4)
-                val e = seen.getOrPut(key) { IntArray(4) }
-                e[0]++; e[1] += Color.red(c); e[2] += Color.green(c); e[3] += Color.blue(c)
+            // the area and a margin around it, at the sharpness of the page picture
+            val margin = 24f
+            val left = box.left - margin
+            val top = box.top - margin
+            val wide = box.right - box.left + margin * 2
+            val tall = box.bottom - box.top + margin * 2
+            val k = minOf((backdrop?.width ?: width).toFloat() / PAGE_W, 1200f / maxOf(wide, tall))
+            val w = (wide * k).toInt().coerceAtLeast(1)
+            val h = (tall * k).toInt().coerceAtLeast(1)
+            fun picture(draw: (Canvas) -> Unit): IntArray {
+                val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                canvas.scale(k, k)
+                canvas.translate(-left, -top)
+                draw(canvas)
+                val out = IntArray(w * h)
+                bitmap.getPixels(out, 0, w, 0, 0, w, h)
+                bitmap.recycle()
+                return out
             }
-            val step = 4f
-            var x = l
-            while (x <= r) { look(x, t); look(x, b); x += step }
-            var y = t
-            while (y <= b) { look(l, y); look(r, y); y += step }
-            val top = seen.values.maxByOrNull { it[0] } ?: return fallback
-            Color.rgb(top[1] / top[0], top[2] / top[0], top[3] / top[0])
-        }.getOrDefault(fallback)
+            // the page without any writing
+            val under = picture { canvas ->
+                canvas.drawColor(paperColorOf(info))
+                Renderer().apply { images = Pdf.images(library, notebook); view = RectF(left, top, left + wide, top + tall) }
+                    .page(canvas, info, backdrop, current.strokes().filter { it.tool == Tool.IMAGE || it.tool == Tool.PATCH })
+            }
+            val outline = picture { canvas ->
+                val path = android.graphics.Path()
+                path.moveTo(area[0].x, area[0].y)
+                for (p in area) path.lineTo(p.x, p.y)
+                path.close()
+                // a little wider than marked, so no rim of the old page is left
+                canvas.drawPath(path, android.graphics.Paint().apply {
+                    color = Color.BLACK; style = android.graphics.Paint.Style.FILL_AND_STROKE; strokeWidth = 3f; isAntiAlias = false
+                })
+            }
+            val hole = BooleanArray(w * h) { outline[it] != 0 }
+            val (colour, share) = Fill.background(under, w, h, hole) ?: return@runCatching plain(paperColorOf(info))
+            if (share >= 0.85f) return@runCatching plain(colour)
+            val made = Bitmap.createBitmap(Fill.rebuild(under, w, h, hole, colour, share), w, h, Bitmap.Config.ARGB_8888)
+            val name = "fill-${System.currentTimeMillis()}.png"
+            java.io.File(library.dir(notebook), name).outputStream().use { made.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val id = current.newId()
+            Stroke(id, id, Tool.IMAGE, 0, 1f, listOf(Point(left, top), Point(left + w / k, top + h / k)), name)
+        }.getOrElse { plain(paperColorOf(info)) }
     }
 
     fun scaleSelection(factor: Float) { page?.let { applySelection(Selection.scale(it, selected, factor), true) } }
@@ -1852,6 +1875,31 @@ class InkView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        val away = onTapAway
+        if (away != null) {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) { tapX = e.x; tapY = e.y; tapStill = true }
+            else if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN ||
+                hypot(e.x - tapX, e.y - tapY) > 10f * resources.displayMetrics.density
+            ) tapStill = false
+            if (e.actionMasked == MotionEvent.ACTION_UP && tapStill && e.eventTime - e.downTime < 250) {
+                // the tap only closes: it leaves no dot behind
+                val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                touched(cancel)
+                cancel.recycle()
+                post(away)
+                return true
+            }
+        }
+        return touched(e)
+    }
+
+    /** When set, a short tap calls this instead of writing. */
+    var onTapAway: (() -> Unit)? = null
+    private var tapX = 0f
+    private var tapY = 0f
+    private var tapStill = false
+
+    private fun touched(e: MotionEvent): Boolean {
         if (page == null || (placeholder != null && page === placeholder)) {
             if (e.actionMasked == MotionEvent.ACTION_DOWN) stopFling()
             return true

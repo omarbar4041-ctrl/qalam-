@@ -187,7 +187,7 @@ class Library(private val root: File) {
 /** Removes the writing from every page (pictures stay). Each page can undo it. Returns the pages changed. */
 fun clearWriting(library: Library, notebook: Notebook): Int = notebook.pages.count { page ->
     val journal = Journal(library.journalFile(notebook.id, page.id))
-    val writing = journal.load().strokes().filter { it.tool != Tool.IMAGE }
+    val writing = journal.load().strokes().filter { it.tool != Tool.IMAGE || it.isFill }
     if (writing.isNotEmpty()) journal.append(Op.Commit(Change(writing, emptyList())))
     writing.isNotEmpty()
 }

@@ -20,6 +20,8 @@ data class Stroke(
      * page cut out and filled with the colour of the paper) is handled the same way: whole, never rubbed in pieces.
      */
     val isBox get() = tool == Tool.TEXT || tool == Tool.COVER || tool == Tool.IMAGE || tool == Tool.PATCH
+    /** A part cut out of the page, kept as a picture of its rebuilt background; handled like a [Tool.PATCH]. */
+    val isFill get() = tool == Tool.IMAGE && text.startsWith("fill-")
     val hasText get() = tool == Tool.TEXT || tool == Tool.IMAGE
 
     /** The box around the points, worked out once: it lets erasing and drawing skip strokes that are far away. */

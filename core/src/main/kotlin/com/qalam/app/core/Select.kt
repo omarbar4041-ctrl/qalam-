@@ -24,7 +24,7 @@ object Selection {
     /** A stroke is selected when at least half of its points are inside the lasso. */
     fun lasso(strokes: List<Stroke>, polygon: List<Point>): List<Stroke> =
         if (polygon.size < 3) emptyList()
-        else strokes.filter { s -> s.tool != Tool.PATCH && s.points.count { inside(it.x, it.y, polygon) } * 2 >= s.points.size }
+        else strokes.filter { s -> s.tool != Tool.PATCH && !s.isFill && s.points.count { inside(it.x, it.y, polygon) } * 2 >= s.points.size }
 
     fun bounds(strokes: List<Stroke>): Box? {
         val p = strokes.flatMap { it.points }
@@ -63,7 +63,7 @@ object Selection {
         val removed = ArrayList<Stroke>()
         val added = ArrayList<Stroke>()
         for (s in strokes) {
-            if (s.tool == Tool.PATCH || !s.reach.intersects(area)) continue
+            if (s.tool == Tool.PATCH || s.isFill || !s.reach.intersects(area)) continue
             if (s.isBox) {
                 val b = s.bounds
                 if (inside(b.centerX, b.centerY, polygon)) removed.add(s)

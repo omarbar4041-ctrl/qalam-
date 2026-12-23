@@ -947,6 +947,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.onSelection = { value -> hasSelection = value }
                     it.onRegion = { value -> hasRegion = value }
                     it.curtain = curtain
+                    it.onTapAway = if (sheetOn && !presenting) ({ sheetOn = false; sheet = null }) else null
                 },
             )
             }
