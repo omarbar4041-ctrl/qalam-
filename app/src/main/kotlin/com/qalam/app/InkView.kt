@@ -34,6 +34,9 @@ private val DESK = android.graphics.Color.rgb(226, 228, 236)
 
 internal val io = Executors.newSingleThreadExecutor()
 
+/** The closest the page can be brought: 5000%. */
+private const val MAX_ZOOM = 50f
+
 /** Whole-page pictures shown while the page moves, and the sharp picture drawn after it stops. */
 private val sheetWork = Executors.newSingleThreadExecutor()
 private val sharpWork = Executors.newSingleThreadExecutor()
@@ -153,7 +156,7 @@ class InkView(
     var onEraseMiss: () -> Unit = {}
 
     fun zoomTo(target: Float) {
-        val z = target.coerceIn(minZoom, 20f)
+        val z = target.coerceIn(minZoom, MAX_ZOOM)
         val k = z / zoom
         offX = width / 2f - (width / 2f - offX) * k
         offY = height / 2f - (height / 2f - offY) * k
@@ -846,7 +849,7 @@ class InkView(
         sheets.clear()
         fit = w / PAGE_W
         if (keep != null) {
-            zoom = keep[0].coerceIn(minZoom, 20f)
+            zoom = keep[0].coerceIn(minZoom, MAX_ZOOM)
             offX = w / 2f - keep[1] * scale
             offY = h / 2f - keep[2] * scale
             if (zoom != keep[0]) onZoom(zoom)
@@ -867,7 +870,7 @@ class InkView(
             }
             pendingView?.let { v ->
                 pendingView = null
-                zoom = v[0].coerceIn(minZoom, 20f)
+                zoom = v[0].coerceIn(minZoom, MAX_ZOOM)
                 offX = width / 2f - v[1] * scale
                 offY = height / 2f - v[2] * scale
                 clampOffset(); refresh()
@@ -888,6 +891,7 @@ class InkView(
         canvas.concat(cacheMatrix)
         val strokes = eraseSession?.visible() ?: page?.strokes() ?: emptyList()
         // the last sharp picture stays under the view until the new one is ready, so it never drops to pixels
+        renderer.closeness = zoom
         renderer.view = if (infinite) viewRect() else null
         renderer.page(canvas, info, backdrop, onScreen(strokes), revealed, detail = detail, detailMatrix = detailMatrix)
         drawNeighbors(canvas)
@@ -941,6 +945,7 @@ class InkView(
         canvas.translate(-left.toFloat(), -top.toFloat())
         canvas.concat(cacheMatrix)
         val strokes = eraseSession?.visible(wide) ?: page?.strokes()?.filter { it.reach.intersects(wide) } ?: emptyList()
+        renderer.closeness = zoom
         renderer.view = if (infinite) viewRect() else null
         renderer.page(canvas, info, backdrop, strokes, revealed, detail = detail, detailMatrix = detailMatrix)
         if (!infinite && (wide.top < 0f || wide.bottom > pageH)) drawNeighbors(canvas)
@@ -1006,6 +1011,7 @@ class InkView(
         if (replaying != null) drawReplay(canvas, replaying)
         else if ((gesture || panning || cacheDirty) && sheets[nbKey(info)] != null) drawGesture(canvas, bitmap)
         else canvas.drawBitmap(bitmap, 0f, 0f, null)
+        renderer.closeness = zoom
         renderer.view = keepView
         canvas.save()
         canvas.concat(currentMatrix())
@@ -1044,6 +1050,7 @@ class InkView(
         canvas.concat(currentMatrix())
         val strokes = page?.strokes() ?: emptyList()
         if (infinite) {
+            renderer.closeness = zoom
             renderer.view = viewRect()
             renderer.page(canvas, info, null, emptyList())
             val sheet = sheets[nbKey(info)]
@@ -1187,11 +1194,13 @@ class InkView(
                 val canvas = Canvas(bitmap)
                 canvas.drawColor(desk)
                 canvas.concat(matrix)
+                sharpRenderer.closeness = zoom
                 sharpRenderer.view = if (endless) view else null
                 sharpRenderer.page(canvas, inf, image, strokes, shownCovers, detail = sharpDetail, detailMatrix = sharpMatrix)
                 near.forEachIndexed { n, (i, top, nb) ->
                     canvas.save()
                     canvas.translate(0f, top)
+                    sharpRenderer.closeness = zoom
                     sharpRenderer.view = null
                     sharpRenderer.page(canvas, i, nb?.backdrop, nearStrokes[n])
                     canvas.restore()
@@ -1249,6 +1258,7 @@ class InkView(
         canvas.drawColor(deskColor)
         canvas.save()
         canvas.concat(currentMatrix())
+        renderer.closeness = zoom
         renderer.view = if (infinite) viewRect() else null
         var left = replayCount
         val shown = ArrayList<Stroke>()
@@ -1800,7 +1810,7 @@ class InkView(
             if (lock == 2) { fingers = n; focusX = x; focusY = y; span = s; return }
             val d = resources.displayMetrics.density
             val meant = !sense || n < 2 || twoFingers.feed(x / d, y / d, s * 2f / d)
-            val newZoom = if (meant && lock == 0 && n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(minZoom, 20f) else zoom
+            val newZoom = if (meant && lock == 0 && n > 1 && span > 0f && s > 0f) (zoom * s / span).coerceIn(minZoom, MAX_ZOOM) else zoom
             val k = newZoom / zoom
             offX = x - (focusX - offX) * k
             offY = y - (focusY - offY) * k

@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qalam.app.core.PenNumber
 import com.qalam.app.core.Tool
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -123,9 +124,9 @@ fun PenPanel(
             if (anyRemoved) TextButton(onClick = restore) { Text("رجّع الأقلام المحذوفة") }
 
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Step("−") { setWidth((width - stepFor(width)).coerceIn(PEN_SIZES)) }
+                Step("−") { setWidth(stepped(width, -1)) }
                 SizeTrack(width, setWidth, line, card, Modifier.weight(1f).padding(horizontal = 6.dp))
-                Step("+") { setWidth((width + stepFor(width)).coerceIn(PEN_SIZES)) }
+                Step("+") { setWidth(stepped(width, 1)) }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("تسوية الخطوط", Modifier.weight(1f), fontSize = 17.sp)
@@ -181,7 +182,12 @@ fun PenPanel(
     }
 }
 
-private fun stepFor(width: Float) = when { width < 1f -> 0.1f; width < 5f -> 0.5f; else -> 1f }
+/** One number up or down, and ten at a time above a hundred. */
+private fun stepped(width: Float, way: Int): Float {
+    val n = PenNumber.of(width)
+    val by = if (n > 100 || (n == 100 && way > 0)) 10 else 1
+    return PenNumber.width((n + way * by).coerceIn(1, PenNumber.of(PEN_SIZES.endInclusive))).coerceIn(PEN_SIZES)
+}
 
 @Composable
 private fun Step(sign: String, press: () -> Unit) = Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = press), Alignment.Center) {
@@ -204,7 +210,7 @@ private fun SizeTrack(width: Float, set: (Float) -> Unit, line: Color, card: Col
                     val half = knob.toPx() / 2
                     val t = 1f - ((x - half) / (size.width - 2 * half)).coerceIn(0f, 1f)
                     val root = low + t * (high - low)
-                    setNow(((root * root * 10f).roundToInt() / 10f).coerceIn(PEN_SIZES))
+                    setNow(PenNumber.width(PenNumber.of((root * root).coerceIn(PEN_SIZES))).coerceIn(PEN_SIZES))
                 }
                 val down = awaitFirstDown()
                 down.consume()
@@ -228,7 +234,7 @@ private fun SizeTrack(width: Float, set: (Float) -> Unit, line: Color, card: Col
             shape = CircleShape, color = card, shadowElevation = 4.dp,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Text(String.format(java.util.Locale("ar", "EG"), "%d", (width * 10).roundToInt()), fontSize = 14.sp, color = line)
+                Text(String.format(java.util.Locale("ar", "EG"), "%d", PenNumber.of(width)), fontSize = 14.sp, color = line)
             }
         }
     }

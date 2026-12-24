@@ -115,6 +115,10 @@ class Renderer {
     /** Distance between curve points; the stroke being written uses a coarser one to keep up. */
     var step = 1.5f
 
+    /** The zoom of the view drawn for: very close in, the points must be nearer or curves show corners. */
+    var closeness = 1f
+    private val fine get() = step / maxOf(1f, closeness / 8f)
+
     /** True while the stroke is still being drawn: no end taper, so nothing changes under the pen. */
     var live = false
 
@@ -442,16 +446,16 @@ class Renderer {
             // steadied the same way while writing and after, so the line does not jump when the pen lifts
             var steady = points
             repeat(3) { steady = Curve.steady(steady, longest = 40f) }
-            teacher(canvas, width, Curve.smooth(steady, step, longest = 40f))
+            teacher(canvas, width, Curve.smooth(steady, fine, longest = 40f))
             return
         }
         if (tool == Tool.INK) {
-            fountain(canvas, width, Curve.smooth(points, step))
+            fountain(canvas, width, Curve.smooth(points, fine))
             return
         }
         if (tool == Tool.BALLPOINT) {
             // one path of constant width: no joints and no pressure, like a real ballpoint
-            val smooth = Curve.smooth(points, step)
+            val smooth = Curve.smooth(points, fine)
             val path = Path().apply {
                 moveTo(smooth[0].x, smooth[0].y)
                 for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)
