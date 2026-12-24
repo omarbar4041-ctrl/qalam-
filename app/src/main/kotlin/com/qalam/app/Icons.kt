@@ -31,6 +31,7 @@ object Icons {
     val rotate = icon("rotate", "M19.5 12 C19.5 16.1 16.1 19.5 12 19.5 C7.9 19.5 4.5 16.1 4.5 12 C4.5 7.9 7.9 4.5 12 4.5 C14.8 4.5 17.2 6 18.5 8.2 M19.2 3.8 L18.7 8.5 L14 8")
 
     val move = icon("move", "M12 3 L12 21 M3 12 L21 12 M9 6 L12 3 L15 6 M9 18 L12 21 L15 18 M6 9 L3 12 L6 15 M18 9 L21 12 L18 15")
+    val backdrop = icon("backdrop", "M3 5 L21 5 L21 19 L3 19 Z M3 16 L9 10 L14 15 L17 12 L21 16 M15.5 8 C16.9 8 16.9 10 15.5 10 C14.1 10 14.1 8 15.5 8 Z")
     val sheet = icon("sheet", "M4 3 L20 3 L20 21 L4 21 Z M7 8 L17 8 M7 12 L17 12 M7 16 L17 16")
 
     private fun filled(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(

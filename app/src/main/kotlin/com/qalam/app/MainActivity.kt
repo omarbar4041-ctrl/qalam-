@@ -26,6 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
@@ -200,7 +204,7 @@ internal fun penIcon(t: Tool) = when (t) {
 private val barDefault = listOf(
     "MOVE" to "تحريك الشريط", "PEN" to "القلم", "KEYBOARD" to "الكيبورد", "LASER" to "ليزر", "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الإصبع",
     "SNIP" to "القص", "LASSO" to "التحديد", "SHAPE" to "الأشكال", "COLORS" to "الألوان", "LOCK" to "قفل الزوم",
-    "UNDO" to "تراجع", "REDO" to "إعادة", "PAGES" to "التنقل بين الصفحات", "ADD" to "صفحة جديدة",
+    "UNDO" to "تراجع", "REDO" to "إعادة", "BG" to "خلفية الصفحة",
     "SHEET" to "ستارة الكتابة", "NAME" to "اسم الملف", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "الإعدادات", "MORE" to "المزيد",
 )
 
@@ -217,8 +221,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val pending = remember { arrayOf(saved) }
     var index by remember { mutableIntStateOf(saved?.let { s -> start.pages.indexOfFirst { it.id == s[0] }.coerceAtLeast(0) } ?: 0) }
     val info = notebook.pages[index]
-    val nav = remember { object { var anchor = info.id; var swapped: Long? = null } }
-    if (nav.swapped != info.id) { nav.anchor = info.id; nav.swapped = null }
+    // the view is built anew only for a page it did not move to by itself
+    val nav = remember { object { var shown = info.id; var built = 0 } }
+    if (nav.shown != info.id) { nav.shown = info.id; nav.built++ }
     // tools taken off the bar with a long press; "إرجاع كل الأدوات" in the menu brings them back
     val hidden = remember { mutableStateListOf<String>().apply { addAll((resumePrefs.getString("hiddenTools", "") ?: "").split(',').filter { it.isNotEmpty() }) } }
     var askHide by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -301,8 +306,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var view by remember { mutableStateOf<InkView?>(null) }
     flipper[0] = { d -> view?.openAdjacent(d) == true }
     /** A new page goes right after this one (page 60 stays 60, the new one is 61) and opens at once. */
-    fun addAndOpen(paper: Paper, tint: Int) {
-        notebook = library.addPage(notebook, index, paper, tint)
+    fun addAndOpen(paper: Paper, tint: Int, like: PageInfo? = null) {
+        notebook = library.addPage(notebook, index, paper, tint, like)
         // the view hears of the new page first, so it moves onto it instead of being built again
         view?.setPages(notebook.pages)
         go(index + 1)
@@ -349,6 +354,20 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val toolWidths = remember { loadMap("toolWidths") }
     val toolSmooth = remember { loadMap("toolSmooth") }
     val toolDensity = remember { loadMap("toolDensity") }
+    val toolStyles = remember { loadMap("toolStyles") }
+    fun lineStyle() = toolStyles[tool]?.toInt() ?: 0
+    var backgrounds by remember { mutableStateOf(false) }
+    var navOn by remember { mutableStateOf(prefs.getBoolean("pageNav", true)) }
+    var knobOn by remember { mutableStateOf(prefs.getBoolean("knob", true)) }
+    LaunchedEffect(navOn, knobOn) { prefs.edit().putBoolean("pageNav", navOn).putBoolean("knob", knobOn).apply() }
+    // read only by the knob, so a moving page rebuilds nothing else
+    val scrollAt = remember { mutableStateOf<Float?>(null) }
+    val scrolled = remember { mutableIntStateOf(0) }
+    // the toolbar while it is pulled by its dots, and where it was left when away from every side
+    var barPull by remember { mutableStateOf<Offset?>(null) }
+    var barAt by remember { mutableStateOf(Offset(prefs.getFloat("barX", 0.5f), prefs.getFloat("barY", 0.3f))) }
+    var rootAt by remember { mutableStateOf(Offset.Zero) }
+    var rootSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     var penKind by remember {
         mutableStateOf((runCatching { Tool.valueOf(prefs.getString("penKind", null)!!) }.getOrNull()
             ?: tool.takeIf { it != Tool.HIGHLIGHTER } ?: Tool.TEACHER).let { if (it == Tool.INK) Tool.TEACHER else it })
@@ -436,7 +455,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val exportVideo = rememberExporter("video/mp4") { Video.export(library, notebook.id, notebook.pages[index], it) }
     // everything the user sets is kept until the user changes it
     LaunchedEffect(tool, color, width, smoothing, density, partial, eraseFilter, eraseArea, eraserSize, eraseReturns,
-        penKind, finger, straight, lock, pointerOn, toolColors.toMap(), toolWidths.toMap(), toolSmooth.toMap(), toolDensity.toMap()) {
+        penKind, finger, straight, lock, pointerOn, toolStyles.toMap(), toolColors.toMap(), toolWidths.toMap(), toolSmooth.toMap(), toolDensity.toMap()) {
         prefs.edit().putString("tool", tool.name).putInt("color", color.toArgb()).putFloat("width", width)
             .putFloat("smoothing", smoothing).putFloat("density", density).putBoolean("partial", partial)
             .putString("eraseFilter", eraseFilter.name).putBoolean("eraseArea", eraseArea).putFloat("eraserSize", eraserSize)
@@ -444,6 +463,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             .putBoolean("straight", straight).putBoolean("finger", finger).putInt("lock", lock).putBoolean("pointer", pointerOn)
             .putString("toolWidths", toolWidths.entries.joinToString(",") { "${it.key.name}:${it.value}" })
             .putString("toolSmooth", toolSmooth.entries.joinToString(",") { "${it.key.name}:${it.value}" })
+            .putString("toolStyles", toolStyles.entries.joinToString(",") { "${it.key.name}:${it.value}" })
             .putString("toolDensity", toolDensity.entries.joinToString(",") { "${it.key.name}:${it.value}" })
             .putString("toolColors", toolColors.entries.joinToString(",") { "${it.key.name}:${it.value.toArgb()}" }).apply()
     }
@@ -459,8 +479,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     // the toolbar keeps clear of the camera; the page itself does not
     val cutoutSides = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
     Surface {
+        val edgePx = with(androidx.compose.ui.platform.LocalDensity.current) { 80.dp.toPx() }
         Box(
-            Modifier.fillMaxSize().then(
+            Modifier.fillMaxSize().onGloballyPositioned { rootAt = it.positionInWindow(); rootSize = it.size }.then(
                 if (Ui.classic) Modifier else Modifier.background(
                     Brush.verticalGradient(
                         if (Ui.night) listOf(Color(0xFF191B28), Color(0xFF0D0E15)) else listOf(Color(0xFFF8F9FE), Color(0xFFE4E8F5)),
@@ -479,14 +500,16 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 // the bar is written once and placed on whichever side was chosen
                 val toolBar: @Composable (Boolean) -> Unit = { upright ->
                   CompositionLocalProvider(LocalContentColor provides BarContent) {
+                    val loose = barSide == 4
                     Box(
-                        (if (upright) Modifier.fillMaxHeight() else Modifier.fillMaxWidth()).then(
+                        if (loose) Modifier.padding(6.dp).raised(RoundedCornerShape(26.dp), BarColor, 10).padding(3.dp)
+                        else (if (upright) Modifier.fillMaxHeight() else Modifier.fillMaxWidth()).then(
                             if (Ui.classic) Modifier.background(BarColor).border(0.7.dp, BarContent.copy(alpha = 0.14f)).windowInsetsPadding(cutoutSides)
                                 .padding(horizontal = if (upright) 3.dp else 2.dp, vertical = 3.dp)
                             else Modifier.windowInsetsPadding(cutoutSides).padding(horizontal = if (upright) 4.dp else 10.dp, vertical = 4.dp),
                         ),
                     ) {
-                        Pill(if (upright) Modifier.fillMaxHeight() else Modifier.fillMaxWidth()) {
+                        Pill(if (loose) Modifier else if (upright) Modifier.fillMaxHeight() else Modifier.fillMaxWidth()) {
                             val item: @Composable (String) -> Unit = { id ->
                                 when (id) {
                                     "PEN" -> if (id !in hidden) Box {
@@ -548,7 +571,17 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         }
                                     }
                                 }
-                                "MOVE" -> BarHandle(barSide, ::moveBar) { askHide = "MOVE" to "تحريك الشريط" }
+                                "MOVE" -> BarHandle(upright, { p -> barPull = p?.let { it - rootAt } }, { p ->
+                                    val at = p - rootAt
+                                    val w = rootSize.width.toFloat().coerceAtLeast(1f)
+                                    val h = rootSize.height.toFloat().coerceAtLeast(1f)
+                                    val side = sideNear(at, w, h, edgePx)
+                                    if (side == 4) {
+                                        barAt = Offset((at.x / w).coerceIn(0f, 1f), (at.y / h).coerceIn(0f, 1f))
+                                        prefs.edit().putFloat("barX", barAt.x).putFloat("barY", barAt.y).apply()
+                                    }
+                                    moveBar(side)
+                                }) { askHide = "MOVE" to "تحريك الشريط" }
                                 "KEYBOARD" -> BarText("⌨", if (special == Special.TYPE) Accent else BarContent,
                                     onLong = { askHide = "KEYBOARD" to "الكيبورد" }, big = true) {
                                     if (special == Special.TYPE) special = Special.NONE else { typeAt = null; typed = 0; special = Special.TYPE; erasing = false }
@@ -582,24 +615,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     onLong = { askHide = "LOCK" to "قفل الزوم" }) { lock = (lock + 1) % 3 }
                                 "UNDO" -> if (id !in hidden) ToolIcon(Icons.undo, "تراجع", enabled = canUndo, onLongClick = { askHide = id to "التراجع" }) { view?.undo() }
                                 "REDO" -> if (id !in hidden) ToolIcon(Icons.redo, "إعادة", enabled = canRedo, onLongClick = { askHide = id to "الإعادة" }) { view?.redo() }
-                                "PAGES" -> Group(upright) {
-                                    Separator()
-                                ToolIcon(Icons.previous, "السابقة", enabled = index > 0, onLongClick = { askHide = "PAGES" to "التنقل بين الصفحات" }) { go(index - 1) }
-                                Text(
-                                    "${index + 1}/${notebook.pages.size}",
-                                    Modifier.clip(RoundedCornerShape(14.dp)).background(Accent.copy(alpha = 0.14f))
-                                        .combinedClickable(onClick = { showPages = !showPages }, onLongClick = { askHide = "PAGES" to "التنقل بين الصفحات" }).padding(horizontal = 12.dp, vertical = 8.dp),
-                                    color = Accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-                                )
-                                ToolIcon(Icons.next, "التالية", enabled = index < notebook.pages.lastIndex, onLongClick = { askHide = "PAGES" to "التنقل بين الصفحات" }) { go(index + 1) }
-                                }
-                                "ADD" -> if (id !in hidden) ToolIcon(Icons.addPage, "صفحة جديدة", onLongClick = { askHide = "ADD" to "صفحة جديدة" }) {
-                                    addAndOpen(if (info.pdfPage < 0) info.paper else Paper.WHITE, if (info.pdfPage < 0) info.tint else library.newTint)
-                                }
                                 "ROTATE" -> ToolIcon(Icons.rotate, "تدوير الشاشة", onLongClick = { askHide = "ROTATE" to "تدوير الشاشة" }) {
                                     activity?.let { Turn.flip(it) }
                                 }
                                 "AI" -> BarText("✦ ذكاء", BarContent, onLong = { askHide = "AI" to "الذكاء الاصطناعي" }) { showAi = true }
+                                "BG" -> if (id !in hidden) ToolIcon(Icons.backdrop, "خلفية الصفحة", onLongClick = { askHide = "BG" to "خلفية الصفحة" }) { backgrounds = true }
                                 "SHEET" -> if (id !in hidden) ToolIcon(Icons.sheet, "ستارة الكتابة", sheetOn, onLongClick = { askHide = "SHEET" to "ستارة الكتابة" }) { sheetOn = !sheetOn }
                                 "SETTINGS" -> ToolIcon(Icons.settings, "الإعدادات", onLongClick = { askHide = "SETTINGS" to "الإعدادات" }) { showSettings = true }
                                 "MORE" -> Box {
@@ -636,7 +656,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             } else Row(Modifier.padding(horizontal = if (Ui.classic) 6.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.padding(start = 4.dp)) { Row { fixed() } }
                                 Separator()
-                                if (barScroll) Row(Modifier.weight(1f).horizontalScroll(barScrollState).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) { barOrder.forEach { if (it !in hidden || it == "MORE") key(it) { item(it) } } }
+                                if (barScroll || loose) Row(Modifier.weight(1f, fill = !loose).horizontalScroll(barScrollState).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) { barOrder.forEach { if (it !in hidden || it == "MORE") key(it) { item(it) } } }
                                 else FlowRow(Modifier.weight(1f).padding(end = 4.dp)) { barOrder.forEach { if (it !in hidden || it == "MORE") key(it) { item(it) } } }
                             }
                         }
@@ -648,8 +668,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     AlertDialog(
                         onDismissRequest = { askHide = null },
                         title = { Text("حذف «$label» من الشريط؟") },
-                        text = { Text("ترجع من قائمة «المزيد» ← «إرجاع كل الأدوات».") },
-                        confirmButton = { TextButton({ hidden.add(id); askHide = null }) { Text("حذف") } },
+                        text = { Text(if (id == "NAV") "ترجع من الإعدادات." else "ترجع من قائمة «المزيد» ← «إرجاع كل الأدوات».") },
+                        confirmButton = { TextButton({ if (id == "NAV") navOn = false else hidden.add(id); askHide = null }) { Text("حذف") } },
                         dismissButton = { TextButton({ askHide = null }) { Text("إلغاء") } },
                     )
                 }
@@ -701,6 +721,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         bubbleOnePen = it
                         resumePrefs.edit().putBoolean("bubbleOnePen", it).apply()
                     }
+                    SwitchRow("شريط الصفحات (إضافة، السابقة، التالية)", navOn) { navOn = it }
+                    SwitchRow("مقبض السكرول على اليمين", knobOn) { knobOn = it }
                     SwitchRow("أشرطة تحريك الصفحة على الجانبين", flipOn) { flipOn = it }
                     if (flipOn) {
                         SwitchRow("الشريط الأيسر", flipLeft) { flipLeft = it }
@@ -715,8 +737,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         "PEN" to "القلم", "LASER" to "ليزر",
                         "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الكتابة بالإصبع", "SNIP" to "قص لصفحة جديدة", "KEYBOARD" to "الكتابة بالكيبورد", "NAME" to "اسم الملف على الشريط",
                         "LASSO" to "تحديد", "SHAPE" to "أشكال", "UNDO" to "تراجع", "REDO" to "إعادة",
-                        "ADD" to "صفحة جديدة", "SHEET" to "ستارة الكتابة", "MOVE" to "تحريك الشريط", "COLORS" to "الألوان",
-                        "LOCK" to "قفل الزوم", "PAGES" to "التنقل بين الصفحات", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "زر الإعدادات",
+                        "BG" to "خلفية الصفحة", "SHEET" to "ستارة الكتابة", "MOVE" to "تحريك الشريط", "COLORS" to "الألوان",
+                        "LOCK" to "قفل الزوم", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "زر الإعدادات",
                     ).forEach { (id, name) ->
                         SwitchRow(name, id !in hidden) { on -> if (on) hidden.remove(id) else if (id !in hidden) hidden.add(id) }
                     }
@@ -743,14 +765,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SwitchRow("حساسية الكتابة العالية جداً (أي لمسة خفيفة أو صغيرة تُكتب)", sensitive) { sensitive = it }
                     SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
                     SectionTitle("الصفحات")
+                    if (info.pdfPage < 0) ActionRow("خلفية الصفحة: جاهزة، أو من الجهاز، أو لون", close { backgrounds = true })
                     if (info.pdfPage < 0 && info.paper != Paper.BLACKBOARD && info.paper != Paper.GREENBOARD) {
                         Text("لون ورق هذه الصفحة", Modifier.padding(top = 4.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                             Tints.names.forEachIndexed { i, name ->
-                                Choice(name, info.tint == i) { notebook = library.setTint(notebook, index, i) }
+                                Choice(name, info.tint == i && info.fill == 0 && info.bg.isEmpty()) { notebook = library.setLook(notebook, index, false) { it.copy(tint = i, fill = 0, bg = "") } }
                             }
                         }
-                        ActionRow("تطبيق هذا اللون على كل صفحات الدفتر", close { notebook = library.setTint(notebook, index, info.tint, all = true) })
+                        ActionRow("تطبيق هذا اللون على كل صفحات الدفتر", close { notebook = library.setLook(notebook, index, true) { it.copy(tint = info.tint, fill = 0, bg = "") } })
                     }
                     ActionRow("فهرس الدفتر وعناوين الصفحات", close { showIndex = true })
                     ActionRow("ترتيب الصفحات (تقديم وتأخير)", close { showPages = true })
@@ -843,6 +866,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     color.copy(alpha = density).toArgb()
                 } else color.toArgb()
                 it.penWidth = width
+                it.lineStyle = lineStyle()
                 it.smoothing = smoothing
                 it.erasing = erasing
                 it.partialErase = partial
@@ -879,6 +903,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     surface.tool = tool
                     surface.color = if (tool == Tool.HIGHLIGHTER) color.copy(alpha = density).toArgb() else color.toArgb()
                     surface.penWidth = width
+                    surface.lineStyle = lineStyle()
                     surface.smoothing = smoothing
                 }
                 it.sensitive = sensitive
@@ -894,7 +919,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 it.special = special
                 it.shape = shape
                 }
-            key(notebook.id, nav.anchor, info.paper, info.tint) {
+            key(notebook.id, nav.built) {
             DisposableEffect(Unit) { hasSelection = false; hasRegion = false; curtain = 0f; onDispose {} }
             AndroidView(
                 modifier = Modifier.fillMaxSize().clipToBounds(),
@@ -941,9 +966,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     }
                     it.onSwap = { dir ->
                         val to = index + dir
-                        if (to in 0..notebook.pages.lastIndex) { nav.swapped = notebook.pages[to].id; index = to }
+                        if (to in 0..notebook.pages.lastIndex) { nav.shown = notebook.pages[to].id; index = to }
                     }
                     it.lock = lock
+                    val surface = it
+                    it.onScroll = { scrollAt.value = surface.scrollPosition(); scrolled.intValue++ }
+                    it.onJump = { id ->
+                        val to = notebook.pages.indexOfFirst { p -> p.id == id }
+                        if (to >= 0) { nav.shown = id; index = to }
+                    }
                     it.onSelection = { value -> hasSelection = value }
                     it.onRegion = { value -> hasRegion = value }
                     it.curtain = curtain
@@ -973,16 +1004,39 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         else -> Alignment.TopCenter
                     }),
                     keptKinds, keptKinds.size < penKinds.size,
-                    tool, color, width, smoothing, myColors.listFor(tool),
+                    tool, color, width, smoothing, lineStyle(), myColors.listFor(tool),
                     select = { selectTool(it) },
                     remove = { gone ->
                         if ("kind_" + gone.name !in hidden) hidden.add("kind_" + gone.name)
                         if (tool == gone) selectTool(keptKinds.first { it.first != gone }.first)
                     },
                     restore = { hidden.removeAll { it.startsWith("kind_") } },
-                    setColor = { color = it }, setWidth = { width = it }, setSmoothing = { smoothing = it },
+                    setColor = { color = it }, setWidth = { width = it }, setSmoothing = { smoothing = it }, setStyle = { toolStyles[tool] = it.toFloat() },
                     forgetColor = { deletingColor = it }, moreColors = { picking = true }, close = { options = false },
                 )
+            }
+            if (knobOn && !presenting && !quiet && !sheetOn) ScrollKnob(
+                scrollAt, scrolled,
+                start = { view?.scrubStart() }, to = { view?.scrubTo(it) }, end = { view?.scrubEnd() },
+            )
+            if (navOn && !presenting && !quiet && !full && !sheetOn && !showPages) PageNav(
+                index, notebook.pages.size,
+                add = { addAndOpen(if (info.pdfPage < 0) info.paper else Paper.WHITE, if (info.pdfPage < 0) info.tint else library.newTint, info.takeIf { it.pdfPage < 0 }) },
+                previous = { go(index - 1) }, next = { go(index + 1) },
+                pages = { showPages = true }, hide = { askHide = "NAV" to "شريط الصفحات" },
+            )
+            if (barSide == 4 && !presenting && !quiet && !full) BoxWithConstraints(Modifier.fillMaxSize()) {
+                val w = constraints.maxWidth
+                val h = constraints.maxHeight
+                Box(Modifier.layout { measurable, limits ->
+                    val bar = measurable.measure(limits.copy(minWidth = 0, minHeight = 0))
+                    layout(w, h) {
+                        // kept where it was left, and always whole on the screen
+                        val x = (barAt.x * w - bar.width / 2f).toInt().coerceIn(0, (w - bar.width).coerceAtLeast(0))
+                        val y = (barAt.y * h - bar.height / 2f).toInt().coerceIn(0, (h - bar.height).coerceAtLeast(0))
+                        bar.place(x, y)
+                    }
+                }) { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { toolBar(false) } }
             }
             if (Ui.night) Box(Modifier.fillMaxSize().background(Color(0x55000000)))
             if (!quiet) Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) {
@@ -1027,6 +1081,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }, close = { special = Special.NONE })
             }
             if (showBar && barSide == 1) toolBar(false)
+        }
+        barPull?.let { BarShadow(it, sideNear(it, rootSize.width.toFloat(), rootSize.height.toFloat(), edgePx)) }
+        if (backgrounds && info.pdfPage < 0) BackgroundDialog(library, notebook.id, info, { look, all -> notebook = library.setLook(notebook, index, all, look) }) { backgrounds = false }
+        if (info.pdfPage >= 0 && backgrounds) {
+            backgrounds = false
+            android.widget.Toast.makeText(appContext, "صفحة PDF خلفيتها هي الملف نفسه", android.widget.Toast.LENGTH_SHORT).show()
         }
         if ((bubbleOn || full) && !quiet) {
             val bubbleTools = ((if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), "القلم")) else listOf(
@@ -1137,6 +1197,33 @@ private fun paletteSettings(context: android.content.Context) =
 
 private fun toggle(current: Special, value: Special) = if (current == value) Special.NONE else value
 
+/** Shown while the toolbar is pulled: a small stand-in under the finger, and the side it would take. */
+@Composable
+private fun BarShadow(at: Offset, side: Int) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    Box(Modifier.fillMaxSize()) {
+        if (side < 4) Box(
+            Modifier.align(when (side) {
+                0 -> Alignment.TopCenter
+                1 -> Alignment.BottomCenter
+                2 -> Alignment.CenterStart
+                else -> Alignment.CenterEnd
+            }).then(if (side < 2) Modifier.fillMaxWidth().height(54.dp) else Modifier.fillMaxHeight().width(54.dp))
+                .background(Accent.copy(alpha = 0.22f)),
+        )
+        val upright = side == 2 || side == 3
+        Box(
+            Modifier.offset {
+                androidx.compose.ui.unit.IntOffset(
+                    (at.x - (if (upright) 22.dp else 80.dp).toPx()).toInt(),
+                    (at.y - (if (upright) 80.dp else 22.dp).toPx()).toInt(),
+                )
+            }.size(if (upright) 44.dp else 160.dp, if (upright) 160.dp else 44.dp)
+                .raised(RoundedCornerShape(22.dp), BarColor, 10),
+            Alignment.Center,
+        ) { GripDots(upright = !upright) }
+    }
+}
+
 /** A floating strip of options. */
 @Composable
 private fun Dock(content: @Composable RowScope.() -> Unit) = Surface(
@@ -1168,19 +1255,20 @@ private fun ToolIcon(
     icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, ink: Color? = null,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
-    Modifier.size(38.dp).padding(2.dp).clip(RoundedCornerShape(if (Ui.classic) 10.dp else 16.dp))
-        .background(if (selected) Accent.copy(alpha = 0.15f) else Color.Transparent)
+    Modifier.size(38.dp).padding(2.dp)
+        .raised(RoundedCornerShape(12.dp), if (selected) lerp(BarColor, Accent, 0.28f) else BarColor, if (selected) 1 else if (enabled) 3 else 0)
+        .clip(RoundedCornerShape(12.dp))
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {
-    InkIcon(icon, name, Modifier.size(22.dp), if (selected) Accent else BarContent.copy(alpha = if (enabled) 1f else 0.3f), ink)
+    Solid(icon, name, Modifier.size(22.dp), if (selected) Accent else BarContent.copy(alpha = if (enabled) 1f else 0.3f), ink)
 }
 
 /** A word on the bar, with the same long press as the icons. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BarText(text: String, color: Color, modifier: Modifier = Modifier, onLong: () -> Unit, big: Boolean = false, onClick: () -> Unit) = Box(
-    modifier.height(34.dp).clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 8.dp),
+    modifier.padding(2.dp).height(34.dp).raised(RoundedCornerShape(12.dp), BarColor, 3).clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 8.dp),
     contentAlignment = Alignment.Center,
 ) {
     Text(text, color = color, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

@@ -19,6 +19,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
@@ -80,35 +82,38 @@ fun WritingSheet(
     }
 }
 
-/** A grip that stays on the toolbar: pull it towards a side of the screen to move the bar there. */
+/** The side of the screen [at] is close to: 0 top, 1 bottom, 2 left, 3 right, or 4 for none. */
+fun sideNear(at: Offset, width: Float, height: Float, edge: Float) = when {
+    at.x > width - edge -> 3
+    at.x < edge -> 2
+    at.y < edge -> 0
+    at.y > height - edge -> 1
+    else -> 4
+}
+
+/**
+ * The six dots on the toolbar: pull them and leave the bar anywhere. Near a side it takes that side.
+ * [drag] follows the finger in window pixels; [drop] is where it was let go.
+ */
 @Composable
-fun BarHandle(side: Int, move: (Int) -> Unit, hold: () -> Unit) {
+fun BarHandle(upright: Boolean, drag: (Offset?) -> Unit, drop: (Offset) -> Unit, hold: () -> Unit) {
     val held by rememberUpdatedState(hold)
-    var menu by remember { mutableStateOf(false) }
-    val moveTo by rememberUpdatedState(move)
+    val dragged by rememberUpdatedState(drag)
+    val dropped by rememberUpdatedState(drop)
+    var origin by remember { mutableStateOf(Offset.Zero) }
     Box(
-        Modifier.size(34.dp)
-            .pointerInput(Unit) { detectTapGestures(onLongPress = { held() }) { menu = true } }
+        Modifier.size(34.dp).onGloballyPositioned { origin = it.positionInWindow() }
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { held() }) }
             .pointerInput(Unit) {
-                var total = Offset.Zero
+                var finger = Offset.Zero
                 detectDragGestures(
-                    onDragStart = { total = Offset.Zero },
-                    onDragEnd = {
-                        if (total.getDistance() > 40.dp.toPx()) moveTo(
-                            if (abs(total.x) > abs(total.y)) { if (total.x < 0) 2 else 3 } else { if (total.y < 0) 0 else 1 },
-                        )
-                    },
-                ) { c, d -> c.consume(); total += d }
+                    onDragStart = { finger = origin + it; dragged(finger) },
+                    onDragEnd = { dragged(null); dropped(finger) },
+                    onDragCancel = { dragged(null) },
+                ) { c, d -> c.consume(); finger += d; dragged(finger) }
             },
         Alignment.Center,
-    ) {
-        Icon(Icons.move, "حرّك الشريط", Modifier.size(19.dp), tint = LocalContentColor.current.copy(alpha = 0.7f))
-        DropdownMenu(menu, { menu = false }) {
-            listOf("فوق" to 0, "تحت" to 1, "شمال" to 2, "يمين" to 3).forEach { (name, value) ->
-                DropdownMenuItem({ Text(if (side == value) "✓ $name" else name) }, { menu = false; moveTo(value) })
-            }
-        }
-    }
+    ) { GripDots(upright = upright) }
 }
 
 /** Lays a group of bar items along the bar: in a row, or in a column when the bar stands on a side. */

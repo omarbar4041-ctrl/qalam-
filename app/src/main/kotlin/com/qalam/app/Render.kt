@@ -34,7 +34,7 @@ object Tints {
     )
 
     /** Boards keep their own colour, and a PDF page keeps the PDF's. */
-    fun applies(info: PageInfo) = info.tint in 1 until colors.size && info.pdfPage < 0 &&
+    fun applies(info: PageInfo) = info.tint in 1 until colors.size && info.pdfPage < 0 && info.fill == 0 && info.bg.isEmpty() &&
         info.paper != Paper.BLACKBOARD && info.paper != Paper.GREENBOARD
 
     /** A small tile of speckles and short fibres, made once and repeated over the sheet. */
@@ -73,7 +73,15 @@ object Tints {
 }
 
 /** What the sheet is painted with (the page's own colour when it has one). */
-fun paperColorOf(info: PageInfo) = if (Tints.applies(info)) Tints.colors[info.tint] else paperColor(info.paper)
+fun paperColorOf(info: PageInfo): Int {
+    if (info.pdfPage >= 0) return paperColor(info.paper)
+    if (info.fill != 0) return info.fill
+    Backdrops.byId(info.bg)?.base?.let { if (it != 0) return it }
+    return if (Tints.applies(info)) Tints.colors[info.tint] else paperColor(info.paper)
+}
+
+/** Dark enough that lines and highlights have to be light. */
+fun isDark(color: Int) = 0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color) < 110
 
 /** What to draw when a page is exported: the sheet, or for an infinite page the writing with a margin. */
 fun frameOf(info: PageInfo, strokes: List<Stroke>): RectF {
@@ -131,7 +139,7 @@ class Renderer {
         detail: Bitmap? = null, detailMatrix: Matrix? = null,
         sheet: Boolean = true,
     ) {
-        darkPaper = background == null && (info.paper == Paper.BLACKBOARD || info.paper == Paper.GREENBOARD)
+        darkPaper = background == null && isDark(paperColorOf(info))
         if (sheet) paper(canvas, info, background)
         if (detail != null && detailMatrix != null) {
             // [detail] is in screen pixels, so undo the page transform to place it
@@ -150,7 +158,7 @@ class Renderer {
         highlighters(canvas, strokes.filter { it.tool == Tool.HIGHLIGHTER })
         strokes.forEach {
             if (it.tool == Tool.TEXT) text(canvas, it)
-            else if (it.tool != Tool.HIGHLIGHTER && !it.isBox) stroke(canvas, it.tool, it.color, it.width, it.points)
+            else if (it.tool != Tool.HIGHLIGHTER && !it.isBox) stroke(canvas, it.tool, it.color, it.width, it.points, it.style)
         }
         // covers go on top of everything they hide
         if (covers) strokes.forEach { if (it.tool == Tool.COVER) cover(canvas, it, it.id in revealed) }
@@ -279,6 +287,14 @@ class Renderer {
             canvas.drawBitmap(background, null, RectF(0f, 0f, PAGE_W, h), paint)
             return
         }
+        if (info.pdfPage < 0) {
+            if (info.fill != 0 && info.fillType != 0) gradient(canvas, r, info.fill, info.fillType)
+            val dark = isDark(paperColorOf(info))
+            val drawn = if (info.bg.startsWith("img:")) picture(canvas, info.bg.drop(4), r, infinite)
+                else Backdrops.byId(info.bg)?.also { Backdrops.draw(canvas, it, r, infinite, dark) } != null
+            if (info.grid) Backdrops.squares(canvas, r, 40f, dark)
+            if (drawn) return
+        }
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1f
         paint.color = Color.rgb(190, 205, 225)
@@ -317,6 +333,39 @@ class Renderer {
             }
             else -> {}
         }
+    }
+
+    private fun gradient(canvas: Canvas, r: RectF, color: Int, type: Int) {
+        // from a pale shade of the colour to the colour itself
+        fun pale(c: Int) = c + ((255 - c) * 0.7f).toInt()
+        val light = Color.rgb(pale(Color.red(color)), pale(Color.green(color)), pale(Color.blue(color)))
+        paint.style = Paint.Style.FILL
+        paint.color = Color.BLACK
+        paint.shader = when (type) {
+            1 -> LinearGradient(0f, r.top, 0f, r.bottom, light, color, Shader.TileMode.CLAMP)
+            2 -> LinearGradient(r.left, 0f, r.right, 0f, color, light, Shader.TileMode.CLAMP)
+            3 -> LinearGradient(r.left, r.top, r.right, r.bottom, light, color, Shader.TileMode.CLAMP)
+            else -> RadialGradient(r.centerX(), r.centerY(), hypot(r.width(), r.height()) / 2f, light, color, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(r, paint)
+        paint.shader = null
+    }
+
+    /** A picture from the device: fitted whole on a sheet, or repeated for ever on an endless page. */
+    private fun picture(canvas: Canvas, name: String, r: RectF, infinite: Boolean): Boolean {
+        val image = Backdrops.picture(name, images) ?: return false
+        paint.color = Color.BLACK
+        paint.style = Paint.Style.FILL
+        if (infinite) {
+            val h = (PAGE_W * image.height / image.width).coerceAtLeast(50f)
+            Backdrops.tiles(r, PAGE_W, h, 24f) { x, y -> canvas.drawBitmap(image, null, RectF(x, y, x + PAGE_W, y + h), paint) }
+        } else {
+            val k = minOf(r.width() / image.width, r.height() / image.height)
+            val w = image.width * k
+            val h = image.height * k
+            canvas.drawBitmap(image, null, RectF(r.centerX() - w / 2, r.centerY() - h / 2, r.centerX() + w / 2, r.centerY() + h / 2), paint)
+        }
+        return true
     }
 
     /** Fountain pen: thick when slow or pressed, thin when fast, with fine ends. */
@@ -394,12 +443,36 @@ class Renderer {
         canvas.drawLine(from.x, from.y, to.x, to.y, paint)
     }
 
-    fun stroke(canvas: Canvas, tool: Tool, color: Int, width: Float, points: List<Point>) {
+    /** A dashed or dotted line: one even path, broken at regular steps. */
+    private fun broken(canvas: Canvas, tool: Tool, width: Float, points: List<Point>, style: Int) {
+        var steady = points
+        repeat(2) { steady = Curve.steady(steady, longest = 24f) }
+        val smooth = Curve.smooth(steady, fine)
+        val w = if (tool == Tool.TEACHER) width * PenTune.body else width
+        tipWidth = w
+        val path = Path().apply {
+            moveTo(smooth[0].x, smooth[0].y)
+            for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)
+        }
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = if (style == LINE_DOTTED) w * 1.25f else w
+        // the round ends add one thickness to every dash, so the gaps are written longer by that much
+        paint.pathEffect = if (style == LINE_DOTTED) DashPathEffect(floatArrayOf(0.01f, w * 2.8f), 0f)
+            else DashPathEffect(floatArrayOf(w * 2.4f, w * 2.8f), 0f)
+        canvas.drawPath(path, paint)
+        paint.pathEffect = null
+    }
+
+    fun stroke(canvas: Canvas, tool: Tool, color: Int, width: Float, points: List<Point>, style: Int = 0) {
         if (points.isEmpty()) return
         paint.color = color
         tipWidth = 0f
         if (tool == Tool.HIGHLIGHTER) {
             marker(canvas, color, width, points, if (darkPaper) BlendMode.LIGHTEN else BlendMode.DARKEN)
+            return
+        }
+        if (style != LINE_SOLID && points.size > 1) {
+            broken(canvas, tool, width, points, style)
             return
         }
         if (tool == Tool.PENCIL) {
@@ -454,8 +527,11 @@ class Renderer {
             return
         }
         if (tool == Tool.BALLPOINT) {
-            // one path of constant width: no joints and no pressure, like a real ballpoint
-            val smooth = Curve.smooth(points, fine)
+            // one path of constant width: no joints and no pressure, like a real ballpoint. Hand shake
+            // is taken out the same way while writing and after, so the line stays clean and never jumps
+            var steady = points
+            repeat(3) { steady = Curve.steady(steady, longest = 24f) }
+            val smooth = Curve.smooth(steady, fine, longest = 24f)
             val path = Path().apply {
                 moveTo(smooth[0].x, smooth[0].y)
                 for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)

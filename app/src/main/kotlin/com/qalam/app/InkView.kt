@@ -124,6 +124,9 @@ class InkView(
     var tool = Tool.INK
     var color = Color.BLACK
     var penWidth = 4f
+    /** Solid, dashed or dotted; the highlighter is always solid. */
+    var lineStyle = 0
+    private val liveStyle get() = if (liveTool == Tool.HIGHLIGHTER) 0 else lineStyle
     var smoothing = 0.3f
     /** Every touch of the pen leaves ink at once, however light or short: no smoothing lag, and a light press counts as a firm one. */
     var sensitive = false
@@ -277,14 +280,24 @@ class InkView(
         onView(info.id, zoom, (width / 2f - offX) / scale, (height / 2f - offY) / scale)
     }
 
-    fun setPages(list: List<PageInfo>) { pages = list; relink() }
+    fun setPages(list: List<PageInfo>) {
+        pages = list
+        // the open page's own look (paper, colour, background) may have been changed
+        val fresh = list.firstOrNull { it.id == info.id }
+        if (fresh != null && fresh != info) {
+            val resized = fresh.aspect != info.aspect
+            info = fresh
+            relink()
+            if (resized) resetZoom() else refresh()
+        } else relink()
+    }
 
     private fun relink() {
         if (infinite) { prevInfo = null; nextInfo = null; return }
         val i = pages.indexOfFirst { it.id == info.id }
         val p = if (i > 0) pages[i - 1].takeIf { it.aspect > 0f } else null
         val n = if (i >= 0) pages.getOrNull(i + 1)?.takeIf { it.aspect > 0f } else null
-        if (p?.id == prevInfo?.id && n?.id == nextInfo?.id) return
+        if (p == prevInfo && n == nextInfo) return
         prevInfo = p
         nextInfo = n
         loadAhead()
@@ -292,7 +305,7 @@ class InkView(
     }
 
     private fun loadAhead() {
-        if (infinite) return
+        if (infinite || scrubbing) return
         val i = pages.indexOfFirst { it.id == info.id }
         val p = prevInfo
         val n = nextInfo
@@ -359,6 +372,24 @@ class InkView(
     /** Makes the neighbouring page the open one without rebuilding the view. */
     private fun handOver(dir: Int, newOffY: Float): Boolean {
         val target = (if (dir > 0) nextInfo else prevInfo) ?: return false
+        val old = info
+        if (!open(target, newOffY)) return false
+        cacheMatrix.preTranslate(0f, if (dir > 0) PAGE_W * old.aspect + gap else -(PAGE_W * target.aspect + gap))
+        relink()
+        clampOffset()
+        movedRefresh()
+        page?.let { onHistory(it.canUndo, it.canRedo) }
+        onSwap(dir)
+        reportView()
+        if (!flinging && !scrubbing && target.pdfPage >= 0 && (backdrop?.width ?: 0) < 1400) work.execute {
+            val image = runCatching { Pdf.background(library, notebook, target) }.getOrNull()
+            if (image != null) post { if (info === target) { backdrop = image; bgRefresh() } }
+        }
+        return true
+    }
+
+    /** Puts [target] in place of the open page. */
+    private fun open(target: PageInfo, newOffY: Float): Boolean {
         val nb = nbCache.remove(nbKey(target)) ?: Nb(runCatching { Journal(library.journalFile(notebook, target.id)).load() }.getOrElse { return false }, null)
         val old = info
         val oldBackdrop = backdrop
@@ -378,18 +409,98 @@ class InkView(
         detail = null
         wanted = null
         offY = newOffY
-        cacheMatrix.preTranslate(0f, if (dir > 0) PAGE_W * old.aspect + gap else -(PAGE_W * target.aspect + gap))
-        relink()
-        clampOffset()
-        movedRefresh()
-        page?.let { onHistory(it.canUndo, it.canRedo) }
-        onSwap(dir)
-        reportView()
-        if (!flinging && target.pdfPage >= 0 && (backdrop?.width ?: 0) < 1400) work.execute {
-            val image = runCatching { Pdf.background(library, notebook, target) }.getOrNull()
-            if (image != null) post { if (info === target) { backdrop = image; bgRefresh() } }
-        }
         return true
+    }
+
+    // ---- the handle at the side: the whole document from top to bottom ----
+
+    /** Told whenever the page has moved up or down. */
+    var onScroll: () -> Unit = {}
+    private var shownY = Float.NaN
+    /** Told when the handle has taken the reader to another page. */
+    var onJump: (Long) -> Unit = {}
+    private var scrubbing = false
+    private var scrubRange: Pair<Float, Float>? = null
+
+    /** The sheets joined to the open one, above and below. */
+    private fun joined(): List<PageInfo> {
+        val at = pages.indexOfFirst { it.id == info.id }
+        if (at < 0) return listOf(info)
+        var a = at
+        var b = at
+        while (a > 0 && pages[a - 1].aspect > 0f) a--
+        while (b < pages.lastIndex && pages[b + 1].aspect > 0f) b++
+        return pages.subList(a, b + 1)
+    }
+
+    /** The top of the view and the first and last places it can be, in page units from the start of the document. */
+    private fun scrollState(): Triple<Float, Float, Float>? {
+        if (width <= 0 || lock == 2) return null
+        val viewH = height / scale
+        val top = -offY / scale
+        if (infinite) {
+            val here = scrubRange ?: run {
+                val box = page?.strokes()?.let { Selection.bounds(it) } ?: return null
+                minOf(box.top - 60f, top) to maxOf(box.bottom + 60f - viewH * 0.5f, top)
+            }
+            return Triple(top, here.first, here.second)
+        }
+        var before = 0f
+        var total = 0f
+        for (p in joined()) {
+            if (p.id == info.id) before = total
+            total += PAGE_W * p.aspect + gap
+        }
+        total -= gap
+        return Triple(before + top, 0f, total - viewH)
+    }
+
+    /** Where the view is in the document, from 0 to 1; null when there is nowhere to go. */
+    fun scrollPosition(): Float? {
+        val (at, lo, hi) = scrollState() ?: return null
+        if (hi - lo < 20f) return null
+        return ((at - lo) / (hi - lo)).coerceIn(0f, 1f)
+    }
+
+    fun scrubStart() {
+        stopFling()
+        if (infinite) scrollState()?.let { scrubRange = it.second to it.third }
+        scrubbing = true
+    }
+
+    /** Goes to the place [f] (0..1) of the document: the handle's travel matches the length of the document. */
+    fun scrubTo(f: Float) {
+        if (busy) return
+        val (_, lo, hi) = scrollState() ?: return
+        var y = lo + (hi - lo) * f.coerceIn(0f, 1f)
+        if (!infinite) {
+            val list = joined()
+            var i = 0
+            var start = 0f
+            while (i < list.lastIndex && y >= start + PAGE_W * list[i].aspect + gap) { start += PAGE_W * list[i].aspect + gap; i++ }
+            y -= start
+            val target = list[i]
+            if (target.id != info.id && open(target, -y * scale)) {
+                cacheValid = false
+                relink()
+                page?.let { onHistory(it.canUndo, it.canRedo) }
+                onJump(target.id)
+            }
+        }
+        offY = -y * scale
+        clampOffset()
+        panning = true
+        removeCallbacks(panEnd)
+        postDelayed(panEnd, 250)
+        invalidate()
+    }
+
+    fun scrubEnd() {
+        scrubbing = false
+        scrubRange = null
+        settle()
+        movedRefresh()
+        reportView()
     }
 
     /** Page buttons: flip to the next or previous page instantly when it is already loaded. */
@@ -957,6 +1068,7 @@ class InkView(
 
     override fun onDraw(canvas: Canvas) {
         drawStamp++
+        if (offY != shownY) { shownY = offY; post { onScroll() } }
         val bitmap = cache ?: return
         replay?.let {
             drawReplay(canvas, it)
@@ -983,8 +1095,8 @@ class InkView(
             canvas.concat(currentMatrix())
             renderer.step = 3f
             renderer.live = true
-            renderer.stroke(canvas, liveTool, color, penWidth, shown())
-            predicted?.let { if (liveTool != Tool.HIGHLIGHTER) renderer.tip(canvas, color, penWidth, livePoints.last(), it) }
+            renderer.stroke(canvas, liveTool, color, penWidth, shown(), liveStyle)
+            predicted?.let { if (liveTool != Tool.HIGHLIGHTER && liveStyle == 0) renderer.tip(canvas, color, penWidth, livePoints.last(), it) }
             renderer.step = 1.5f
             renderer.live = false
             canvas.restore()
@@ -1018,7 +1130,7 @@ class InkView(
         if (livePoints.isNotEmpty() && eraseSession == null) {
             renderer.step = 3f
             renderer.live = true
-            renderer.stroke(canvas, liveTool, color, penWidth, shown())
+            renderer.stroke(canvas, liveTool, color, penWidth, shown(), liveStyle)
             renderer.step = 1.5f
             renderer.live = false
         }
@@ -1119,9 +1231,11 @@ class InkView(
         for (i in near.take(sheetsKept - 1)) if (i.aspect > 0f) nbCache[nbKey(i)]?.let { wantSheet(i, it.page.strokes(), it.backdrop) }
     }
 
+    private fun lookOf(i: PageInfo) = listOf<Any>(i.paper, i.tint, i.bg, i.fill, i.fillType, i.grid).hashCode()
+
     private fun wantSheet(i: PageInfo, strokes: List<Stroke>, background: Bitmap?) {
         val key = nbKey(i)
-        if (sheets[key]?.shows(strokes, background, revealed, i.paper.ordinal * 100 + i.tint) == true || key in building) return
+        if (sheets[key]?.shows(strokes, background, revealed, lookOf(i)) == true || key in building) return
         val area = if (i.aspect > 0f) RectF(0f, 0f, PAGE_W, PAGE_W * i.aspect) else {
             if (strokes.isEmpty()) { sheets.remove(key); return }
             var box = strokes[0].reach
@@ -1147,7 +1261,7 @@ class InkView(
                 sheetRenderer.page(canvas, i, background, strokes, shownCovers, sheet = i.aspect > 0f)
                 bitmap.setHasMipMap(true) // stays clean when zoomed far out
                 bitmap.prepareToDraw()
-                Sheet(bitmap, area, strokes, id, shownCovers, i.paper.ordinal * 100 + i.tint)
+                Sheet(bitmap, area, strokes, id, shownCovers, lookOf(i))
             }.getOrNull()
             post {
                 building.remove(key)
@@ -1586,21 +1700,21 @@ class InkView(
         val mine = ArrayList<Stroke>()
         if (!placeable) {
             val id = page.newId()
-            mine.add(Stroke(id, id, liveTool, color, penWidth, pts))
+            mine.add(Stroke(id, id, liveTool, color, penWidth, pts, style = liveStyle))
             return Change(emptyList(), mine)
         }
         crossedPages = true
         for ((dir, run) in parts) {
             if (dir == 0) {
                 val id = page.newId()
-                mine.add(Stroke(id, id, liveTool, color, penWidth, run))
+                mine.add(Stroke(id, id, liveTool, color, penWidth, run, style = liveStyle))
                 continue
             }
             val target = (if (dir > 0) nextInfo else prevInfo)!!
             val nb = nbCache[nbKey(target)]!!
             val dy = if (dir > 0) -(pageH + gap) else PAGE_W * target.aspect + gap
             val sid = nb.page.newId()
-            val ch = Change(emptyList(), listOf(Stroke(sid, sid, liveTool, color, penWidth, run.map { it.copy(y = it.y + dy) })))
+            val ch = Change(emptyList(), listOf(Stroke(sid, sid, liveTool, color, penWidth, run.map { it.copy(y = it.y + dy) }, style = liveStyle)))
             nb.page.commit(ch)
             val j = Journal(library.journalFile(notebook, target.id))
             io.execute { runCatching { j.append(Op.Commit(ch)) } }
@@ -1691,7 +1805,7 @@ class InkView(
         }
         val canvas = Canvas(bitmap)
         canvas.concat(cacheMatrix)
-        renderer.stroke(canvas, s.tool, s.color, s.width, s.points)
+        renderer.stroke(canvas, s.tool, s.color, s.width, s.points, s.style)
         return true
     }
 
@@ -1771,7 +1885,7 @@ class InkView(
             Special.SHAPE -> {
                 val added = Shapes.build(shape, points).map {
                     val id = current.newId()
-                    Stroke(id, id, if (shape == Shape.COVER) Tool.COVER else Tool.BALLPOINT, color, penWidth, it)
+                    Stroke(id, id, if (shape == Shape.COVER) Tool.COVER else Tool.BALLPOINT, color, penWidth, it, style = lineStyle)
                 }
                 val change = Change(emptyList(), added)
                 if (!change.isEmpty) { current.commit(change); save(Op.Commit(change)) }

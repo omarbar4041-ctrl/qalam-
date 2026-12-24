@@ -51,10 +51,10 @@ private val deepSet = listOf(0xFFBC0A14, 0xFF7A1F3D, 0xFF3F1D75, 0xFF0D2C6E, 0xF
 fun PenPanel(
     modifier: Modifier,
     kinds: List<Pair<Tool, String>>, anyRemoved: Boolean,
-    tool: Tool, color: Color, width: Float, smoothing: Float,
+    tool: Tool, color: Color, width: Float, smoothing: Float, style: Int,
     mine: List<Int>,
     select: (Tool) -> Unit, remove: (Tool) -> Unit, restore: () -> Unit,
-    setColor: (Color) -> Unit, setWidth: (Float) -> Unit, setSmoothing: (Float) -> Unit,
+    setColor: (Color) -> Unit, setWidth: (Float) -> Unit, setSmoothing: (Float) -> Unit, setStyle: (Int) -> Unit,
     forgetColor: (Int) -> Unit, moreColors: () -> Unit, close: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -127,6 +127,27 @@ fun PenPanel(
                 Step("−") { setWidth(stepped(width, -1)) }
                 SizeTrack(width, setWidth, line, card, Modifier.weight(1f).padding(horizontal = 6.dp))
                 Step("+") { setWidth(stepped(width, 1)) }
+            }
+            Text("نوع الخط", Modifier.fillMaxWidth().padding(bottom = 6.dp), fontSize = 17.sp)
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(10.dp)) {
+                // solid, dashed, dotted: each button shows the line it draws
+                listOf("خط متصل", "خط متقطع", "خط منقط").forEachIndexed { i, name ->
+                    val on = style == i
+                    Box(
+                        Modifier.weight(1f).height(54.dp).raised(RoundedCornerShape(18.dp), card, if (on) 4 else 1)
+                            .border(if (on) 2.dp else 0.dp, if (on) Accent else Color.Transparent, RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(18.dp)).clickable { setStyle(i) }.semantics { contentDescription = name },
+                    ) {
+                        Canvas(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                            val dash = when (i) {
+                                1 -> PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 10.dp.toPx()))
+                                2 -> PathEffect.dashPathEffect(floatArrayOf(0.1f, 9.dp.toPx()))
+                                else -> null
+                            }
+                            drawLine(line, Offset(0f, center.y), Offset(size.width, center.y), 4.dp.toPx(), StrokeCap.Round, dash)
+                        }
+                    }
+                }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("تسوية الخطوط", Modifier.weight(1f), fontSize = 17.sp)

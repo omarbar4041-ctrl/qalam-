@@ -14,6 +14,14 @@ data class PageInfo(
     val id: Long, val paper: Paper, val pdfPage: Int = -1, val aspect: Float = 1.414f, val title: String = "",
     /** Colour of the sheet: 0 is plain white, the others are the tinted papers. */
     val tint: Int = 0,
+    /** A ready-made background ("name"), a picture from the device ("img:file"), or nothing. */
+    val bg: String = "",
+    /** A colour chosen for the whole page; 0 is none. */
+    val fill: Int = 0,
+    /** How [fill] is laid: 0 flat, 1 downwards, 2 sideways, 3 slanted, 4 from the middle. */
+    val fillType: Int = 0,
+    /** Squares drawn over the background. */
+    val grid: Boolean = false,
 )
 
 /** A page with no fixed size: it goes on forever in every direction. */
@@ -80,9 +88,11 @@ class Library(private val root: File) {
 
     fun newNotebookId() = "n" + System.currentTimeMillis().toString(36) + (0..999).random()
 
-    fun addPage(n: Notebook, afterIndex: Int, paper: Paper, tint: Int = newTint): Notebook {
+    /** [like] is the page whose background the new one repeats. */
+    fun addPage(n: Notebook, afterIndex: Int, paper: Paper, tint: Int = newTint, like: PageInfo? = null): Notebook {
         val id = (n.pages.maxOfOrNull { it.id } ?: 0) + 1
-        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper, aspect = if (n.pages.any { it.pdfPage >= 0 }) newPdfPageAspect else newPageAspect, tint = tint)) }
+        val pages = n.pages.toMutableList().apply { add((afterIndex + 1).coerceIn(0, size), PageInfo(id, paper, aspect = if (n.pages.any { it.pdfPage >= 0 }) newPdfPageAspect else newPageAspect, tint = tint,
+            bg = like?.bg ?: "", fill = like?.fill ?: 0, fillType = like?.fillType ?: 0, grid = like?.grid ?: false)) }
         return n.copy(pages = pages).also(::save)
     }
 
@@ -124,7 +134,12 @@ class Library(private val root: File) {
             }
         }
         val page = PageInfo(id, if (source.pdfPage >= 0) Paper.WHITE else source.paper, -1, source.aspect, source.title,
-            if (source.pdfPage >= 0) 0 else source.tint)
+            if (source.pdfPage >= 0) 0 else source.tint, source.bg, source.fill, source.fillType, source.grid)
+        if (source.bg.startsWith("img:")) {
+            val f = File(dir(n.id), source.bg.drop(4))
+            val g = File(dir(target.id), source.bg.drop(4))
+            if (f.exists() && !g.exists()) f.copyTo(g)
+        }
         return target.copy(pages = target.pages + page).also(::save)
     }
 
@@ -134,6 +149,10 @@ class Library(private val root: File) {
     /** The colour of one page, or of every page that is not a PDF page. */
     fun setTint(n: Notebook, index: Int, tint: Int, all: Boolean = false) =
         n.copy(pages = n.pages.mapIndexed { i, p -> if ((all || i == index) && p.pdfPage < 0) p.copy(tint = tint) else p }).also(::save)
+
+    /** Changes how one page, or every page that is not a PDF page, looks behind the writing. */
+    fun setLook(n: Notebook, index: Int, all: Boolean, look: (PageInfo) -> PageInfo) =
+        n.copy(pages = n.pages.mapIndexed { i, p -> if ((all || i == index) && p.pdfPage < 0) look(p) else p }).also(::save)
 
     fun setPaper(n: Notebook, index: Int, paper: Paper) =
         n.copy(pages = n.pages.mapIndexed { i, p -> if (i == index) p.copy(paper = paper) else p }).also(::save)
@@ -156,13 +175,14 @@ class Library(private val root: File) {
         val tmp = File(dir(n.id), "meta.tmp")
         FileOutputStream(tmp).use { stream ->
             val out = DataOutputStream(stream)
-            out.writeInt(3)
+            out.writeInt(4)
             out.writeUTF(n.title)
             out.writeUTF(n.folder)
             out.writeInt(n.pages.size)
             for (p in n.pages) {
                 out.writeLong(p.id); out.writeByte(p.paper.ordinal); out.writeInt(p.pdfPage); out.writeFloat(p.aspect); out.writeUTF(p.title)
                 out.writeByte(p.tint)
+                out.writeUTF(p.bg); out.writeInt(p.fill); out.writeByte(p.fillType); out.writeBoolean(p.grid)
             }
             out.flush()
             stream.fd.sync()
@@ -173,12 +193,13 @@ class Library(private val root: File) {
 
     private fun read(file: File, id: String): Notebook = DataInputStream(file.inputStream().buffered()).use { i ->
         val version = i.readInt()
-        require(version in 1..3)
+        require(version in 1..4)
         val title = i.readUTF()
         val folder = i.readUTF()
         val pages = List(i.readInt()) {
             PageInfo(i.readLong(), Paper.entries[i.readByte().toInt()], i.readInt(), i.readFloat(),
                 if (version >= 2) i.readUTF() else "").let { p -> if (version >= 3) p.copy(tint = i.readByte().toInt()) else p }
+                .let { p -> if (version >= 4) p.copy(bg = i.readUTF(), fill = i.readInt(), fillType = i.readByte().toInt(), grid = i.readBoolean()) else p }
         }
         Notebook(id, title, folder, pages)
     }

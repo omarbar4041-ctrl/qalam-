@@ -2,6 +2,10 @@ package com.qalam.app.core
 
 data class Point(val x: Float, val y: Float, val pressure: Float = 0.5f, val tilt: Float = 0f)
 
+const val LINE_SOLID = 0
+const val LINE_DASHED = 1
+const val LINE_DOTTED = 2
+
 enum class Tool { INK, BALLPOINT, PENCIL, CALLIGRAPHY, HIGHLIGHTER, TEXT, COVER, TEACHER, IMAGE, RUQAA, THULUTH, PATCH }
 
 /** [order] is the drawing order; pieces left by the partial eraser keep their parent's order. */
@@ -14,6 +18,8 @@ data class Stroke(
     val points: List<Point>,
     /** The words of a [Tool.TEXT], or the file name of a [Tool.IMAGE]; their two points are the box. */
     val text: String = "",
+    /** The line type: [LINE_SOLID], [LINE_DASHED] or [LINE_DOTTED]. */
+    val style: Int = 0,
 ) {
     /**
      * Text, covers and pictures are rectangles given by two opposite corners. A [Tool.PATCH] (a part of the

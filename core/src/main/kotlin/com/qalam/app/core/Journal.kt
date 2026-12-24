@@ -121,7 +121,8 @@ class Journal(private val file: File) {
         for (s in strokes) {
             out.writeLong(s.id)
             out.writeLong(s.order)
-            out.writeByte(s.tool.ordinal)
+            // the line type rides in the upper bits, so files written before it read as solid
+            out.writeByte(s.tool.ordinal + s.style * 32)
             out.writeInt(s.color)
             out.writeFloat(s.width)
             out.writeInt(s.points.size)
@@ -135,12 +136,13 @@ class Journal(private val file: File) {
     private fun read(input: DataInputStream): List<Stroke> = List(input.readInt()) {
         val id = input.readLong()
         val order = input.readLong()
-        val tool = Tool.entries[input.readByte().toInt()]
+        val code = input.readByte().toInt() and 0xFF
+        val tool = Tool.entries[code % 32]
         val color = input.readInt()
         val width = input.readFloat()
         val points = List(input.readInt()) {
             Point(input.readFloat(), input.readFloat(), input.readFloat(), input.readFloat())
         }
-        Stroke(id, order, tool, color, width, points, if (tool == Tool.TEXT || tool == Tool.IMAGE) input.readUTF() else "")
+        Stroke(id, order, tool, color, width, points, if (tool == Tool.TEXT || tool == Tool.IMAGE) input.readUTF() else "", code / 32)
     }
 }
