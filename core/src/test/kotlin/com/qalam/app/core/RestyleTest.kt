@@ -1,8 +1,7 @@
 package com.qalam.app.core
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import org.junit.Assert.*
+import org.junit.Test
 
 class RestyleTest {
     private fun line(id: Long, y: Float, tool: Tool = Tool.BALLPOINT) =
@@ -15,7 +14,7 @@ class RestyleTest {
         assertEquals(listOf(1L), hit.map { it.id })
         page.commit(Selection.restyle(page, hit, 7, 6f))
         val changed = page.strokes().single { it.color == 7 }
-        assertEquals(6f, changed.width)
+        assertEquals(6f, changed.width, 0f)
         assertEquals(1L, changed.order)
         assertTrue(Selection.restyle(page, listOf(changed), 7, 6f).isEmpty)
         page.undo()
