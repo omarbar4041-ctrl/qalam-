@@ -113,9 +113,10 @@ fun PageNav(
         // the one holder keeps the grip alive while the bar turns from lying to standing
         Box(
             Modifier.absoluteOffset { IntOffset(left().roundToInt(), top().roundToInt()) }
+                // measured with its margin, so it can never be pushed off the screen
+                .onSizeChanged { size = it }
                 .padding(6.dp)
                 .raised(RoundedCornerShape(24.dp), BarColor, 8)
-                .onSizeChanged { size = IntSize(it.width + 24, it.height + 24) }
                 .padding(4.dp),
         ) { Turning(upright, items) }
     }
