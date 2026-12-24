@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -153,7 +154,7 @@ private fun BoxScope.BubbleBody(
         Box(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(centre.x.roundToInt() - diameter.roundToPx() / 2, centre.y.roundToInt() - diameter.roundToPx() / 2) }
-                .alpha(t).size(diameter).shadow(6.dp, CircleShape).background(fill, CircleShape)
+                .alpha(t).size(diameter).shadow(2.dp, CircleShape).background(fill, CircleShape)
                 .border(if (selected) 3.dp else if (fill == BarColor) 1.dp else 2.5.dp, if (selected) Accent else if (fill == BarColor) BarContent.copy(alpha = 0.10f) else Color.White, CircleShape)
                 .clickable(onClick = onClick),
             Alignment.Center, content = content,
@@ -212,9 +213,9 @@ private fun BoxScope.BubbleBody(
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(28.dp), Alignment.Center) {
-                    Box(Modifier.size((2 + width * 1.8f).coerceAtMost(28f).dp).background(color, CircleShape))
+                    Box(Modifier.size(sizeDot(width, 3f, 28f).dp).background(color, CircleShape))
                 }
-                SizeSlider(width, onWidth, PEN_SIZES, Modifier.weight(1f))
+                SizeSlider(width, onWidth, PEN_SIZES, Modifier.weight(1f), color)
             }
         }
     }
@@ -223,7 +224,7 @@ private fun BoxScope.BubbleBody(
     Box(
         Modifier.align(Alignment.TopStart)
             .absoluteOffset { IntOffset(pos.x.roundToInt() - half.roundToPx(), pos.y.roundToInt() - half.roundToPx()) }
-            .size(half * 2).shadow(10.dp, CircleShape).background(BarColor, CircleShape).border(1.dp, BarContent.copy(alpha = 0.12f), CircleShape)
+            .size(half * 2).shadow(3.dp, CircleShape).background(BarColor, CircleShape).border(1.dp, BarContent.copy(alpha = 0.12f), CircleShape)
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
                 var total = Offset.Zero
@@ -260,17 +261,22 @@ private fun BoxScope.BubbleBody(
             },
         Alignment.Center,
     ) {
-        // a white rim around the colour the pen writes with
-        Box(Modifier.size(36.dp).background(color, CircleShape).border(1.dp, Color.Black.copy(alpha = 0.10f), CircleShape))
-        val ink = if (color.luminance() > 0.55f) Color.Black else Color.White
-        if (mode == 2) {
-            // the colour circle shows what the pen will write: the colour, with a dot as thick as the line
-            Box(Modifier.size((4 + width * 3.2f).coerceAtMost(30f).dp).background(ink, CircleShape))
-        } else {
+        // a dot of the pen's own colour, growing with the thickness of its line
+        val dot = sizeDot(width, 18f, 40f).dp
+        Box(Modifier.size(dot).background(color, CircleShape).border(1.dp, BarContent.copy(alpha = 0.18f), CircleShape))
+        if (mode != 2) {
             val icon = if (erasing) Icons.eraser else tools.firstOrNull { it.first == tool }?.second
-            if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = ink)
+            val ink = if (color.luminance() > 0.55f) Color.Black else Color.White
+            if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = ink)
         }
     }
+}
+
+/** How wide to show a pen of [width]: from [small] for the finest to [large] for the thickest. */
+private fun sizeDot(width: Float, small: Float, large: Float): Float {
+    val t = ((width - PEN_SIZES.start) / (PEN_SIZES.endInclusive - PEN_SIZES.start)).coerceIn(0f, 1f)
+    // the square root gives the fine sizes, where most writing is done, a change that can be seen
+    return small + (large - small) * kotlin.math.sqrt(t)
 }
 
 /**
@@ -317,9 +323,10 @@ val ERASER_SIZES = 1f..200f
 
 /** A size slider on a logarithmic scale: fine steps among the small sizes, and still quick to the large ones. */
 @Composable
-fun SizeSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier) = Slider(
+fun SizeSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier, tint: Color? = null) = Slider(
     kotlin.math.ln(value.coerceIn(range.start, range.endInclusive)),
     { onChange(kotlin.math.exp(it).coerceIn(range.start, range.endInclusive)) },
     modifier,
     valueRange = kotlin.math.ln(range.start)..kotlin.math.ln(range.endInclusive),
+    colors = if (tint == null) SliderDefaults.colors() else SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint),
 )

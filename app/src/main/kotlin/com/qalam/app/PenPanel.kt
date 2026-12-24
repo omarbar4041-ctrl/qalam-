@@ -134,7 +134,7 @@ fun PenPanel(
                 listOf("خط متصل", "خط متقطع", "خط منقط").forEachIndexed { i, name ->
                     val on = style == i
                     Box(
-                        Modifier.weight(1f).height(54.dp).raised(RoundedCornerShape(18.dp), card, if (on) 4 else 1)
+                        Modifier.weight(1f).height(54.dp).panel(RoundedCornerShape(18.dp), card)
                             .border(if (on) 2.dp else 0.dp, if (on) Accent else Color.Transparent, RoundedCornerShape(18.dp))
                             .clip(RoundedCornerShape(18.dp)).clickable { setStyle(i) }.semantics { contentDescription = name },
                     ) {

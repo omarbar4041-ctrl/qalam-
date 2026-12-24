@@ -26,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -502,7 +501,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                   CompositionLocalProvider(LocalContentColor provides BarContent) {
                     val loose = barSide == 4
                     Box(
-                        if (loose) Modifier.padding(6.dp).raised(RoundedCornerShape(26.dp), BarColor, 10).padding(3.dp)
+                        if (loose) Modifier.padding(6.dp).panel(RoundedCornerShape(26.dp), BarColor, 3).padding(3.dp)
                         else (if (upright) Modifier.fillMaxHeight() else Modifier.fillMaxWidth()).then(
                             if (Ui.classic) Modifier.background(BarColor).border(0.7.dp, BarContent.copy(alpha = 0.14f)).windowInsetsPadding(cutoutSides)
                                 .padding(horizontal = if (upright) 3.dp else 2.dp, vertical = 3.dp)
@@ -1218,7 +1217,7 @@ private fun BarShadow(at: Offset, side: Int) = CompositionLocalProvider(LocalLay
                     (at.y - (if (upright) 80.dp else 22.dp).toPx()).toInt(),
                 )
             }.size(if (upright) 44.dp else 160.dp, if (upright) 160.dp else 44.dp)
-                .raised(RoundedCornerShape(22.dp), BarColor, 10),
+                .panel(RoundedCornerShape(22.dp), BarColor, 3),
             Alignment.Center,
         ) { GripDots(upright = !upright) }
     }
@@ -1256,19 +1255,19 @@ private fun ToolIcon(
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
     Modifier.size(38.dp).padding(2.dp)
-        .raised(RoundedCornerShape(12.dp), if (selected) lerp(BarColor, Accent, 0.28f) else BarColor, if (selected) 1 else if (enabled) 3 else 0)
-        .clip(RoundedCornerShape(12.dp))
+        .clip(RoundedCornerShape(10.dp))
+        .background(if (selected) Accent.copy(alpha = 0.14f) else Color.Transparent)
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {
-    Solid(icon, name, Modifier.size(22.dp), if (selected) Accent else BarContent.copy(alpha = if (enabled) 1f else 0.3f), ink)
+    InkIcon(icon, name, Modifier.size(22.dp), if (selected) Accent else BarContent.copy(alpha = if (enabled) 1f else 0.3f), ink)
 }
 
 /** A word on the bar, with the same long press as the icons. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BarText(text: String, color: Color, modifier: Modifier = Modifier, onLong: () -> Unit, big: Boolean = false, onClick: () -> Unit) = Box(
-    modifier.padding(2.dp).height(34.dp).raised(RoundedCornerShape(12.dp), BarColor, 3).clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 8.dp),
+    modifier.height(34.dp).clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 8.dp),
     contentAlignment = Alignment.Center,
 ) {
     Text(text, color = color, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

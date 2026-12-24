@@ -10,14 +10,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -31,11 +27,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-/** A raised key: lighter on top, darker below, throwing a soft shadow. */
-fun Modifier.raised(shape: androidx.compose.ui.graphics.Shape, base: Color, depth: Int = 4): Modifier = this
-    .shadow(depth.dp, shape)
-    .background(Brush.verticalGradient(listOf(lerp(base, Color.White, if (Ui.night) 0.10f else 0.9f), lerp(base, Color.Black, 0.07f))), shape)
-    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (Ui.night) 0.18f else 0.95f), Color.Black.copy(alpha = 0.16f))), shape)
+/** A flat surface with a hairline edge; [lift] is the faint shadow of the things that float over the page. */
+fun Modifier.panel(shape: androidx.compose.ui.graphics.Shape, base: Color, lift: Int = 0): Modifier = this
+    .shadow(lift.dp, shape)
+    .background(base, shape)
+    .border(1.dp, BarContent.copy(alpha = 0.10f), shape)
 
 /** The six dots that are pulled to move something. */
 @Composable
@@ -44,8 +40,7 @@ fun GripDots(modifier: Modifier = Modifier, upright: Boolean = false) = Canvas(m
     val down = if (upright) 2 else 3
     for (i in 0 until across) for (j in 0 until down) {
         val at = Offset(size.width * (i + 0.5f) / across, size.height * (j + 0.5f) / down)
-        drawCircle(Color.Black.copy(alpha = 0.18f), 2.4.dp.toPx(), at + Offset(0f, 1.dp.toPx()))
-        drawCircle(if (Ui.night) Color(0xFF8D90A0) else Color(0xFFB9BCC6), 2.4.dp.toPx(), at)
+        drawCircle(if (Ui.night) Color(0xFF8D90A0) else Color(0xFFB9BCC6), 2.dp.toPx(), at)
     }
 }
 
@@ -103,7 +98,7 @@ fun PageNav(
             NavKey(Icons.previous, "السابقة", index > 0, previous)
             Box(
                 Modifier.padding(3.dp).height(34.dp).widthIn(min = if (upright) 40.dp else 58.dp)
-                    .raised(RoundedCornerShape(17.dp), BarColor, 2).clip(RoundedCornerShape(17.dp))
+                    .panel(RoundedCornerShape(17.dp), BarColor).clip(RoundedCornerShape(17.dp))
                     .combinedClickable(onClick = pages, onLongClick = hide).padding(horizontal = 6.dp),
                 Alignment.Center,
             ) { Text("${index + 1}/$count", color = BarContent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
@@ -116,7 +111,7 @@ fun PageNav(
                 // measured with its margin, so it can never be pushed off the screen
                 .onSizeChanged { size = it }
                 .padding(6.dp)
-                .raised(RoundedCornerShape(24.dp), BarColor, 8)
+                .panel(RoundedCornerShape(24.dp), BarColor, 3)
                 .padding(4.dp),
         ) { Turning(upright, items) }
     }
@@ -141,28 +136,7 @@ fun Turning(upright: Boolean, content: @Composable () -> Unit) = androidx.compos
 private fun NavKey(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, enabled: Boolean, press: () -> Unit) = Box(
     Modifier.size(40.dp).clip(CircleShape).clickable(enabled = enabled, onClick = press),
     Alignment.Center,
-) { Solid(icon, name, Modifier.size(22.dp), BarContent.copy(alpha = if (enabled) 1f else 0.28f), null) }
-
-/** An icon that stands off the surface: a shadow under it, and light falling on it from above. */
-@Composable
-fun Solid(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String?, modifier: Modifier, tint: Color, ink: Color?) = Box(modifier) {
-    InkIcon(icon, null, Modifier.fillMaxSize().offset(0.8.dp, 1.6.dp).alpha(0.28f * tint.alpha), Color.Black, ink?.let { Color.Black })
-    InkIcon(
-        icon, name,
-        Modifier.fillMaxSize()
-            .graphicsLayerOffscreen()
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.Transparent, Color.Black.copy(alpha = 0.30f))),
-                    blendMode = BlendMode.SrcAtop,
-                )
-            },
-        tint, ink,
-    )
-}
-
-private fun Modifier.graphicsLayerOffscreen() = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+) { InkIcon(icon, name, Modifier.size(22.dp), BarContent.copy(alpha = if (enabled) 1f else 0.28f), null) }
 
 /**
  * The knob at the right edge. It comes up while the page moves, and pulling it goes through the document:
@@ -179,7 +153,7 @@ fun ScrollKnob(at: State<Float?>, stamp: IntState, start: () -> Unit, to: (Float
         LaunchedEffect(moved, held) {
             if (moved == 0) return@LaunchedEffect
             shown = true
-            if (!held) { kotlinx.coroutines.delay(2500); shown = false }
+            if (!held) { kotlinx.coroutines.delay(800); shown = false }
         }
         val now by rememberUpdatedState(position)
         val begin by rememberUpdatedState(start)
@@ -193,7 +167,7 @@ fun ScrollKnob(at: State<Float?>, stamp: IntState, start: () -> Unit, to: (Float
                 Modifier.align(Alignment.TopEnd).padding(end = 4.dp)
                     .offset { IntOffset(0, (here * (room - tall.toPx()).coerceAtLeast(0f)).roundToInt()) }
                     .size(42.dp, tall)
-                    .raised(RoundedCornerShape(21.dp), if (held) Accent else BarColor, 8)
+                    .panel(RoundedCornerShape(21.dp), if (held) Accent else BarColor, 3)
                     .pointerInput(room) {
                         detectDragGestures(
                             onDragStart = { mine = now ?: 0f; held = true; begin() },
@@ -210,9 +184,9 @@ fun ScrollKnob(at: State<Float?>, stamp: IntState, start: () -> Unit, to: (Float
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val tint = if (held) Color.White else BarContent
-                    Solid(Icons.chevUp, null, Modifier.size(22.dp), tint, null)
+                    InkIcon(Icons.chevUp, null, Modifier.size(22.dp), tint, null)
                     Box(Modifier.size(16.dp, 3.dp).background(tint.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
-                    Solid(Icons.chevDown, null, Modifier.size(22.dp), tint, null)
+                    InkIcon(Icons.chevDown, null, Modifier.size(22.dp), tint, null)
                 }
             }
         }
