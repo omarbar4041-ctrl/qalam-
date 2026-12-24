@@ -26,7 +26,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 // one writer thread for the whole process, so appends never overlap
-enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK, SNIP, ERASE_AREA, TYPE }
+enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK, SNIP, ERASE_AREA, TYPE, STYLE }
 
 private class Fading(val points: List<Point>, val color: Int, val width: Float, val laser: Boolean, val born: Long, val life: Long)
 
@@ -575,6 +575,19 @@ class InkView(
     var special = Special.NONE
         set(value) { if (field != value) { field = value; hover = null; clearSelection() } }
     var shape = Shape.AUTO
+    /** What the "A" button gives to the writing it touches. */
+    var styleColor = android.graphics.Color.RED
+    var styleWidth = 3f
+
+    private fun restyle(path: List<Point>) {
+        val current = page ?: return
+        val radius = 10f * resources.displayMetrics.density / scale
+        val change = Selection.restyle(current, Selection.touched(current.strokes(), path, radius), styleColor, styleWidth)
+        if (change.isEmpty) return
+        current.commit(change)
+        save(Op.Commit(change))
+        refresh()
+    }
     /** Part of the page covered from the bottom: 0 = none, 1 = all. */
     var curtain = 0f
         set(value) { if (field != value) { field = value; invalidate() } }
@@ -1460,6 +1473,7 @@ class InkView(
                     lines.forEach { renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, it) }
                 }
                                 Special.TEMP_INK -> renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
+                Special.STYLE -> renderer.stroke(canvas, Tool.BALLPOINT, (styleColor and 0x00FFFFFF) or 0x55000000, 16f / zoom, gesturePoints)
                 Special.LASSO -> if (!moving && !resizing && gesturePoints.isNotEmpty()) {
                     if (lassoBox) {
                         val a = gesturePoints.first()
@@ -1900,6 +1914,7 @@ class InkView(
                 if (change.isEmpty) onEraseMiss() else { current.commit(change); save(Op.Commit(change)) }
             }
             Special.SNIP -> snip(points.first(), points.last())
+            Special.STYLE -> restyle(points)
             else -> {}
         }
     }
@@ -2140,6 +2155,8 @@ class InkView(
                     movedRefresh()
                     if (tap && maxFingers == 1 && special == Special.TYPE) {
                         onTypeAt((e.x - offX) / scale, (e.y - offY) / scale)
+                    } else if (tap && maxFingers == 1 && special == Special.STYLE) {
+                        restyle(listOf(Point((e.x - offX) / scale, (e.y - offY) / scale)))
                     } else if (tap && maxFingers == 1) {
                         toggleCover((e.x - offX) / scale, (e.y - offY) / scale, hideAgain = true)
                     }

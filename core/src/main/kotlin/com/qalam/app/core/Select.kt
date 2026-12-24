@@ -104,6 +104,45 @@ object Selection {
         return List(limit) { polygon[(it * step).toInt()] }
     }
 
+    /** The pen writing (not highlighter, text, pictures or covers) that the finger's [path] passes over. */
+    fun touched(strokes: List<Stroke>, path: List<Point>, radius: Float): List<Stroke> {
+        if (path.isEmpty()) return emptyList()
+        val area = Box(path.minOf { it.x } - radius, path.minOf { it.y } - radius, path.maxOf { it.x } + radius, path.maxOf { it.y } + radius)
+        // the path is filled in, so a quick movement does not jump over thin writing
+        val dense = ArrayList<Point>()
+        dense.add(path.first())
+        for (i in 1 until path.size) {
+            val a = path[i - 1]
+            val b = path[i]
+            val n = maxOf(1, kotlin.math.ceil(kotlin.math.hypot(b.x - a.x, b.y - a.y) / radius).toInt())
+            for (k in 1..n) dense.add(Point(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n))
+        }
+        return strokes.filter { s ->
+            !s.isBox && !s.isFill && s.tool != Tool.HIGHLIGHTER && s.reach.intersects(area) && dense.any { p -> near(s, p, radius) }
+        }
+    }
+
+    private fun near(s: Stroke, p: Point, radius: Float): Boolean {
+        val reach = radius + s.width / 2
+        if (s.points.size == 1) return kotlin.math.hypot(p.x - s.points[0].x, p.y - s.points[0].y) <= reach
+        for (i in 1 until s.points.size) {
+            val a = s.points[i - 1]
+            val b = s.points[i]
+            val dx = b.x - a.x
+            val dy = b.y - a.y
+            val len = dx * dx + dy * dy
+            val t = if (len == 0f) 0f else (((p.x - a.x) * dx + (p.y - a.y) * dy) / len).coerceIn(0f, 1f)
+            if (kotlin.math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t) <= reach) return true
+        }
+        return false
+    }
+
+    /** Gives the writing one colour and thickness; it keeps its place in the drawing order. */
+    fun restyle(page: Page, strokes: List<Stroke>, color: Int, width: Float): Change {
+        val changing = strokes.filter { it.color != color || it.width != width }
+        return replace(page, changing) { it.copy(color = color, width = width) }
+    }
+
     fun duplicate(page: Page, strokes: List<Stroke>, offset: Float = 30f) = Change(
         emptyList(),
         strokes.map { s ->

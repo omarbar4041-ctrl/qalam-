@@ -85,39 +85,77 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // While the screen is off, the way it is turned (wide or tall) is held, because the lock screen is
-    // upright and would otherwise drag the app with it. Unlocking brings the app back the same way, and
-    // the screen is let free to turn again a moment later.
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    // The lock screen is upright and would drag the app with it. So the way the app was last used
+    // (wide or tall) is remembered, held while the screen is off, and kept after unlocking until the
+    // device is really held that way again; only then does turning follow the device as usual. A device
+    // lying flat on a table therefore stays as it was.
+    private var seen = android.content.res.Configuration.ORIENTATION_UNDEFINED
     private var holding = false
-    private val release = Runnable { releaseOrientation() }
+    private var watcher: android.view.OrientationEventListener? = null
     private val screenState = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> holdOrientation()
-                Intent.ACTION_USER_PRESENT -> if (holding) handler.postDelayed(release, 1200)
+                Intent.ACTION_USER_PRESENT -> watchForRelease()
             }
         }
+    }
+
+    private fun locked() = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||
+        !getSystemService(android.os.PowerManager::class.java).isInteractive
+
+    private fun noteWay() {
+        if (!holding && !locked()) seen = resources.configuration.orientation
     }
 
     private fun holdOrientation() {
         // recording already holds the screen still, and lets go by itself when it ends
         if (RecordService.state != RecordState.IDLE) return
-        handler.removeCallbacks(release)
+        watcher?.disable()
         holding = true
-        runCatching { requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED }
+        if (seen == android.content.res.Configuration.ORIENTATION_UNDEFINED) seen = resources.configuration.orientation
+        runCatching {
+            requestedOrientation = if (seen == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
     }
 
     private fun releaseOrientation() {
+        watcher?.disable()
         if (!holding) return
         holding = false
-        if (RecordService.state == RecordState.IDLE) {
-            runCatching { requestedOrientation = Turn.wanted(this) }
-        }
+        if (RecordService.state == RecordState.IDLE) runCatching { requestedOrientation = Turn.wanted(this) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun watchForRelease() {
+        if (!holding || locked()) return
+        // some devices are wide by nature (tablets), so the sensor's zero is not always tall
+        val turned = windowManager.defaultDisplay.rotation % 2 == 1
+        val wideNow = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val naturallyWide = turned != wideNow
+        watcher?.disable()
+        watcher = object : android.view.OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees == ORIENTATION_UNKNOWN) return
+                val near = (degrees + 45) / 90 % 4
+                val off = kotlin.math.abs((degrees - near * 90 + 540) % 360 - 180)
+                if (off > 30) return
+                val wide = if (near % 2 == 0) naturallyWide else !naturallyWide
+                if (wide == (seen == android.content.res.Configuration.ORIENTATION_LANDSCAPE)) releaseOrientation()
+            }
+        }.also { if (it.canDetectOrientation()) it.enable() else releaseOrientation() }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        noteWay()
     }
 
     override fun onPause() {
         super.onPause()
+        watcher?.disable()
         if (!getSystemService(android.os.PowerManager::class.java).isInteractive) holdOrientation()
     }
 
@@ -125,14 +163,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // some tablets fall back to 60 after the app has been away
         runCatching { useFastestRefreshRate() }
-        // coming back with no lock screen in the way: nothing more to wait for
-        if (holding && !getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) {
-            handler.postDelayed(release, 1200)
-        }
+        if (holding) watchForRelease() else noteWay()
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(release)
+        watcher?.disable()
         runCatching { unregisterReceiver(screenState) }
         super.onDestroy()
     }
@@ -205,7 +240,7 @@ internal fun penIcon(t: Tool) = when (t) {
 /** Everything on the bar that can change places; the exit button stays where it is. */
 private val barDefault = listOf(
     "MOVE" to "تحريك الشريط", "LASSO" to "التحديد", "FINGER" to "الإصبع", "PEN" to "القلم", "HIGHLIGHTER" to "هايلايتر",
-    "ERASER" to "ممحاة", "SHAPE" to "الأشكال", "KEYBOARD" to "الكيبورد", "COLORS" to "الألوان", "SHEET" to "ستارة الكتابة",
+    "ERASER" to "ممحاة", "SHAPE" to "الأشكال", "KEYBOARD" to "الكيبورد", "STYLE" to "تغيير شكل الكتابة", "COLORS" to "الألوان", "SHEET" to "ستارة الكتابة",
     "NAME" to "اسم الملف", "BG" to "خلفية الصفحة", "SNIP" to "القص", "LASER" to "ليزر", "LOCK" to "قفل الزوم",
     "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "MORE" to "صندوق الأدوات", "SETTINGS" to "الإعدادات",
     "UNDO" to "تراجع", "REDO" to "إعادة",
@@ -320,6 +355,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     }
 
     var special by remember { mutableStateOf(Special.NONE) }
+    var styleColor by remember { mutableIntStateOf(prefs.getInt("styleColor", STYLE_COLORS[0])) }
+    var styleWidth by remember { mutableFloatStateOf(prefs.getFloat("styleWidth", 4f)) }
+    var styleOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(styleColor, styleWidth) { prefs.edit().putInt("styleColor", styleColor).putFloat("styleWidth", styleWidth).apply() }
     var typeAt by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var typed by remember { mutableIntStateOf(0) }
     var naming by remember { mutableStateOf(false) }
@@ -507,7 +546,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 var item: @Composable (String) -> Unit = {}
                 val toolBar: @Composable (Boolean) -> Unit = { upright ->
                   CompositionLocalProvider(LocalContentColor provides BarContent) {
-                    Box(Modifier.padding(8.dp).panel(RoundedCornerShape(22.dp), BarColor, 6).padding(horizontal = 4.dp, vertical = 4.dp)) {
+                    Box(Modifier.padding(8.dp).panel(RoundedCornerShape(16.dp), BarColor, 4).padding(horizontal = 3.dp, vertical = 3.dp)) {
                             item = { id ->
                                 when (id) {
                                     "PEN" -> if (id !in hidden) Box {
@@ -582,6 +621,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 }) { askHide = "MOVE" to "تحريك الشريط" }
                                 "KEYBOARD" -> ToolIcon(Icons.type, "الكيبورد", special == Special.TYPE, onLongClick = { askHide = "KEYBOARD" to "الكيبورد" }) {
                                     if (special == Special.TYPE) special = Special.NONE else { typeAt = null; typed = 0; special = Special.TYPE; erasing = false }
+                                }
+                                "STYLE" -> if (id !in hidden) ToolIcon(Icons.style, "تغيير شكل الكتابة", special == Special.STYLE, ink = Color(styleColor),
+                                    onLongClick = { askHide = "STYLE" to "زر A" }) {
+                                    if (special == Special.STYLE) styleOpen = !styleOpen
+                                    else { special = Special.STYLE; erasing = false; styleOpen = true }
                                 }
                                 "NAME" -> ToolIcon(Icons.folder, "تسمية الملف", onLongClick = { askHide = "NAME" to "اسم الملف" }) { newName = notebook.title; naming = true }
                                 "FINGER" -> if (id !in hidden) ToolIcon(Icons.finger, "الكتابة بالإصبع", finger, onLongClick = { askHide = "FINGER" to "الكتابة بالإصبع" }) { finger = !finger }
@@ -661,7 +705,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     }
                                 }
                             }
-                            if (upright) Column(Modifier.width(42.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (upright) Column(Modifier.width(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 ToolIcon(Icons.back, "دفاتري", onClick = leave)
                                 Column(Modifier.weight(1f, fill = false).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
                             } else Row(verticalAlignment = Alignment.CenterVertically) {
@@ -701,71 +745,71 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     fun close(action: () -> Unit): () -> Unit = { showSettings = false; action() }
                     when (tab) {
                     0 -> {
-                    SwitchRow("ثبّت الشاشة على 60 هرتز للمشاركة (لو Smart View أو المشاركة بتعلق)", hold60) {
+                    SwitchRow("60 هرتز أثناء مشاركة الشاشة", hold60) {
                         hold60 = it
                         prefs.edit().putBoolean("hold60", it).apply()
                     }
-                    ActionRow("رجّع تدوير الشاشة التلقائي", close { activity?.let { Turn.free(it) } })
+                    ActionRow("تدوير تلقائي", close { activity?.let { Turn.free(it) } })
                     SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
                     SwitchRow("دائرة الأقلام والألوان", bubbleOn) { bubbleOn = it }
-                    SwitchRow("دائرتان: واحدة للأقلام والسُمك وواحدة للألوان (تتفاعلان مع بعض)", twoBubbles) {
+                    SwitchRow("دائرتان (أقلام وألوان)", twoBubbles) {
                         twoBubbles = it
                         bubbleSlot = 0
                         prefs.edit().putBoolean("twoBubbles", it).apply()
                     }
-                    SwitchRow("الأقلام في أيقونة واحدة داخل الدائرة", bubbleOnePen) {
+                    SwitchRow("الأقلام بأيقونة واحدة في الدائرة", bubbleOnePen) {
                         bubbleOnePen = it
                         resumePrefs.edit().putBoolean("bubbleOnePen", it).apply()
                     }
-                    SwitchRow("شريط الصفحات (إضافة، السابقة، التالية)", navOn) { navOn = it }
-                    SwitchRow("مقبض السكرول على اليمين", knobOn) { knobOn = it }
-                    SwitchRow("أشرطة تحريك الصفحة على الجانبين", flipOn) { flipOn = it }
+                    SwitchRow("شريط الصفحات", navOn) { navOn = it }
+                    SwitchRow("مقبض السكرول", knobOn) { knobOn = it }
+                    SwitchRow("أشرطة التحريك الجانبية", flipOn) { flipOn = it }
                     if (flipOn) {
                         SwitchRow("الشريط الأيسر", flipLeft) { flipLeft = it }
                         SwitchRow("الشريط الأيمن", flipRight) { flipRight = it }
                     }
-                    SwitchRow("مؤشر القراءة (شريط ملوّن تحرّكه)", pointerOn) { pointerOn = it }
-                    ActionRow("وضع الصمت: إخفاء كل الأدوات (اسحب من الحافة العليا لإظهارها)", close { quiet = true })
-                    ActionRow("وضع علامة «مهم» تلمع بلمسة", close { markMode = true })
-                    ActionRow("تبديل أماكن الأدوات في الشريط", close { arranging = true })
+                    SwitchRow("مؤشر القراءة", pointerOn) { pointerOn = it }
+                    ActionRow("إخفاء كل الأدوات (اسحب من أعلى للرجوع)", close { quiet = true })
+                    ActionRow("علامة «مهم»", close { markMode = true })
+                    ActionRow("ترتيب أدوات الشريط", close { arranging = true })
                     ScreenRateSection()
                     }
                     1 -> {
                     SwitchRow("الكتابة بالإصبع", finger) { finger = it }
-                    ActionRow("القلم ذو السنّين: عرّف السنّ الرفيع والغليظ", close { tipsOpen = true })
-                    Text("المسح بالشخبطة (لا يعمل مع الهايلايتر)", Modifier.padding(top = 8.dp))
+                    ActionRow("القلم ذو السنّين", close { tipsOpen = true })
+                    Text("المسح بالشخبطة", Modifier.padding(top = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                         Choice("إيقاف", !scribble) { scribble = false }
                         listOf("قليلة", "متوسطة", "عالية").forEachIndexed { i, name ->
                             Choice(name, scribble && scribbleLevel == i) { scribble = true; scribbleLevel = i }
                         }
                     }
-                    Text("تصحيح الأشكال (مثلث، مستطيل، دائرة، خط مستقيم)", Modifier.padding(top = 8.dp))
+                    Text("تصحيح الأشكال", Modifier.padding(top = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-                        listOf("إيقاف", "بتثبيت القلم في آخر الرسم", "تلقائي للأشكال الكبيرة").forEachIndexed { i, name ->
+                        listOf("إيقاف", "بالتثبيت", "تلقائي").forEachIndexed { i, name ->
                             Choice(name, shapeFix == i) { shapeFix = i }
                         }
                     }
-                    ActionRow("الإيماءات: شرح كل إيماءة وتشغيلها أو إيقافها", close { gesturesOpen = true })
+                    ActionRow("الإيماءات", close { gesturesOpen = true })
                     SwitchRow("المسح بظهر اليد", hand) { hand = it }
-                    SwitchRow("مستشعر الصباعين: السكرول من غير زوم، وافتح أو اقفل صوابعك للزوم", sense) { sense = it }
-                    SwitchRow("الانزلاق بعد الزوم كمان (التمرير العادي ينزلق دايماً)", glide) { glide = it }
-                    SwitchRow("حساسية الكتابة العالية جداً (أي لمسة خفيفة أو صغيرة تُكتب)", sensitive) { sensitive = it }
-                    SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
+                    SwitchRow("مستشعر الصباعين", sense) { sense = it }
+                    SwitchRow("انزلاق بعد الزوم", glide) { glide = it }
+                    SwitchRow("حساسية كتابة عالية", sensitive) { sensitive = it }
+                    SwitchRow("مسح الفاضي يرجّع القلم", eraseMissReturns) { eraseMissReturns = it }
                     }
                     2 -> {
                     ActionRow("تسمية الملف (${notebook.title})", close { newName = notebook.title; naming = true })
-                    SwitchRow("صفحات جديدة في ملفات PDF لانهائية (وإلا A4)", pdfInf) { on ->
+                    SwitchRow("صفحات PDF الجديدة لانهائية", pdfInf) { on ->
                         pdfInf = on
                         library.newPdfPageAspect = if (on) 0f else 1.4142f
                         prefs.edit().putBoolean("pdfInf", on).apply()
                     }
-                    SwitchRow("صفحات جديدة في الدفاتر العادية بحجم A4 (وإلا لانهائية)", a4) { on ->
+                    SwitchRow("صفحات الدفاتر الجديدة A4", a4) { on ->
                         a4 = on
                         library.newPageAspect = if (on) 1.4142f else 0f
                         prefs.edit().putBoolean("a4", on).apply()
                     }
-                    if (info.pdfPage < 0) ActionRow("خلفية الصفحة: جاهزة، أو من الجهاز، أو لون", close { backgrounds = true })
+                    if (info.pdfPage < 0) ActionRow("خلفية الصفحة", close { backgrounds = true })
                     if (info.pdfPage < 0 && info.paper != Paper.BLACKBOARD && info.paper != Paper.GREENBOARD) {
                         Text("لون ورق هذه الصفحة", Modifier.padding(top = 4.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
@@ -773,12 +817,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 Choice(name, info.tint == i && info.fill == 0 && info.bg.isEmpty()) { notebook = library.setLook(notebook, index, false) { it.copy(tint = i, fill = 0, bg = "") } }
                             }
                         }
-                        ActionRow("تطبيق هذا اللون على كل صفحات الدفتر", close { notebook = library.setLook(notebook, index, true) { it.copy(tint = info.tint, fill = 0, bg = "") } })
+                        ActionRow("اللون على كل الصفحات", close { notebook = library.setLook(notebook, index, true) { it.copy(tint = info.tint, fill = 0, bg = "") } })
                     }
-                    ActionRow("فهرس الدفتر وعناوين الصفحات", close { showIndex = true })
-                    ActionRow("ترتيب الصفحات (تقديم وتأخير)", close { showPages = true })
+                    ActionRow("الفهرس", close { showIndex = true })
+                    ActionRow("ترتيب الصفحات", close { showPages = true })
                     ActionRow("نسخ هذه الصفحة إلى دفتر آخر", close { showCopy = true })
-                    if (info.pdfPage < 0 && info.aspect > 0f) ActionRow("تحويل هذه الصفحة إلى لانهائية (بدل حجم A4)", close {
+                    if (info.pdfPage < 0 && info.aspect > 0f) ActionRow("اجعل الصفحة لانهائية", close {
                         notebook = library.setAspect(notebook, index, 0f)
                     })
                     ActionRow("صفحة سبورة جديدة", close {
@@ -788,21 +832,21 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     ActionRow("PDF للدفتر كله", close { exportPdf("${notebook.title}.pdf") })
                     ActionRow("PDF من صفحة لصفحة", close { showRange = true })
                     ActionRow("الصفحة صورة", close { exportPng("${notebook.title}-${index + 1}.png") })
-                    ActionRow("الصفحة فيديو (إعادة الكتابة، بدون صوت)", close {
+                    ActionRow("الصفحة فيديو (بدون صوت)", close {
                         android.widget.Toast.makeText(appContext, "اختر مكان الحفظ. التجهيز بياخد دقيقة تقريباً", android.widget.Toast.LENGTH_LONG).show()
                         exportVideo("${notebook.title}-${index + 1}.mp4")
                     })
                     }
                     else -> {
-                    SectionTitle("أدوات الشريط (اضغط لإخفاء أو إظهار الأداة)")
+                    SectionTitle("أدوات الشريط (اضغط للإخفاء)")
                     ToolChips(listOf(
-                        "PEN" to "القلم", "LASER" to "ليزر",
+                        "PEN" to "القلم", "STYLE" to "زر A", "LASER" to "ليزر",
                         "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الكتابة بالإصبع", "SNIP" to "قص لصفحة جديدة", "KEYBOARD" to "الكتابة بالكيبورد", "NAME" to "اسم الملف على الشريط",
                         "LASSO" to "تحديد", "SHAPE" to "أشكال", "UNDO" to "تراجع", "REDO" to "إعادة",
                         "BG" to "خلفية الصفحة", "SHEET" to "ستارة الكتابة", "MOVE" to "تحريك الشريط", "COLORS" to "الألوان",
                         "LOCK" to "قفل الزوم", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "زر الإعدادات",), { it !in hidden }) { id -> if (id in hidden) hidden.remove(id) else hidden.add(id) }
                     SectionTitle("الذكاء الاصطناعي")
-                    ActionRow("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)", close { aiSettings = true })
+                    ActionRow("إعدادات الذكاء الاصطناعي", close { aiSettings = true })
                     SectionTitle("التحديثات")
                     ActionRow("البحث عن تحديثات (نسختك ${versionName(appContext)})", close { checkForUpdate(appContext) })
                     }
@@ -912,6 +956,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     surface.smoothing = smoothing
                 }
                 it.sensitive = sensitive
+                it.styleColor = styleColor
+                it.styleWidth = styleWidth
                 it.glide = glide
                 it.sense = sense
                 it.gestures = gestures.toSet()
@@ -1020,6 +1066,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     forgetColor = { deletingColor = it }, moreColors = { picking = true }, close = { options = false },
                 )
             }
+            if (styleOpen && special == Special.STYLE && !presenting && !quiet) StylePanel(
+                Modifier.align(when (barSide) {
+                    1 -> Alignment.BottomCenter
+                    2 -> AbsoluteAlignment.CenterLeft
+                    3 -> AbsoluteAlignment.CenterRight
+                    else -> Alignment.TopCenter
+                }),
+                styleColor, styleWidth, { styleColor = it }, { styleWidth = it }, { styleOpen = false },
+            )
             if (knobOn && !presenting && !quiet && !sheetOn) ScrollKnob(
                 scrollAt, scrolled, left = barSide == 3,
                 start = { view?.scrubStart() }, to = { view?.scrubTo(it) }, end = { view?.scrubEnd() },
@@ -1267,23 +1322,23 @@ private fun ToolIcon(
     icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, ink: Color? = null,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
-    Modifier.padding(1.dp).size(38.dp)
-        .clip(RoundedCornerShape(10.dp))
+    Modifier.padding(1.dp).size(33.dp)
+        .clip(RoundedCornerShape(9.dp))
         .background(if (selected) Color(0xFF3B7CF6) else Color.Transparent)
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {
     val grey = if (Ui.night) Color(0xFFD5D7E0) else Color(0xFF4A4D57)
     val art = BarArt.of(icon, ink, grey, selected)
-    if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(25.dp))
-    else InkIcon(icon, name, Modifier.size(23.dp), if (selected) Color.White else grey.copy(alpha = if (enabled) 1f else 0.3f), null)
+    if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(21.dp))
+    else InkIcon(icon, name, Modifier.size(19.dp), if (selected) Color.White else grey.copy(alpha = if (enabled) 1f else 0.3f), null)
 }
 
 /** The short grey line between the groups of the bar, lying or standing with it. */
 @Composable
 private fun Rule(upright: Boolean) = Box(
     Modifier.padding(if (upright) PaddingValues(vertical = 4.dp) else PaddingValues(horizontal = 4.dp))
-        .size(if (upright) 24.dp else 2.dp, if (upright) 2.dp else 24.dp)
+        .size(if (upright) 20.dp else 2.dp, if (upright) 2.dp else 20.dp)
         .background(BarContent.copy(alpha = 0.16f), RoundedCornerShape(1.dp)),
 )
 

@@ -32,28 +32,31 @@ import com.qalam.app.core.*
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** A small window with four short tabs; [content] draws the tab it is given. */
+/** A small card: a title, four short tabs and plain rows. */
 @Composable
 fun SettingsDialog(close: () -> Unit, content: @Composable ColumnScope.(Int) -> Unit) = androidx.compose.ui.window.Dialog(close) {
     var tab by remember { mutableIntStateOf(0) }
-    Surface(Modifier.widthIn(max = 340.dp), shape = RoundedCornerShape(20.dp), color = BarColor, contentColor = BarContent, shadowElevation = 8.dp) {
-        Column(Modifier.padding(12.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+    Surface(Modifier.widthIn(max = 280.dp), shape = RoundedCornerShape(16.dp), color = BarColor, contentColor = BarContent, shadowElevation = 6.dp) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("الإعدادات", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text("✕", Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = close).padding(8.dp))
+            }
+            Row(Modifier.fillMaxWidth().background(BarContent.copy(alpha = 0.06f), RoundedCornerShape(9.dp)).padding(2.dp)) {
                 listOf("الشاشة", "الكتابة", "الصفحات", "الأدوات").forEachIndexed { i, name ->
                     Text(
                         name,
-                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                            .background(if (tab == i) Color(0xFF3B7CF6) else BarContent.copy(alpha = 0.06f))
-                            .clickable { tab = i }.padding(vertical = 8.dp),
+                        Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
+                            .background(if (tab == i) Color(0xFF3B7CF6) else Color.Transparent)
+                            .clickable { tab = i }.padding(vertical = 5.dp),
                         color = if (tab == i) Color.White else BarContent,
-                        textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                        textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                     )
                 }
             }
-            CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium) {
-                key(tab) { Column(Modifier.weight(1f, fill = false).padding(top = 6.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) { content(tab) } }
+            CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodySmall) {
+                key(tab) { Column(Modifier.weight(1f, fill = false).padding(top = 4.dp).heightIn(max = 300.dp).verticalScroll(rememberScrollState())) { content(tab) } }
             }
-            TextButton(onClick = close, Modifier.align(Alignment.End).height(36.dp)) { Text("تم") }
         }
     }
 }
@@ -77,24 +80,24 @@ fun ToolChips(all: List<Pair<String, String>>, on: (String) -> Boolean, flip: (S
 
 @Composable
 fun SectionTitle(text: String) = Text(
-    text, Modifier.padding(top = 10.dp, bottom = 4.dp), color = Color(0xFF3B7CF6),
+    text, Modifier.padding(top = 6.dp, bottom = 2.dp), color = Color(0xFF3B7CF6),
     style = MaterialTheme.typography.labelLarge,
 )
 
 @Composable
 fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().heightIn(min = 38.dp).clickable { onChange(!checked) }.padding(vertical = 3.dp),
+    Modifier.fillMaxWidth().heightIn(min = 32.dp).clickable { onChange(!checked) }.padding(vertical = 1.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Text(label, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium)
-    Box(Modifier.size(40.dp, 26.dp), Alignment.Center) { Switch(checked, onChange, Modifier.requiredSize(52.dp, 32.dp).scale(0.72f)) }
+    Text(label, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.bodySmall)
+    Box(Modifier.size(34.dp, 22.dp), Alignment.Center) { Switch(checked, onChange, Modifier.requiredSize(52.dp, 32.dp).scale(0.62f)) }
 }
 
 @Composable
 fun ActionRow(label: String, onClick: () -> Unit) = Text(
     label,
-    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp),
-    style = MaterialTheme.typography.bodyMedium,
+    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 7.dp),
+    style = MaterialTheme.typography.bodySmall,
 )
 
 /** What the screen is really running at, and the way to the phone's own screen settings. */

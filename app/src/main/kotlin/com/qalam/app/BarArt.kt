@@ -63,6 +63,10 @@ object BarArt {
                 fill(Red, "M11 11 L21 11 L21 21 L11 21 Z"); fill(Sun, "M8 3 C11 3 13 5 13 8 C13 11 11 13 8 13 C5 13 3 11 3 8 C3 5 5 3 8 3 Z")
                 line(Color(0xFF3D4460), "M4 21 L20 4 M15 3.5 L20.5 3.5 L20.5 9")
             }
+            "style" -> art(key) {
+                line(if (on) Color.White else Color(0xFF3D4460), "M5.5 15.5 L12 2.5 L18.5 15.5 M8 11 L16 11", 2.6f)
+                fill(body, "M4 19 L20 19 L20 22.5 L4 22.5 Z"); line(edge, "M4 19 L20 19 L20 22.5 L4 22.5 Z", 1f)
+            }
             "type" -> art(key) { line(if (on) Color.White else Color(0xFF6B7396), "M5 5 L19 5 M12 5 L12 20", 2.6f) }
             "sheet" -> art(key) {
                 fill(Indigo, "M5 4 C5 2.5 6 2 7 2 L19 2 L19 21 L7 21 C6 21 5 20 5 19 Z"); fill(Sun, "M12 2 L16 2 L16 10 L14 8 L12 10 Z")
