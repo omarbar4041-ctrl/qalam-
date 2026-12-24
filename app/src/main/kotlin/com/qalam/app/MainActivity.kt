@@ -67,7 +67,10 @@ class MainActivity : ComponentActivity() {
         }
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         Ui.night = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("night", false)
-        Ui.classic = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("classic", true)
+        getSharedPreferences("qalam", MODE_PRIVATE).let {
+            if (!it.getBoolean("look95", false)) it.edit().putBoolean("look95", true).putInt("barSide", 3).remove("barOrder").remove("classic").apply()
+        }
+        Ui.classic = true
         requestedOrientation = Turn.wanted(this)
         // not again after the screen is rebuilt, or when reopened from the recent apps list
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Incoming.take(intent)
@@ -201,11 +204,15 @@ internal fun penIcon(t: Tool) = when (t) {
 
 /** Everything on the bar that can change places; the exit button stays where it is. */
 private val barDefault = listOf(
-    "MOVE" to "تحريك الشريط", "PEN" to "القلم", "KEYBOARD" to "الكيبورد", "LASER" to "ليزر", "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الإصبع",
-    "SNIP" to "القص", "LASSO" to "التحديد", "SHAPE" to "الأشكال", "COLORS" to "الألوان", "LOCK" to "قفل الزوم",
-    "UNDO" to "تراجع", "REDO" to "إعادة", "BG" to "خلفية الصفحة",
-    "SHEET" to "ستارة الكتابة", "NAME" to "اسم الملف", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "الإعدادات", "MORE" to "المزيد",
+    "MOVE" to "تحريك الشريط", "LASSO" to "التحديد", "FINGER" to "الإصبع", "PEN" to "القلم", "HIGHLIGHTER" to "هايلايتر",
+    "ERASER" to "ممحاة", "SHAPE" to "الأشكال", "KEYBOARD" to "الكيبورد", "COLORS" to "الألوان", "SHEET" to "ستارة الكتابة",
+    "NAME" to "اسم الملف", "BG" to "خلفية الصفحة", "SNIP" to "القص", "LASER" to "ليزر", "LOCK" to "قفل الزوم",
+    "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "MORE" to "صندوق الأدوات", "SETTINGS" to "الإعدادات",
+    "UNDO" to "تراجع", "REDO" to "إعادة",
 )
+
+/** Less used tools: they open from the tool box, so the bar stays short. */
+private val boxed = listOf("NAME", "BG", "SNIP", "LASER", "LOCK", "ROTATE", "AI")
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -435,7 +442,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val zoomPct = remember { mutableIntStateOf(100) }
     val zoomStamp = remember { mutableIntStateOf(0) }
     /** Where the toolbar sits: 0 top, 1 bottom, 2 left, 3 right. */
-    var barSide by remember { mutableIntStateOf(resumePrefs.getInt("barSide", 0)) }
+    var barSide by remember { mutableIntStateOf(resumePrefs.getInt("barSide", 3)) }
     fun moveBar(side: Int) { barSide = side; resumePrefs.edit().putInt("barSide", side).apply() }
     var sheetOn by remember { mutableStateOf(false) }
     var sheetHeight by remember { mutableFloatStateOf(resumePrefs.getFloat("sheetHeight", 0.5f)) }
@@ -496,20 +503,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     // a second tap on the chosen tool opens its settings
                     if (drawing && tool == t) options = true else selectTool(t)
                 }
-                // the bar is written once and placed on whichever side was chosen
+                // the bar is written once and floats on whichever side was chosen
+                var item: @Composable (String) -> Unit = {}
                 val toolBar: @Composable (Boolean) -> Unit = { upright ->
                   CompositionLocalProvider(LocalContentColor provides BarContent) {
-                    val loose = barSide == 4
-                    Box(
-                        if (loose) Modifier.padding(6.dp).panel(RoundedCornerShape(26.dp), BarColor, 3).padding(3.dp)
-                        else (if (upright) Modifier.fillMaxHeight() else Modifier.fillMaxWidth()).then(
-                            if (Ui.classic) Modifier.background(BarColor).border(0.7.dp, BarContent.copy(alpha = 0.14f)).windowInsetsPadding(cutoutSides)
-                                .padding(horizontal = if (upright) 3.dp else 2.dp, vertical = 3.dp)
-                            else Modifier.windowInsetsPadding(cutoutSides).padding(horizontal = if (upright) 4.dp else 10.dp, vertical = 4.dp),
-                        ),
-                    ) {
-                        Pill(if (loose) Modifier else if (upright) Modifier.fillMaxHeight() else Modifier.fillMaxWidth()) {
-                            val item: @Composable (String) -> Unit = { id ->
+                    Box(Modifier.padding(8.dp).panel(RoundedCornerShape(22.dp), BarColor, 6).padding(horizontal = 4.dp, vertical = 4.dp)) {
+                            item = { id ->
                                 when (id) {
                                     "PEN" -> if (id !in hidden) Box {
                                         val on = drawing && tool != Tool.HIGHLIGHTER
@@ -581,12 +580,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     }
                                     moveBar(side)
                                 }) { askHide = "MOVE" to "تحريك الشريط" }
-                                "KEYBOARD" -> BarText("⌨", if (special == Special.TYPE) Accent else BarContent,
-                                    onLong = { askHide = "KEYBOARD" to "الكيبورد" }, big = true) {
+                                "KEYBOARD" -> ToolIcon(Icons.type, "الكيبورد", special == Special.TYPE, onLongClick = { askHide = "KEYBOARD" to "الكيبورد" }) {
                                     if (special == Special.TYPE) special = Special.NONE else { typeAt = null; typed = 0; special = Special.TYPE; erasing = false }
                                 }
-                                "NAME" -> BarText("✎ " + notebook.title, BarContent, Modifier.widthIn(max = if (upright) 46.dp else 150.dp),
-                                    onLong = { askHide = "NAME" to "اسم الملف" }) { newName = notebook.title; naming = true }
+                                "NAME" -> ToolIcon(Icons.folder, "تسمية الملف", onLongClick = { askHide = "NAME" to "اسم الملف" }) { newName = notebook.title; naming = true }
                                 "FINGER" -> if (id !in hidden) ToolIcon(Icons.finger, "الكتابة بالإصبع", finger, onLongClick = { askHide = "FINGER" to "الكتابة بالإصبع" }) { finger = !finger }
                                 "SNIP" -> if (id !in hidden) ToolIcon(Icons.snip, "قص لصفحة جديدة", special == Special.SNIP, onLongClick = { askHide = "SNIP" to "القص" }) { special = toggle(special, Special.SNIP); erasing = false }
                                 "LASSO" -> if (id !in hidden) Box {
@@ -601,30 +598,42 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     }
                                 }
                                 "SHAPE" -> if (id !in hidden) ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE, onLongClick = { askHide = "SHAPE" to "الأشكال" }) { special = toggle(special, Special.SHAPE); erasing = false }
-                                "COLORS" -> Group(upright) {
-                                    Separator()
-                                    myColors.listFor(tool).forEachIndexed { i, value ->
-                                        val c = Color(value)
-                                        Swatch("لون ${i + 1}", c, color.toArgb() == value, { deletingColor = value }) { color = c }
+                                "COLORS" -> Box {
+                                    var open by remember { mutableStateOf(false) }
+                                    Swatch("الألوان", color, true, { askHide = "COLORS" to "الألوان" }) { open = true }
+                                    DropdownMenu(open, { open = false }) {
+                                        Column(Modifier.padding(horizontal = 8.dp)) {
+                                            myColors.listFor(tool).withIndex().toList().chunked(5).forEach { row ->
+                                                Row {
+                                                    row.forEach { (i, value) ->
+                                                        Swatch("لون ${i + 1}", Color(value), color.toArgb() == value, { open = false; deletingColor = value }) { color = Color(value); open = false }
+                                                    }
+                                                }
+                                            }
+                                            TextButton({ open = false; picking = true }) { Text("ألوان أكثر") }
+                                        }
                                     }
-                                    ToolIcon(Icons.plus, "ألوان أكثر", onLongClick = { askHide = "COLORS" to "الألوان" }) { picking = true }
-                                    Separator()
                                 }
-                                "LOCK" -> BarText(listOf("زوم حر", "تحريك فقط", "مثبتة")[lock], if (lock == 0) BarContent else Accent,
-                                    onLong = { askHide = "LOCK" to "قفل الزوم" }) { lock = (lock + 1) % 3 }
+                                "LOCK" -> ToolIcon(listOf(Icons.lockOpen, Icons.lockPan, Icons.lockFull)[lock], "قفل الزوم", onLongClick = { askHide = "LOCK" to "قفل الزوم" }) {
+                                    lock = (lock + 1) % 3
+                                    android.widget.Toast.makeText(appContext, listOf("زوم حر", "تحريك فقط", "الصفحة مثبتة")[lock], android.widget.Toast.LENGTH_SHORT).show()
+                                }
                                 "UNDO" -> if (id !in hidden) ToolIcon(Icons.undo, "تراجع", enabled = canUndo, onLongClick = { askHide = id to "التراجع" }) { view?.undo() }
                                 "REDO" -> if (id !in hidden) ToolIcon(Icons.redo, "إعادة", enabled = canRedo, onLongClick = { askHide = id to "الإعادة" }) { view?.redo() }
                                 "ROTATE" -> ToolIcon(Icons.rotate, "تدوير الشاشة", onLongClick = { askHide = "ROTATE" to "تدوير الشاشة" }) {
                                     activity?.let { Turn.flip(it) }
                                 }
-                                "AI" -> BarText("✦ ذكاء", BarContent, onLong = { askHide = "AI" to "الذكاء الاصطناعي" }) { showAi = true }
+                                "AI" -> ToolIcon(Icons.ai, "الذكاء الاصطناعي", onLongClick = { askHide = "AI" to "الذكاء الاصطناعي" }) { showAi = true }
                                 "BG" -> if (id !in hidden) ToolIcon(Icons.backdrop, "خلفية الصفحة", onLongClick = { askHide = "BG" to "خلفية الصفحة" }) { backgrounds = true }
                                 "SHEET" -> if (id !in hidden) ToolIcon(Icons.sheet, "ستارة الكتابة", sheetOn, onLongClick = { askHide = "SHEET" to "ستارة الكتابة" }) { sheetOn = !sheetOn }
                                 "SETTINGS" -> ToolIcon(Icons.settings, "الإعدادات", onLongClick = { askHide = "SETTINGS" to "الإعدادات" }) { showSettings = true }
                                 "MORE" -> Box {
-                                    ToolIcon(Icons.more, "المزيد") { menu = true }
+                                    ToolIcon(Icons.box, "صندوق الأدوات", special == Special.LASER || special == Special.SNIP) { menu = true }
                                     DropdownMenu(menu, { menu = false }) {
                                         fun pick(action: () -> Unit): () -> Unit = { menu = false; action() }
+                                        barOrder.filter { it in boxed && it !in hidden }.chunked(4).forEach { row ->
+                                            Row(Modifier.padding(horizontal = 8.dp)) { row.forEach { key(it) { item(it) } } }
+                                        }
                                         DropdownMenuItem({ Text("تسمية الملف") }, pick { newName = notebook.title; naming = true })
                                         DropdownMenuItem({ Text("ملء العرض") }, pick { view?.resetZoom() })
                                         DropdownMenuItem({ Text("إرجاع كل الأدوات") }, pick { hidden.clear() }, enabled = hidden.isNotEmpty())
@@ -644,21 +653,21 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 }
                             }
                             // only the exit button stays put; everything else, the handle too, moves along the bar
-                            val fixed: @Composable () -> Unit = {
-                                ToolIcon(Icons.back, "دفاتري", onClick = leave)
-                            }
-                            if (upright) Column(Modifier.width(48.dp).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                fixed()
-                                Column(Modifier.weight(1f).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    barOrder.forEach { if (it !in hidden || it == "MORE") key(it) { item(it) } }
+                            val shownItems: @Composable () -> Unit = {
+                                barOrder.filter { it !in boxed && (it !in hidden || it == "MORE") }.forEach { id ->
+                                    key(id) {
+                                        if (id == "PEN" || id == "SHEET" || id == "UNDO") Rule(upright)
+                                        item(id)
+                                    }
                                 }
-                            } else Row(Modifier.padding(horizontal = if (Ui.classic) 6.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.padding(start = 4.dp)) { Row { fixed() } }
-                                Separator()
-                                if (barScroll || loose) Row(Modifier.weight(1f, fill = !loose).horizontalScroll(barScrollState).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) { barOrder.forEach { if (it !in hidden || it == "MORE") key(it) { item(it) } } }
-                                else FlowRow(Modifier.weight(1f).padding(end = 4.dp)) { barOrder.forEach { if (it !in hidden || it == "MORE") key(it) { item(it) } } }
                             }
-                        }
+                            if (upright) Column(Modifier.width(42.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                ToolIcon(Icons.back, "دفاتري", onClick = leave)
+                                Column(Modifier.weight(1f, fill = false).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
+                            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                                ToolIcon(Icons.back, "دفاتري", onClick = leave)
+                                Row(Modifier.weight(1f, fill = false).horizontalScroll(barScrollState), verticalAlignment = Alignment.CenterVertically) { shownItems() }
+                            }
                     }
                   }
                 }
@@ -667,7 +676,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     AlertDialog(
                         onDismissRequest = { askHide = null },
                         title = { Text("حذف «$label» من الشريط؟") },
-                        text = { Text(if (id == "NAV") "ترجع من الإعدادات." else "ترجع من قائمة «المزيد» ← «إرجاع كل الأدوات».") },
+                        text = { Text(if (id == "NAV") "ترجع من الإعدادات." else "ترجع من «صندوق الأدوات» ← «إرجاع كل الأدوات».") },
                         confirmButton = { TextButton({ if (id == "NAV") navOn = false else hidden.add(id); askHide = null }) { Text("حذف") } },
                         dismissButton = { TextButton({ askHide = null }) { Text("إلغاء") } },
                     )
@@ -688,22 +697,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     rangeNb = notebook.copy(pages = notebook.pages.subList(f - 1, t))
                     exportRange("${notebook.title}-$f-$t.pdf")
                 }
-                if (showSettings) SettingsDialog({ showSettings = false }) {
+                if (showSettings) SettingsDialog({ showSettings = false }) { tab ->
                     fun close(action: () -> Unit): () -> Unit = { showSettings = false; action() }
-                    ActionRow("تسمية الملف (${notebook.title})", close { newName = notebook.title; naming = true })
-                    SectionTitle("الشاشة")
-                    SwitchRow("التصميم الجديد (كبسولات عايمة)", !Ui.classic) { Ui.classic = !it; prefs.edit().putBoolean("classic", !it).apply() }
-                    SwitchRow("الشريط العلوي في سطر واحد يتحرك بالسحب", barScroll) { barScroll = it; prefs.edit().putBoolean("barScroll", it).apply() }
-                    SwitchRow("صفحات جديدة في ملفات PDF لانهائية (وإلا A4)", pdfInf) { on ->
-                        pdfInf = on
-                        library.newPdfPageAspect = if (on) 0f else 1.4142f
-                        prefs.edit().putBoolean("pdfInf", on).apply()
-                    }
-                    SwitchRow("صفحات جديدة في الدفاتر العادية بحجم A4 (وإلا لانهائية)", a4) { on ->
-                        a4 = on
-                        library.newPageAspect = if (on) 1.4142f else 0f
-                        prefs.edit().putBoolean("a4", on).apply()
-                    }
+                    when (tab) {
+                    0 -> {
                     SwitchRow("ثبّت الشاشة على 60 هرتز للمشاركة (لو Smart View أو المشاركة بتعلق)", hold60) {
                         hold60 = it
                         prefs.edit().putBoolean("hold60", it).apply()
@@ -731,17 +728,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     ActionRow("وضع الصمت: إخفاء كل الأدوات (اسحب من الحافة العليا لإظهارها)", close { quiet = true })
                     ActionRow("وضع علامة «مهم» تلمع بلمسة", close { markMode = true })
                     ActionRow("تبديل أماكن الأدوات في الشريط", close { arranging = true })
-                    SectionTitle("أدوات الشريط (أطفئ ما لا تحتاجه، وفعّله وقتما شئت)")
-                    listOf(
-                        "PEN" to "القلم", "LASER" to "ليزر",
-                        "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الكتابة بالإصبع", "SNIP" to "قص لصفحة جديدة", "KEYBOARD" to "الكتابة بالكيبورد", "NAME" to "اسم الملف على الشريط",
-                        "LASSO" to "تحديد", "SHAPE" to "أشكال", "UNDO" to "تراجع", "REDO" to "إعادة",
-                        "BG" to "خلفية الصفحة", "SHEET" to "ستارة الكتابة", "MOVE" to "تحريك الشريط", "COLORS" to "الألوان",
-                        "LOCK" to "قفل الزوم", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "زر الإعدادات",
-                    ).forEach { (id, name) ->
-                        SwitchRow(name, id !in hidden) { on -> if (on) hidden.remove(id) else if (id !in hidden) hidden.add(id) }
+                    ScreenRateSection()
                     }
-                    SectionTitle("الكتابة والمسح")
+                    1 -> {
                     SwitchRow("الكتابة بالإصبع", finger) { finger = it }
                     ActionRow("القلم ذو السنّين: عرّف السنّ الرفيع والغليظ", close { tipsOpen = true })
                     Text("المسح بالشخبطة (لا يعمل مع الهايلايتر)", Modifier.padding(top = 8.dp))
@@ -763,7 +752,19 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SwitchRow("الانزلاق بعد الزوم كمان (التمرير العادي ينزلق دايماً)", glide) { glide = it }
                     SwitchRow("حساسية الكتابة العالية جداً (أي لمسة خفيفة أو صغيرة تُكتب)", sensitive) { sensitive = it }
                     SwitchRow("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = it }
-                    SectionTitle("الصفحات")
+                    }
+                    2 -> {
+                    ActionRow("تسمية الملف (${notebook.title})", close { newName = notebook.title; naming = true })
+                    SwitchRow("صفحات جديدة في ملفات PDF لانهائية (وإلا A4)", pdfInf) { on ->
+                        pdfInf = on
+                        library.newPdfPageAspect = if (on) 0f else 1.4142f
+                        prefs.edit().putBoolean("pdfInf", on).apply()
+                    }
+                    SwitchRow("صفحات جديدة في الدفاتر العادية بحجم A4 (وإلا لانهائية)", a4) { on ->
+                        a4 = on
+                        library.newPageAspect = if (on) 1.4142f else 0f
+                        prefs.edit().putBoolean("a4", on).apply()
+                    }
                     if (info.pdfPage < 0) ActionRow("خلفية الصفحة: جاهزة، أو من الجهاز، أو لون", close { backgrounds = true })
                     if (info.pdfPage < 0 && info.paper != Paper.BLACKBOARD && info.paper != Paper.GREENBOARD) {
                         Text("لون ورق هذه الصفحة", Modifier.padding(top = 4.dp))
@@ -783,11 +784,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     ActionRow("صفحة سبورة جديدة", close {
                         addAndOpen(Paper.BLACKBOARD, 0)
                     })
-                    SectionTitle("الذكاء الاصطناعي")
-                    ActionRow("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)", close { aiSettings = true })
-                    ScreenRateSection()
-                    SectionTitle("التحديثات")
-                    ActionRow("البحث عن تحديثات (نسختك ${versionName(appContext)})", close { checkForUpdate(appContext) })
                     SectionTitle("التصدير")
                     ActionRow("PDF للدفتر كله", close { exportPdf("${notebook.title}.pdf") })
                     ActionRow("PDF من صفحة لصفحة", close { showRange = true })
@@ -796,6 +792,21 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         android.widget.Toast.makeText(appContext, "اختر مكان الحفظ. التجهيز بياخد دقيقة تقريباً", android.widget.Toast.LENGTH_LONG).show()
                         exportVideo("${notebook.title}-${index + 1}.mp4")
                     })
+                    }
+                    else -> {
+                    SectionTitle("أدوات الشريط (اضغط لإخفاء أو إظهار الأداة)")
+                    ToolChips(listOf(
+                        "PEN" to "القلم", "LASER" to "ليزر",
+                        "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الكتابة بالإصبع", "SNIP" to "قص لصفحة جديدة", "KEYBOARD" to "الكتابة بالكيبورد", "NAME" to "اسم الملف على الشريط",
+                        "LASSO" to "تحديد", "SHAPE" to "أشكال", "UNDO" to "تراجع", "REDO" to "إعادة",
+                        "BG" to "خلفية الصفحة", "SHEET" to "ستارة الكتابة", "MOVE" to "تحريك الشريط", "COLORS" to "الألوان",
+                        "LOCK" to "قفل الزوم", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "زر الإعدادات",), { it !in hidden }) { id -> if (id in hidden) hidden.remove(id) else hidden.add(id) }
+                    SectionTitle("الذكاء الاصطناعي")
+                    ActionRow("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)", close { aiSettings = true })
+                    SectionTitle("التحديثات")
+                    ActionRow("البحث عن تحديثات (نسختك ${versionName(appContext)})", close { checkForUpdate(appContext) })
+                    }
+                    }
                 }
                 if (clearing) Confirm("مسح كل الكتابة في هذه الصفحة؟ (التراجع يرجّعها)", { clearing = false }) { view?.clearPage() }
                 if (arranging) ArrangeDialog(barOrder) { arranging = false }
@@ -814,9 +825,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     insert = { text -> view?.insertText(Ai.wrap(text, 38), color.toArgb(), 30f) },
                     close = { showAi = false },
                     extra = {
-                        AiCommandBox(prefs, "night: true للوضع الليلي أو false للنهاري.\nnewBar: true لشريط الكتابة العايم (كبسولات)، false للشريط الكلاسيكي.") { o ->
+                        AiCommandBox(prefs, "night: true للوضع الليلي أو false للنهاري.") { o ->
                             if (o.has("night")) { Ui.night = o.getBoolean("night"); prefs.edit().putBoolean("night", Ui.night).apply() }
-                            if (o.has("newBar")) { Ui.classic = !o.getBoolean("newBar"); prefs.edit().putBoolean("classic", Ui.classic).apply() }
                         }
                     },
                 )
@@ -845,12 +855,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }
             }
             val showBar = !presenting && !quiet && !full
-            // a row starts on the right in a right-to-left screen
-            val barFirst = (barSide == 3) == (LocalLayoutDirection.current == LayoutDirection.Rtl)
-            if (showBar && barSide == 0) toolBar(false)
-            Row(Modifier.fillMaxWidth().weight(1f)) {
-            if (showBar && barSide >= 2 && barFirst) toolBar(true)
-            Box(
+                        Row(Modifier.fillMaxWidth().weight(1f)) {
+                        Box(
                 Modifier.fillMaxHeight().weight(1f).then(
                     if (presenting || Ui.classic) Modifier
                     else Modifier.windowInsetsPadding(cutoutSides).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
@@ -1015,7 +1021,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 )
             }
             if (knobOn && !presenting && !quiet && !sheetOn) ScrollKnob(
-                scrollAt, scrolled,
+                scrollAt, scrolled, left = barSide == 3,
                 start = { view?.scrubStart() }, to = { view?.scrubTo(it) }, end = { view?.scrubEnd() },
             )
             if (navOn && !presenting && !quiet && !full && !sheetOn && !showPages) PageNav(
@@ -1024,6 +1030,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 previous = { go(index - 1) }, next = { go(index + 1) },
                 pages = { showPages = true }, hide = { askHide = "NAV" to "شريط الصفحات" },
             )
+            if (barSide < 4 && showBar) Box(
+                Modifier.fillMaxSize().windowInsetsPadding(cutoutSides),
+                when (barSide) {
+                    1 -> Alignment.BottomCenter
+                    2 -> AbsoluteAlignment.CenterLeft
+                    3 -> AbsoluteAlignment.CenterRight
+                    else -> Alignment.TopCenter
+                },
+            ) { toolBar(barSide >= 2) }
             if (barSide == 4 && !presenting && !quiet && !full) BoxWithConstraints(Modifier.fillMaxSize()) {
                 val w = constraints.maxWidth
                 val h = constraints.maxHeight
@@ -1067,8 +1082,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }
             }
             }
-            if (showBar && barSide >= 2 && !barFirst) toolBar(true)
-            }
+                        }
             if (special == Special.TYPE && !presenting) {
                 // the words take the font, size and colour of the pen chosen just before
                 val pen = if (tool == Tool.HIGHLIGHTER) penKind else tool
@@ -1079,8 +1093,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     typeAt = typeAt?.let { it.first to it.second + size * 1.4f * (words.count { c -> c == '\n' } + 1) }
                 }, close = { special = Special.NONE })
             }
-            if (showBar && barSide == 1) toolBar(false)
-        }
+                    }
         barPull?.let { BarShadow(it, sideNear(it, rootSize.width.toFloat(), rootSize.height.toFloat(), edgePx)) }
         if (backgrounds && info.pdfPage < 0) BackgroundDialog(library, notebook.id, info, { look, all -> notebook = library.setLook(notebook, index, all, look) }) { backgrounds = false }
         if (info.pdfPage >= 0 && backgrounds) {
@@ -1254,30 +1267,25 @@ private fun ToolIcon(
     icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, ink: Color? = null,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
-    Modifier.size(38.dp).padding(2.dp)
+    Modifier.padding(1.dp).size(38.dp)
         .clip(RoundedCornerShape(10.dp))
-        .background(if (selected) Accent.copy(alpha = 0.14f) else Color.Transparent)
+        .background(if (selected) Color(0xFF3B7CF6) else Color.Transparent)
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {
-    InkIcon(icon, name, Modifier.size(22.dp), if (selected) Accent else BarContent.copy(alpha = if (enabled) 1f else 0.3f), ink)
+    val grey = if (Ui.night) Color(0xFFD5D7E0) else Color(0xFF4A4D57)
+    val art = BarArt.of(icon, ink, grey, selected)
+    if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(25.dp))
+    else InkIcon(icon, name, Modifier.size(23.dp), if (selected) Color.White else grey.copy(alpha = if (enabled) 1f else 0.3f), null)
 }
 
-/** A word on the bar, with the same long press as the icons. */
-@OptIn(ExperimentalFoundationApi::class)
+/** The short grey line between the groups of the bar, lying or standing with it. */
 @Composable
-private fun BarText(text: String, color: Color, modifier: Modifier = Modifier, onLong: () -> Unit, big: Boolean = false, onClick: () -> Unit) = Box(
-    modifier.height(34.dp).clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 8.dp),
-    contentAlignment = Alignment.Center,
-) {
-    Text(text, color = color, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge)
-}
-
-@Composable
-private fun Separator() = Box(Modifier.padding(horizontal = 6.dp).size(9.dp, 34.dp), Alignment.Center) {
-    Box(Modifier.size(1.dp, 22.dp).background(BarContent.copy(alpha = 0.16f)))
-}
+private fun Rule(upright: Boolean) = Box(
+    Modifier.padding(if (upright) PaddingValues(vertical = 4.dp) else PaddingValues(horizontal = 4.dp))
+        .size(if (upright) 24.dp else 2.dp, if (upright) 2.dp else 24.dp)
+        .background(BarContent.copy(alpha = 0.16f), RoundedCornerShape(1.dp)),
+)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1303,7 +1311,7 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) = Filt
     onClick = onClick,
     label = { Text(label) },
     shape = MaterialTheme.shapes.large,
-    modifier = Modifier.heightIn(min = 48.dp),
+    modifier = Modifier.heightIn(min = 36.dp),
 )
 
 /** The laser's options, shown inside a menu or a dock. */

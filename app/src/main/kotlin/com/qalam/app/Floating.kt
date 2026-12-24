@@ -98,7 +98,7 @@ fun PageNav(
             NavKey(Icons.previous, "السابقة", index > 0, previous)
             Box(
                 Modifier.padding(3.dp).height(34.dp).widthIn(min = if (upright) 40.dp else 58.dp)
-                    .panel(RoundedCornerShape(17.dp), BarColor).clip(RoundedCornerShape(17.dp))
+                    .border(2.dp, BarContent.copy(alpha = 0.7f), RoundedCornerShape(17.dp)).clip(RoundedCornerShape(17.dp))
                     .combinedClickable(onClick = pages, onLongClick = hide).padding(horizontal = 6.dp),
                 Alignment.Center,
             ) { Text("${index + 1}/$count", color = BarContent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
@@ -143,7 +143,7 @@ private fun NavKey(icon: androidx.compose.ui.graphics.vector.ImageVector, name: 
  * its travel from top to bottom stands for the whole length, so a short pull is a short way.
  */
 @Composable
-fun ScrollKnob(at: State<Float?>, stamp: IntState, start: () -> Unit, to: (Float) -> Unit, end: () -> Unit) =
+fun ScrollKnob(at: State<Float?>, stamp: IntState, left: Boolean = false, start: () -> Unit, to: (Float) -> Unit, end: () -> Unit) =
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         val position = at.value
         val moved = stamp.intValue
@@ -164,7 +164,7 @@ fun ScrollKnob(at: State<Float?>, stamp: IntState, start: () -> Unit, to: (Float
             val room = constraints.maxHeight.toFloat()
             val here = if (held) mine else position
             Box(
-                Modifier.align(Alignment.TopEnd).padding(end = 4.dp)
+                Modifier.align(if (left) Alignment.TopStart else Alignment.TopEnd).padding(horizontal = 4.dp)
                     .offset { IntOffset(0, (here * (room - tall.toPx()).coerceAtLeast(0f)).roundToInt()) }
                     .size(42.dp, tall)
                     .panel(RoundedCornerShape(21.dp), if (held) Accent else BarColor, 3)

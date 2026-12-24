@@ -67,6 +67,13 @@ object Icons {
     val chevDown = icon("chevDown", "M6 9 L12 15 L18 9")
     val more = icon("more", "M12 5 L12 5.1 M12 12 L12 12.1 M12 19 L12 19.1")
     val settings = icon("settings", "M4 7 L20 7 M4 17 L20 17 M9 4 L9 10 M15 14 L15 20")
+    val type = icon("type", "M5 5 L19 5 M12 5 L12 20")
+    val folder = icon("folder", "M3 6 L9 6 L11 8 L21 8 L21 19 L3 19 Z")
+    val box = icon("box", "M3 10 L21 10 L20 20 L4 20 Z M8 10 L8 5 L16 5 L16 10")
+    val ai = icon("ai", "M12 3 L14 10 L21 12 L14 14 L12 21 L10 14 L3 12 L10 10 Z")
+    val lockOpen = icon("lockOpen", "M5 11 L19 11 L19 21 L5 21 Z M8 11 L8 7 C8 2 16 2 16 6")
+    val lockPan = icon("lockPan", "M5 11 L19 11 L19 21 L5 21 Z M8 11 L8 7 C8 2 16 2 16 7")
+    val lockFull = icon("lockFull", "M5 11 L19 11 L19 21 L5 21 Z M8 11 L8 7 C8 2 16 2 16 7 L16 11")
     val plus = icon("plus", "M12 5 L12 19 M5 12 L19 12")
 }
 
