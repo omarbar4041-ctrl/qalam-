@@ -26,7 +26,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 // one writer thread for the whole process, so appends never overlap
-enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK, SNIP, ERASE_AREA, TYPE, STYLE }
+enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK, SNIP, ERASE_AREA, TYPE, STYLE, TO_TEXT }
 
 private class Fading(val points: List<Point>, val color: Int, val width: Float, val laser: Boolean, val born: Long, val life: Long)
 
@@ -578,6 +578,32 @@ class InkView(
     /** What the "A" button gives to the writing it touches. */
     var styleColor = android.graphics.Color.RED
     var styleWidth = 3f
+
+    /** The circled pen writing becomes typed words in the same place and colour; one undo brings the writing back. */
+    private fun toTyped(around: List<Point>) {
+        val current = page ?: return
+        val chosen = Selection.lasso(current.strokes(), around).filter { !it.isBox && it.tool != Tool.HIGHLIGHTER }
+        if (chosen.isEmpty()) { toast("حوّط على الكتابة اللي عايز تحوّلها"); return }
+        Handwriting.read(chosen, { toast("بننزّل ملف اللغة أول مرة…") }) { words ->
+            // the page may have been turned or the writing changed while it was being read
+            val still = current.strokes().mapTo(HashSet()) { it.id }
+            if (page !== current || chosen.any { it.id !in still }) return@read
+            if (words == null) { toast("ماقدرتش أقرا الكتابة (أول مرة محتاجة إنترنت)"); return@read }
+            val box = Selection.bounds(chosen) ?: return@read
+            val rows = words.count { it == '\n' } + 1
+            val size = ((box.bottom - box.top) / rows / 1.4f).coerceIn(16f, 60f)
+            val marked = TextFonts.mark(Tool.BALLPOINT, words)
+            val w = TextFonts.measure(marked, size) + 20f
+            val h = rows * size * 1.4f
+            val id = current.newId()
+            val typed = Stroke(id, id, Tool.TEXT, chosen.first().color, size,
+                listOf(Point(box.right - w, box.centerY - h / 2), Point(box.right, box.centerY + h / 2)), marked)
+            val change = Change(chosen, listOf(typed))
+            current.commit(change)
+            save(Op.Commit(change))
+            refresh()
+        }
+    }
 
     private fun restyle(path: List<Point>) {
         val current = page ?: return
@@ -1473,6 +1499,7 @@ class InkView(
                     lines.forEach { renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, it) }
                 }
                                 Special.TEMP_INK -> renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
+                Special.TO_TEXT -> renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.GRAY, 1.5f / zoom, gesturePoints)
                 Special.STYLE -> renderer.stroke(canvas, Tool.BALLPOINT, (styleColor and 0x00FFFFFF) or 0x55000000, 16f / zoom, gesturePoints)
                 Special.LASSO -> if (!moving && !resizing && gesturePoints.isNotEmpty()) {
                     if (lassoBox) {
@@ -1915,6 +1942,7 @@ class InkView(
             }
             Special.SNIP -> snip(points.first(), points.last())
             Special.STYLE -> restyle(points)
+            Special.TO_TEXT -> toTyped(points)
             else -> {}
         }
     }

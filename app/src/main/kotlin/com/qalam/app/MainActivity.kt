@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
         Ui.night = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("night", false)
         getSharedPreferences("qalam", MODE_PRIVATE).let {
             if (!it.getBoolean("look95", false)) it.edit().putBoolean("look95", true).putInt("barSide", 3).remove("barOrder").remove("classic").apply()
+            if (!it.getBoolean("look97", false)) it.edit().putBoolean("look97", true).remove("barOrder").apply()
         }
         Ui.classic = true
         requestedOrientation = Turn.wanted(this)
@@ -237,17 +238,17 @@ internal fun penIcon(t: Tool) = when (t) {
     else -> Icons.ink
 }
 
-/** Everything on the bar that can change places; the exit button stays where it is. */
+/** Everything on the bar that can change places, in order; the exit button stays where it is. */
 private val barDefault = listOf(
-    "MOVE" to "تحريك الشريط", "LASSO" to "التحديد", "FINGER" to "الإصبع", "PEN" to "القلم", "HIGHLIGHTER" to "هايلايتر",
-    "ERASER" to "ممحاة", "SHAPE" to "الأشكال", "KEYBOARD" to "الكيبورد", "STYLE" to "تغيير شكل الكتابة", "COLORS" to "الألوان", "SHEET" to "ستارة الكتابة",
-    "NAME" to "اسم الملف", "BG" to "خلفية الصفحة", "SNIP" to "القص", "LASER" to "ليزر", "LOCK" to "قفل الزوم",
-    "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "MORE" to "صندوق الأدوات", "SETTINGS" to "الإعدادات",
-    "UNDO" to "تراجع", "REDO" to "إعادة",
+    "LASSO" to "التحديد", "FINGER" to "الإصبع", "PEN" to "القلم", "HIGHLIGHTER" to "هايلايتر",
+    "ERASER" to "ممحاة", "SHAPE" to "الأشكال", "KEYBOARD" to "النص", "STYLE" to "تغيير شكل الكتابة", "COLORS" to "الألوان",
+    "SHEET" to "ستارة الكتابة", "BG" to "خلفية الصفحة", "SNIP" to "القص", "NAME" to "اسم الملف", "LASER" to "ليزر",
+    "LOCK" to "قفل الزوم", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "MORE" to "المزيد",
+    "SETTINGS" to "الإعدادات", "MOVE" to "تحريك الشريط", "REDO" to "إعادة", "UNDO" to "تراجع",
 )
 
-/** Less used tools: they open from the tool box, so the bar stays short. */
-private val boxed = listOf("NAME", "BG", "SNIP", "LASER", "LOCK", "ROTATE", "AI")
+/** These stay in sight at the end of the bar; everything else scrolls. */
+private val pinned = listOf("REDO", "UNDO")
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -355,6 +356,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     }
 
     var special by remember { mutableStateOf(Special.NONE) }
+    /** Which button's strip is open, as "place:tool"; the bar and the circle each have their own. */
+    var fly by remember { mutableStateOf<String?>(null) }
+    var eraserMore by remember { mutableStateOf(false) }
+    var allShapes by remember { mutableStateOf(false) }
     var styleColor by remember { mutableIntStateOf(prefs.getInt("styleColor", STYLE_COLORS[0])) }
     var styleWidth by remember { mutableFloatStateOf(prefs.getFloat("styleWidth", 4f)) }
     var styleOpen by remember { mutableStateOf(false) }
@@ -543,11 +548,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     if (drawing && tool == t) options = true else selectTool(t)
                 }
                 // the bar is written once and floats on whichever side was chosen
-                var item: @Composable (String) -> Unit = {}
-                val toolBar: @Composable (Boolean) -> Unit = { upright ->
-                  CompositionLocalProvider(LocalContentColor provides BarContent) {
-                    Box(Modifier.padding(8.dp).panel(RoundedCornerShape(16.dp), BarColor, 4).padding(horizontal = 3.dp, vertical = 3.dp)) {
-                            item = { id ->
+                val speak = rememberSpeech { words ->
+                    val pen = if (tool == Tool.HIGHLIGHTER) penKind else tool
+                    view?.insertText(TextFonts.mark(pen, words), colorOf(pen).toArgb(), TextFonts.sizeFor(if (pen == tool) width else toolWidths[pen] ?: 2f))
+                }
+                @Composable
+                fun item(id: String, place: String) {
+                    val here = "$place:$id"
+                    val standing = place == "dot" || barSide == 2 || barSide == 3
+                    val upright = barSide == 2 || barSide == 3
                                 when (id) {
                                     "PEN" -> if (id !in hidden) Box {
                                         val on = drawing && tool != Tool.HIGHLIGHTER
@@ -582,30 +591,25 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                             }
                                 "ERASER" -> Box {
                                     if ("ERASER" !in hidden) ToolIcon(Icons.eraser, "ممحاة", erasing, onLongClick = { askHide = "ERASER" to "ممحاة" }) {
-                                        if (erasing) options = true else { erasing = true; special = Special.NONE }
+                                        if (erasing) fly = if (fly == here) null else here
+                                        else { erasing = true; special = Special.NONE; fly = here }
                                     }
-                                    DropdownMenu(options && erasing, { options = false }) {
-                                        Column(Modifier.width(300.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(4.dp)) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Choice("خط كامل", !eraseArea && !partial) { eraseArea = false; partial = false }
-                                                Choice("جزء", !eraseArea && partial) { eraseArea = false; partial = true }
-                                                Choice("بالتحويط", eraseArea) { eraseArea = true }
+                                    if (fly == here && erasing) Flyout(standing) {
+                                        FlyKey("eraser", if (partial) "يمسح جزء" else "يمسح الخط كله", !eraseArea) {
+                                            // a second press changes between rubbing a whole line and a part of it
+                                            if (eraseArea) eraseArea = false else {
+                                                partial = !partial
+                                                android.widget.Toast.makeText(appContext, if (partial) "يمسح جزء" else "يمسح الخط كله", android.widget.Toast.LENGTH_SHORT).show()
                                             }
-                                            Text("يمسح")
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Choice("الكل", eraseFilter == EraseFilter.ALL) { eraseFilter = EraseFilter.ALL }
-                                                Choice("القلم", eraseFilter == EraseFilter.PEN) { eraseFilter = EraseFilter.PEN }
-                                                Choice("الهايلايتر", eraseFilter == EraseFilter.HIGHLIGHTER) { eraseFilter = EraseFilter.HIGHLIGHTER }
-                                            }
-                                            if (!eraseArea) {
-                                                Text("حجم الممحاة")
-                                                SizeSlider(eraserSize, { eraserSize = it }, ERASER_SIZES)
-                                            }
-                                            Choice("ارجع للقلم بعد المسح", eraseReturns) { eraseReturns = !eraseReturns }
-                                            Choice("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = !eraseMissReturns }
-                                            TextButton(onClick = { options = false; clearing = true }) { Text("امسح الصفحة كلها") }
-                                            TextButton(onClick = { options = false; clearingAll = true }) { Text("امسح الكتابة في الملف كله") }
                                         }
+                                        FlyKey("eraseArea", "امسح بالتحويط", eraseArea) { eraseArea = true }
+                                        FlyKey("scribble", "المسح بالشخبطة", scribble) {
+                                            scribble = !scribble
+                                            android.widget.Toast.makeText(appContext, if (scribble) "المسح بالشخبطة شغال" else "المسح بالشخبطة متوقف", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                        FlyKey("trash", "امسح الصفحة") { clearing = true }
+                                        if (!eraseArea) FlySize(eraserSize, ERASER_SIZES, standing) { eraserSize = it }
+                                        FlyKey("dots", "خيارات الممحاة") { eraserMore = true }
                                     }
                                 }
                                 "MOVE" -> BarHandle(upright, { p -> barPull = p?.let { it - rootAt } }, { p ->
@@ -619,8 +623,20 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                     }
                                     moveBar(side)
                                 }) { askHide = "MOVE" to "تحريك الشريط" }
-                                "KEYBOARD" -> ToolIcon(Icons.type, "الكيبورد", special == Special.TYPE, onLongClick = { askHide = "KEYBOARD" to "الكيبورد" }) {
-                                    if (special == Special.TYPE) special = Special.NONE else { typeAt = null; typed = 0; special = Special.TYPE; erasing = false }
+                                "KEYBOARD" -> if (id !in hidden) Box {
+                                    val on = special == Special.TYPE || special == Special.TO_TEXT
+                                    fun box() { typeAt = null; typed = 0; special = Special.TYPE; erasing = false }
+                                    ToolIcon(Icons.type, "النص", on, onLongClick = { askHide = "KEYBOARD" to "النص" }) {
+                                        if (on) fly = if (fly == here) null else here else { box(); fly = here }
+                                    }
+                                    if (fly == here && on) Flyout(standing) {
+                                        FlyKey("textbox", "مربع نص", special == Special.TYPE) { box() }
+                                        FlyKey("toText", "حوّل خط اليد لنص", special == Special.TO_TEXT) {
+                                            special = Special.TO_TEXT; erasing = false
+                                            android.widget.Toast.makeText(appContext, "حوّط على الكتابة بالقلم", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                        FlyKey("mic", "اتكلم واكتب") { special = Special.NONE; fly = null; speak() }
+                                    }
                                 }
                                 "STYLE" -> if (id !in hidden) ToolIcon(Icons.style, "تغيير شكل الكتابة", special == Special.STYLE, ink = Color(styleColor),
                                     onLongClick = { askHide = "STYLE" to "زر A" }) {
@@ -641,7 +657,30 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         }
                                     }
                                 }
-                                "SHAPE" -> if (id !in hidden) ToolIcon(Icons.shapes, "أشكال", special == Special.SHAPE, onLongClick = { askHide = "SHAPE" to "الأشكال" }) { special = toggle(special, Special.SHAPE); erasing = false }
+                                "SHAPE" -> if (id !in hidden) Box {
+                                    val on = special == Special.SHAPE
+                                    ToolIcon(Icons.shapes, "أشكال", on, onLongClick = { askHide = "SHAPE" to "الأشكال" }) {
+                                        if (on) fly = if (fly == here) null else here
+                                        else { special = Special.SHAPE; erasing = false; fly = here }
+                                    }
+                                    if (fly == here && on) Flyout(standing) {
+                                        @Composable fun key(of: Shape, art: String, name: String) = FlyKey(art, name, shape == of) { shape = of }
+                                        key(Shape.RECT, "rect", "مربع")
+                                        key(Shape.CIRCLE, "circle", "دايرة")
+                                        key(Shape.TRIANGLE, "triangle", "مثلث")
+                                        if (allShapes) {
+                                            key(Shape.AUTO, "auto", "تعرّف على الرسمة")
+                                            key(Shape.ARROW, "arrow", "سهم")
+                                            key(Shape.AXES, "axes", "محاور")
+                                            key(Shape.CUBE, "cube", "مكعب")
+                                            key(Shape.TABLE, "table", "جدول")
+                                            key(Shape.BRACKET, "bracket", "قوس")
+                                            key(Shape.LINK, "link", "سهم ربط")
+                                            key(Shape.COVER, "cover", "إخفاء الإجابة")
+                                        }
+                                        FlyKey(if (allShapes) "less" else "more", if (allShapes) "أقل" else "أشكال أكتر") { allShapes = !allShapes }
+                                    }
+                                }
                                 "COLORS" -> Box {
                                     var open by remember { mutableStateOf(false) }
                                     Swatch("الألوان", color, true, { askHide = "COLORS" to "الألوان" }) { open = true }
@@ -672,12 +711,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 "SHEET" -> if (id !in hidden) ToolIcon(Icons.sheet, "ستارة الكتابة", sheetOn, onLongClick = { askHide = "SHEET" to "ستارة الكتابة" }) { sheetOn = !sheetOn }
                                 "SETTINGS" -> ToolIcon(Icons.settings, "الإعدادات", onLongClick = { askHide = "SETTINGS" to "الإعدادات" }) { showSettings = true }
                                 "MORE" -> Box {
-                                    ToolIcon(Icons.box, "صندوق الأدوات", special == Special.LASER || special == Special.SNIP) { menu = true }
+                                    ToolIcon(Icons.box, "المزيد") { menu = true }
                                     DropdownMenu(menu, { menu = false }) {
                                         fun pick(action: () -> Unit): () -> Unit = { menu = false; action() }
-                                        barOrder.filter { it in boxed && it !in hidden }.chunked(4).forEach { row ->
-                                            Row(Modifier.padding(horizontal = 8.dp)) { row.forEach { key(it) { item(it) } } }
-                                        }
                                         DropdownMenuItem({ Text("تسمية الملف") }, pick { newName = notebook.title; naming = true })
                                         DropdownMenuItem({ Text("ملء العرض") }, pick { view?.resetZoom() })
                                         DropdownMenuItem({ Text("إرجاع كل الأدوات") }, pick { hidden.clear() }, enabled = hidden.isNotEmpty())
@@ -696,21 +732,30 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 }
                                 }
                             }
+                val toolBar: @Composable (Boolean) -> Unit = { upright ->
+                  CompositionLocalProvider(LocalContentColor provides BarContent) {
+                    Box(Modifier.padding(8.dp).panel(RoundedCornerShape(16.dp), BarColor, 4).padding(horizontal = 3.dp, vertical = 3.dp)) {
                             // only the exit button stays put; everything else, the handle too, moves along the bar
                             val shownItems: @Composable () -> Unit = {
-                                barOrder.filter { it !in boxed && (it !in hidden || it == "MORE") }.forEach { id ->
+                                barOrder.filter { it !in pinned && (it !in hidden || it == "MORE") }.forEach { id ->
                                     key(id) {
-                                        if (id == "PEN" || id == "SHEET" || id == "UNDO") Rule(upright)
-                                        item(id)
+                                        if (id == "PEN" || id == "SHEET") Rule(upright)
+                                        item(id, "bar")
                                     }
                                 }
+                            }
+                            val endItems: @Composable () -> Unit = {
+                                Rule(upright)
+                                barOrder.filter { it in pinned && it !in hidden }.forEach { key(it) { item(it, "bar") } }
                             }
                             if (upright) Column(Modifier.width(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 ToolIcon(Icons.back, "دفاتري", onClick = leave)
                                 Column(Modifier.weight(1f, fill = false).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
+                                endItems()
                             } else Row(verticalAlignment = Alignment.CenterVertically) {
                                 ToolIcon(Icons.back, "دفاتري", onClick = leave)
                                 Row(Modifier.weight(1f, fill = false).horizontalScroll(barScrollState), verticalAlignment = Alignment.CenterVertically) { shownItems() }
+                                endItems()
                             }
                     }
                   }
@@ -720,7 +765,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     AlertDialog(
                         onDismissRequest = { askHide = null },
                         title = { Text("حذف «$label» من الشريط؟") },
-                        text = { Text(if (id == "NAV") "ترجع من الإعدادات." else "ترجع من «صندوق الأدوات» ← «إرجاع كل الأدوات».") },
+                        text = { Text(if (id == "NAV") "ترجع من الإعدادات." else "ترجع من «المزيد» ← «إرجاع كل الأدوات».") },
                         confirmButton = { TextButton({ if (id == "NAV") navOn = false else hidden.add(id); askHide = null }) { Text("حذف") } },
                         dismissButton = { TextButton({ askHide = null }) { Text("إلغاء") } },
                     )
@@ -1115,14 +1160,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     TextButton(onClick = { laserOpts = false }) { Text("تم") }
                 }
                 if (!presenting) {
-                if (special == Special.SHAPE) Dock {
-                    Choice("تلقائي", shape == Shape.AUTO) { shape = Shape.AUTO }
-                    Choice("سهم", shape == Shape.ARROW) { shape = Shape.ARROW }
-                    Choice("جدول 3×3", shape == Shape.TABLE) { shape = Shape.TABLE }
-                    Choice("قوس", shape == Shape.BRACKET) { shape = Shape.BRACKET }
-                    Choice("سهم ربط", shape == Shape.LINK) { shape = Shape.LINK }
-                    Choice("إخفاء الإجابة", shape == Shape.COVER) { shape = Shape.COVER }
-                }
                 if (hasSelection || hasRegion) Dock {
                     if (hasSelection) {
                         Text("اسحب الدائرة في ركن المحدد لتكبيره أو تصغيره", Modifier.padding(horizontal = 8.dp))
@@ -1155,7 +1192,26 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             backgrounds = false
             android.widget.Toast.makeText(appContext, "صفحة PDF خلفيتها هي الملف نفسه", android.widget.Toast.LENGTH_SHORT).show()
         }
+        if (eraserMore) AlertDialog(
+            onDismissRequest = { eraserMore = false },
+            title = { Text("الممحاة") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp)) {
+                    Text("يمسح")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Choice("الكل", eraseFilter == EraseFilter.ALL) { eraseFilter = EraseFilter.ALL }
+                        Choice("القلم", eraseFilter == EraseFilter.PEN) { eraseFilter = EraseFilter.PEN }
+                        Choice("الهايلايتر", eraseFilter == EraseFilter.HIGHLIGHTER) { eraseFilter = EraseFilter.HIGHLIGHTER }
+                    }
+                    Choice("ارجع للقلم بعد المسح", eraseReturns) { eraseReturns = !eraseReturns }
+                    Choice("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = !eraseMissReturns }
+                    TextButton(onClick = { eraserMore = false; clearingAll = true }) { Text("امسح الكتابة في الملف كله") }
+                }
+            },
+            confirmButton = { TextButton({ eraserMore = false }) { Text("تم") } },
+        )
         if ((bubbleOn || full) && !quiet) {
+            val dotExtras = listOf("FINGER", "ERASER", "SHAPE", "KEYBOARD", "STYLE").filter { it !in hidden }
             val bubbleTools = ((if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), "القلم")) else listOf(
                 Triple(inkKind, Icons.ink, "حبر"), Triple(Tool.BALLPOINT, Icons.ballpoint, "جاف"),
                 Triple(calKind, Icons.calligraphy, "خط عربي"),
@@ -1170,7 +1226,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
                     { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
                     full, { full = !full },
-                    penColor = ::colorOf, mode = 1, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
+                    penColor = ::colorOf, extras = dotExtras, extra = { item(it, "dot") }, mode = 1, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
                 )
                 Bubble(
                     tool, erasing, color, bubbleColors, bubbleTools,
@@ -1188,7 +1244,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
                 { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
                 full, { full = !full },
-                penColor = ::colorOf, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
+                penColor = ::colorOf, extras = dotExtras, extra = { item(it, "dot") }, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
             )
         }
         if (tips.switchButton && !presenting) {
@@ -1428,4 +1484,24 @@ private fun ArrangeDialog(order: androidx.compose.runtime.snapshots.SnapshotStat
             TextButton({ order.clear(); order.addAll(barDefault.map { it.first }); first = null }) { Text("الترتيب الأصلي") }
         },
     )
+}
+
+/** Opens the phone's own speech window and hands back what was said. */
+@Composable
+private fun rememberSpeech(said: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val now by rememberUpdatedState(said)
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { now(it) }
+    }
+    return {
+        val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
+        runCatching { ask.launch(intent) }.onFailure {
+            android.widget.Toast.makeText(context, "الجهاز مافيهوش خدمة تحويل الصوت لكتابة", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 }

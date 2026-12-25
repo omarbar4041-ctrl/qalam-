@@ -58,13 +58,15 @@ fun BoxScope.Bubble(
     home: Offset = Offset(0.94f, 0.5f),
     /** The colour each pen last wrote with. */
     penColor: (Tool) -> Color = { color },
+    /** The bar's own buttons, shown in the circle too, so both always look and act the same. */
+    extras: List<String> = emptyList(), extra: @Composable (String) -> Unit = {},
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     // the real size of the screen area, so a thrown circle bounces exactly at its edges
     BoxWithConstraints(Modifier.fillMaxSize()) {
         BubbleBody(
             constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(),
             tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull,
-            mode, openSlot, onOpenSlot, home, penColor,
+            mode, openSlot, onOpenSlot, home, penColor, extras, extra,
         )
     }
 }
@@ -83,6 +85,7 @@ private fun BoxScope.BubbleBody(
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
     full: Boolean, onFull: () -> Unit,
     mode: Int, openSlot: Int, onOpenSlot: (Int) -> Unit, home: Offset, penColor: (Tool) -> Color,
+    extras: List<String>, extra: @Composable (String) -> Unit,
 ) {
     val density = LocalDensity.current
     var frac by remember {
@@ -177,23 +180,21 @@ private fun BoxScope.BubbleBody(
         }
         if (mode != 2) {
             // pens: an arc beyond the colours (or close to the circle, when the colours have a circle of their own)
-            val pens = tools.size + 2
-            val reach = if (mode == 1) 96.dp else 112.dp
+            val pens = tools.size + extras.size + 1
+            // wide enough that the buttons do not sit on each other
+            val reach = if (pens > 6) 126.dp else 112.dp
             tools.forEachIndexed { i, (kind, icon, name) ->
                 val chosen = !erasing && kind == tool
-                // the chosen pen wears the colour it writes with, so the two circles always agree
-                Item(fan(reach, i, pens), 42.dp, chosen, if (chosen && mode == 1) color else BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
-                    InkIcon(icon, name, Modifier.size(24.dp), ink = if (chosen && mode == 1) null else penColor(kind), tint = when {
-                        chosen && mode == 1 -> if (color.luminance() > 0.55f) Color.Black else Color.White
-                        chosen -> Accent
-                        else -> BarContent
-                    })
+                Item(fan(reach, i, pens), 40.dp, chosen, BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
+                    val art = BarArt.of(icon, penColor(kind), BarContent, false)
+                    if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(23.dp))
+                    else InkIcon(icon, name, Modifier.size(23.dp), ink = penColor(kind), tint = BarContent)
                 }
             }
-            Item(fan(reach, tools.size, pens), 42.dp, erasing, BarColor, { onEraser(); sizing = false }) {
-                Icon(Icons.eraser, "ممحاة", Modifier.size(22.dp), tint = if (erasing) Accent else BarContent)
+            extras.forEachIndexed { i, id ->
+                Item(fan(reach, tools.size + i, pens), 40.dp, false, BarColor, {}) { extra(id) }
             }
-            Item(fan(reach, tools.size + 1, pens), 42.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
+            Item(fan(reach, tools.size + extras.size, pens), 40.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
                 Icon(Icons.fullscreen, "ملء الشاشة", Modifier.size(22.dp), tint = if (full) Accent else BarContent)
             }
         }
@@ -205,7 +206,7 @@ private fun BoxScope.BubbleBody(
         Surface(
             Modifier.align(Alignment.TopStart).absoluteOffset {
                 val x = (pos.x - panelW.toPx() / 2).coerceIn(8.dp.toPx(), (w - panelW.toPx() - 8.dp.toPx()).coerceAtLeast(8.dp.toPx()))
-                val gap = (if (mode == 1) 134.dp else 150.dp).toPx()
+                val gap = 160.dp.toPx()
                 val y = if (below) pos.y + gap else pos.y - gap - 56.dp.toPx()
                 IntOffset(x.roundToInt(), y.coerceIn(8.dp.toPx(), (h - 64.dp.toPx()).coerceAtLeast(8.dp.toPx())).roundToInt())
             }.width(panelW),

@@ -2,7 +2,7 @@ package com.qalam.app.core
 
 import kotlin.math.*
 
-enum class Shape { AUTO, ARROW, TABLE, BRACKET, LINK, COVER }
+enum class Shape { AUTO, ARROW, TABLE, BRACKET, LINK, COVER, RECT, CIRCLE, TRIANGLE, AXES, CUBE }
 
 object Shapes {
     /**
@@ -39,7 +39,31 @@ object Shapes {
             Shape.BRACKET -> listOf(listOf(p(a.x, a.y - 14), p(a.x, a.y), p(b.x, a.y), p(b.x, a.y - 14)))
             Shape.LINK -> link(a, b)
             Shape.COVER -> listOf(listOf(p(a.x, a.y), p(b.x, b.y)))
+            Shape.RECT -> listOf(listOf(p(a.x, a.y), p(b.x, a.y), p(b.x, b.y), p(a.x, b.y), p(a.x, a.y)))
+            Shape.CIRCLE -> listOf((0..48).map {
+                val t = it / 48f * 6.2831855f
+                p((a.x + b.x) / 2 + abs(b.x - a.x) / 2 * cos(t), (a.y + b.y) / 2 + abs(b.y - a.y) / 2 * sin(t))
+            })
+            Shape.TRIANGLE -> {
+                val top = p((a.x + b.x) / 2, minOf(a.y, b.y))
+                val low = maxOf(a.y, b.y)
+                listOf(listOf(top, p(maxOf(a.x, b.x), low), p(minOf(a.x, b.x), low), top))
+            }
+            Shape.AXES -> {
+                val o = p(minOf(a.x, b.x), maxOf(a.y, b.y))
+                arrow(o, p(maxOf(a.x, b.x), o.y)) + arrow(o, p(o.x, minOf(a.y, b.y)))
+            }
+            Shape.CUBE -> cube(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y))
         }
+    }
+
+    private fun cube(l: Float, t: Float, r: Float, b: Float): List<List<Point>> {
+        val dx = (r - l) * 0.28f
+        val dy = (b - t) * 0.28f
+        fun square(x: Float, y: Float) = listOf(p(x, y), p(x + r - l - dx, y), p(x + r - l - dx, y + b - t - dy), p(x, y + b - t - dy), p(x, y))
+        val front = square(l, t + dy)
+        val back = square(l + dx, t)
+        return listOf(front, back) + (0..3).map { listOf(front[it], back[it]) }
     }
 
     private fun arrow(a: Point, b: Point): List<List<Point>> {
