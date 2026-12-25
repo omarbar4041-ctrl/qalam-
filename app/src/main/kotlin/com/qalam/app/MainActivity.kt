@@ -528,6 +528,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
 
     // the toolbar keeps clear of the camera; the page itself does not
     val cutoutSides = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+    // the circle shows the bar's own buttons; they are written inside the page column below
+    var dotItem: @Composable (String) -> Unit = {}
     Surface {
         val edgePx = with(androidx.compose.ui.platform.LocalDensity.current) { 80.dp.toPx() }
         Box(
@@ -732,6 +734,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 }
                                 }
                             }
+                dotItem = { item(it, "dot") }
                 val toolBar: @Composable (Boolean) -> Unit = { upright ->
                   CompositionLocalProvider(LocalContentColor provides BarContent) {
                     Box(Modifier.padding(8.dp).panel(RoundedCornerShape(16.dp), BarColor, 4).padding(horizontal = 3.dp, vertical = 3.dp)) {
@@ -1226,7 +1229,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
                     { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
                     full, { full = !full },
-                    penColor = ::colorOf, extras = dotExtras, extra = { item(it, "dot") }, mode = 1, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
+                    penColor = ::colorOf, extras = dotExtras, extra = dotItem, mode = 1, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
                 )
                 Bubble(
                     tool, erasing, color, bubbleColors, bubbleTools,
@@ -1244,7 +1247,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
                 { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
                 full, { full = !full },
-                penColor = ::colorOf, extras = dotExtras, extra = { item(it, "dot") }, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
+                penColor = ::colorOf, extras = dotExtras, extra = dotItem, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
             )
         }
         if (tips.switchButton && !presenting) {
