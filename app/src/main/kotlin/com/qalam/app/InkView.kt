@@ -897,6 +897,7 @@ class InkView(
     private var lastRaw: Point? = null
     private var lastTime = 0L
     private var eraseSession: EraseSession? = null
+    private var styleSession: StyleSession? = null
 
     private var gesture = false
     private var gestureStart = 0L
@@ -1061,7 +1062,7 @@ class InkView(
         canvas.drawColor(deskColor)
         cacheMatrix.set(currentMatrix())
         canvas.concat(cacheMatrix)
-        val strokes = eraseSession?.visible() ?: page?.strokes() ?: emptyList()
+        val strokes = eraseSession?.visible() ?: styleSession?.visible() ?: page?.strokes() ?: emptyList()
         // the last sharp picture stays under the view until the new one is ready, so it never drops to pixels
         renderer.closeness = zoom
         renderer.view = if (infinite) viewRect() else null
@@ -1074,6 +1075,7 @@ class InkView(
         cacheValid = true
         moved = false
         eraseSession?.takeDirty() // already drawn
+        styleSession?.takeDirty()
         sharpenPdf()
     }
 
@@ -1116,7 +1118,7 @@ class InkView(
         canvas.drawColor(deskColor)
         canvas.translate(-left.toFloat(), -top.toFloat())
         canvas.concat(cacheMatrix)
-        val strokes = eraseSession?.visible(wide) ?: page?.strokes()?.filter { it.reach.intersects(wide) } ?: emptyList()
+        val strokes = eraseSession?.visible(wide) ?: styleSession?.visible(wide) ?: page?.strokes()?.filter { it.reach.intersects(wide) } ?: emptyList()
         renderer.closeness = zoom
         renderer.view = if (infinite) viewRect() else null
         renderer.page(canvas, info, backdrop, strokes, revealed, detail = detail, detailMatrix = detailMatrix)
@@ -1148,7 +1150,10 @@ class InkView(
                 return
             }
             renderCache()
-        } else eraseSession?.takeDirty()?.let(::repaint)
+        } else {
+            eraseSession?.takeDirty()?.let(::repaint)
+            styleSession?.takeDirty()?.let(::repaint)
+        }
         canvas.drawBitmap(cache ?: bitmap, 0f, 0f, null)
         if (!busy) scheduleSheets()
         if (livePoints.isNotEmpty() && eraseSession == null) {
@@ -1523,7 +1528,7 @@ class InkView(
                 }
                                 Special.TEMP_INK -> renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
                 Special.TO_TEXT -> renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.GRAY, 1.5f / zoom, gesturePoints)
-                Special.STYLE -> renderer.stroke(canvas, Tool.BALLPOINT, (styleColor and 0x00FFFFFF) or 0x55000000, 16f / zoom, gesturePoints)
+                Special.STYLE -> {}
                 Special.LASSO -> if (!moving && !resizing && gesturePoints.isNotEmpty()) {
                     if (lassoBox) {
                         val a = gesturePoints.first()
@@ -1652,6 +1657,7 @@ class InkView(
             eraseSession = EraseSession(current, partialErase, false, eraseFilter)
         } else if (special != Special.NONE) {
             gestureSpecial = special
+            if (special == Special.STYLE) styleSession = StyleSession(current, styleColor, styleWidth)
             val p = point(e, index)
             val box = Selection.bounds(selected)
             resizing = special == Special.LASSO && box != null &&
@@ -1681,6 +1687,7 @@ class InkView(
             }
         } else if (gestureSpecial != Special.NONE) {
             gesturePoints.add(p)
+            if (styleSession?.touch(lastRaw ?: p, p, 10f * resources.displayMetrics.density / scale) == true) version++
             if (gestureSpecial == Special.SPOTLIGHT) spot = p
             if (moving) { moveX = p.x - gesturePoints[0].x; moveY = p.y - gesturePoints[0].y }
             if (resizing) Selection.bounds(selected)?.let { b ->
@@ -1839,6 +1846,7 @@ class InkView(
         spot = null
         // the part erased since the last frame, drawn once the eraser is gone
         val rubbed = if (cancelled) null else session?.takeDirty()
+        styleSession = null
         eraseSession = null
         livePoints.clear()
         predicted = null
@@ -1966,7 +1974,10 @@ class InkView(
                 if (change.isEmpty) onEraseMiss() else { current.commit(change); save(Op.Commit(change)) }
             }
             Special.SNIP -> snip(points.first(), points.last())
-            Special.STYLE -> restyle(points)
+            Special.STYLE -> styleSession?.result()?.takeIf { !it.isEmpty }?.let { change ->
+                page?.commit(change)
+                save(Op.Commit(change))
+            }
             Special.TO_TEXT -> toTyped(points)
             else -> {}
         }
@@ -2037,7 +2048,7 @@ class InkView(
         if (tip < 0 || tip == tipNow) return
         tipNow = tip
         val written = livePoints.toList()
-        if (eraseSession != null) cacheDirty = true
+        if (eraseSession != null || styleSession != null) cacheDirty = true
         finishPen(cancelled = true)
         onTip(tip)
         startPen(e, i)

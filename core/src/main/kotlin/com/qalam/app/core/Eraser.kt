@@ -130,3 +130,34 @@ class EraseSession(
 
     fun result() = Change(removed.values.toList(), added.values.toList())
 }
+
+/** The "A" button's drag: writing changes as it is touched, and the whole drag is one step to undo. */
+class StyleSession(private val page: Page, private val color: Int, private val width: Float) {
+    private val before = LinkedHashMap<Long, Stroke>()
+    private val after = LinkedHashMap<Long, Stroke>()
+    private val live = LinkedHashMap<Long, Stroke>().apply { page.strokes().forEach { put(it.id, it) } }
+    private var dirty: Box? = null
+
+    fun takeDirty(): Box? = dirty.also { dirty = null }
+
+    /** Returns true if something changed. */
+    fun touch(from: Point, to: Point, radius: Float): Boolean {
+        val hit = Selection.touched(live.values.toList(), listOf(from, to), radius).filter { it.color != color || it.width != width }
+        for (s in hit) {
+            val styled = s.copy(color = color, width = width)
+            before.getOrPut(s.id) { s }
+            after[s.id] = styled
+            live[s.id] = styled
+            val both = s.reach.union(styled.reach)
+            dirty = dirty?.union(both) ?: both
+        }
+        return hit.isNotEmpty()
+    }
+
+    fun visible(): List<Stroke> = live.values.sortedWith(compareBy<Stroke>({ it.order }, { it.id }))
+
+    fun visible(area: Box): List<Stroke> =
+        live.values.filter { it.reach.intersects(area) }.sortedWith(compareBy<Stroke>({ it.order }, { it.id }))
+
+    fun result() = Change(before.values.toList(), after.values.toList())
+}

@@ -28,7 +28,8 @@ fun Immersive(enabled: Boolean) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
         }
-        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
+        // the status and navigation bars stay hidden everywhere (see MainActivity)
+        onDispose {}
     }
 }
 

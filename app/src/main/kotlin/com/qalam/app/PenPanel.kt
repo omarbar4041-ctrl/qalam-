@@ -203,21 +203,31 @@ fun PenPanel(
     }
 }
 
+/** Draws what is inside at a fraction of its usual size, text and touch areas with it. */
+@Composable
+fun Smaller(by: Float, content: @Composable () -> Unit) {
+    val screen = androidx.compose.ui.platform.LocalDensity.current
+    CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(screen.density * by, screen.fontScale),
+        content = content,
+    )
+}
+
 /** One number up or down, and ten at a time above a hundred. */
-private fun stepped(width: Float, way: Int): Float {
+internal fun stepped(width: Float, way: Int): Float {
     val n = PenNumber.of(width)
     val by = if (n > 100 || (n == 100 && way > 0)) 10 else 1
     return PenNumber.width((n + way * by).coerceIn(1, PenNumber.of(PEN_SIZES.endInclusive))).coerceIn(PEN_SIZES)
 }
 
 @Composable
-private fun Step(sign: String, press: () -> Unit) = Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = press), Alignment.Center) {
+internal fun Step(sign: String, press: () -> Unit) = Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = press), Alignment.Center) {
     Text(sign, fontSize = 30.sp)
 }
 
 /** A dotted track whose knob shows the thickness as a number. Thin sizes get most of the room. */
 @Composable
-private fun SizeTrack(width: Float, set: (Float) -> Unit, line: Color, card: Color, modifier: Modifier) {
+internal fun SizeTrack(width: Float, set: (Float) -> Unit, line: Color, card: Color, modifier: Modifier) {
     val setNow by rememberUpdatedState(set)
     val low = sqrt(PEN_SIZES.start)
     val high = sqrt(PEN_SIZES.endInclusive)

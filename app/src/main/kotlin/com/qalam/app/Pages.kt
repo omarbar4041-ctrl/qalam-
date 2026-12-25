@@ -50,7 +50,7 @@ fun thumbnail(library: Library, notebook: String, info: PageInfo, w: Int = 300):
 }
 
 @Composable
-fun BoxScope.PagesBar(library: Library, notebook: Notebook, current: Int, pick: (Int) -> Unit, move: (Int) -> Unit, close: () -> Unit) {
+fun BoxScope.PagesBar(library: Library, notebook: Notebook, current: Int, pick: (Int) -> Unit, move: (Int) -> Unit, delete: () -> Unit, close: () -> Unit) {
     val state = rememberLazyListState()
     var asking by remember { mutableStateOf(false) }
     if (asking) PageNumberDialog(notebook.pages.size, { asking = false }) { pick(it); close() }
@@ -63,6 +63,7 @@ fun BoxScope.PagesBar(library: Library, notebook: Notebook, current: Int, pick: 
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("الصفحات", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                TextButton(onClick = delete, enabled = notebook.pages.size > 1) { Text("حذف الصفحة", color = if (notebook.pages.size > 1) Color(0xFFD32F2F) else Color.Unspecified) }
                 TextButton(onClick = { asking = true }) { Text("اذهب لرقم صفحة") }
                 TextButton(onClick = { move(current - 1) }, enabled = current > 0) { Text("قدّم الصفحة") }
                 TextButton(onClick = { move(current + 1) }, enabled = current < notebook.pages.lastIndex) { Text("أخّر الصفحة") }
