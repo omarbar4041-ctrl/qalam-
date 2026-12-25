@@ -1232,10 +1232,20 @@ class InkView(
             renderer.view = viewRect()
             renderer.page(canvas, info, null, emptyList())
             val sheet = sheets[nbKey(info)]
-            if (sheet != null) canvas.drawBitmap(sheet.bitmap, null, sheet.area, smoothPaint)
-            else renderer.page(canvas, info, null, onScreen(strokes), revealed, sheet = false)
+            val seen = onScreen(strokes)
+            // the writing itself stays sharp while it moves; the stored picture is only for very full views
+            crisp = (sheet == null || blurry(sheet)) && light(seen)
+            if (sheet != null && !crisp) canvas.drawBitmap(sheet.bitmap, null, sheet.area, smoothPaint)
+            else renderer.page(canvas, info, null, seen, revealed, sheet = false)
         } else {
-            drawSheet(canvas, info, backdrop, strokes, renderer)
+            val sheet = sheets[nbKey(info)]
+            val seen = onScreen(strokes)
+            crisp = sheet != null && blurry(sheet) && light(seen)
+            if (crisp) {
+                renderer.closeness = zoom
+                renderer.view = null
+                renderer.page(canvas, info, backdrop, seen, revealed)
+            } else drawSheet(canvas, info, backdrop, strokes, renderer)
             val v = viewRect()
             prevInfo?.let { i ->
                 val top = -(PAGE_W * i.aspect + gap)
@@ -1247,7 +1257,8 @@ class InkView(
         }
         canvas.restore()
         // (a page read after the picture was taken is blank in it, so it must not cover the writing)
-        if (!cacheValid || nbKey(info) !in cacheHas) return
+        // drawn sharp just now: the older picture would only soften it
+        if (crisp || !cacheValid || nbKey(info) !in cacheHas) return
         // the last sharp picture on top, over the open page only
         canvas.save()
         if (!infinite) {
@@ -1263,6 +1274,14 @@ class InkView(
         canvas.drawBitmap(bitmap, delta, smoothPaint)
         canvas.restore()
     }
+
+    private var crisp = false
+
+    /** The stored picture would be stretched enough to show its squares. */
+    private fun blurry(sheet: Sheet) = sheet.bitmap.width / sheet.area.width() < scale * 0.85f
+
+    /** Little enough writing to draw again for every frame of a moving view. */
+    private fun light(strokes: List<Stroke>) = strokes.sumOf { it.points.size } < 30_000
 
     private fun drawSheet(canvas: Canvas, i: PageInfo, background: Bitmap?, strokes: List<Stroke>, fallback: Renderer) {
         val sheet = sheets[nbKey(i)]

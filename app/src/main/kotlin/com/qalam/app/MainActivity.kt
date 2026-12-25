@@ -274,8 +274,11 @@ private val barDefault = listOf(
     "SETTINGS" to "الإعدادات", "MOVE" to "تحريك الشريط", "REDO" to "إعادة", "UNDO" to "تراجع",
 )
 
-/** These stay in sight at the end of the bar; everything else scrolls. */
-private val pinned = listOf("REDO", "UNDO")
+/** These stay in sight however short the bar is; everything else scrolls. */
+private val pinned = listOf("LASSO", "FINGER", "PEN", "HIGHLIGHTER", "ERASER")
+
+/** The first of the scrolling buttons, so they are still in sight on the shortest bar. */
+private val history = listOf("UNDO", "REDO")
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -516,7 +519,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val zoomPct = remember { mutableIntStateOf(100) }
     val zoomStamp = remember { mutableIntStateOf(0) }
     /** Where the toolbar sits: 0 top, 1 bottom, 2 left, 3 right. */
-    var barScale by remember { mutableFloatStateOf(resumePrefs.getFloat("barScale", 1f)) }
+    var barLength by remember { mutableFloatStateOf(resumePrefs.getFloat("barLength", 1f)) }
     var sizingBar by remember { mutableStateOf(false) }
     var barSide by remember { mutableIntStateOf(resumePrefs.getInt("barSide", 3)) }
     fun moveBar(side: Int) { barSide = side; resumePrefs.edit().putInt("barSide", side).apply() }
@@ -761,34 +764,36 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             }
                 dotItem = { item(it, "dot") }
                 val toolBar: @Composable (Boolean) -> Unit = { upright ->
-                  val screen = androidx.compose.ui.platform.LocalDensity.current
-                  CompositionLocalProvider(
-                    LocalContentColor provides BarContent,
-                    // everything on the bar grows or shrinks together
-                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(screen.density * barScale, screen.fontScale),
-                  ) {
+                  CompositionLocalProvider(LocalContentColor provides BarContent) {
                     Box(Modifier.padding(8.dp).panel(RoundedCornerShape(16.dp), BarColor, 4).padding(horizontal = 3.dp, vertical = 3.dp)) {
-                            // only the exit button stays put; everything else, the handle too, moves along the bar
+                            // selection, finger, pens and eraser never move; the rest is pulled along the bar, undo first
+                            val fixed = barOrder.filter { it in pinned && it !in hidden }
+                            val moving = barOrder.filter { it in history && it !in hidden } +
+                                barOrder.filter { it !in pinned && it !in history && (it !in hidden || it == "MORE") }
+                            val fixedItems: @Composable () -> Unit = {
+                                fixed.forEach { key(it) { item(it, "bar") } }
+                                Rule(upright)
+                            }
                             val shownItems: @Composable () -> Unit = {
-                                barOrder.filter { it !in pinned && (it !in hidden || it == "MORE") }.forEach { id ->
+                                moving.forEach { id ->
                                     key(id) {
-                                        if (id == "PEN" || id == "SHEET") Rule(upright)
+                                        if (id == "SHEET") Rule(upright)
                                         item(id, "bar")
                                     }
                                 }
+                                ToolIcon(Icons.back, "دفاتري", onClick = leave)
                             }
-                            val endItems: @Composable () -> Unit = {
-                                Rule(upright)
-                                barOrder.filter { it in pinned && it !in hidden }.forEach { key(it) { item(it, "bar") } }
-                            }
+                            // from two buttons in sight up to as many as the screen holds
+                            val setup = androidx.compose.ui.platform.LocalConfiguration.current
+                            val shortest = 74f
+                            val longest = minOf((moving.size + 1) * 38f, (if (upright) setup.screenHeightDp else setup.screenWidthDp).toFloat()).coerceAtLeast(shortest)
+                            val room = (shortest + (longest - shortest) * barLength).dp
                             if (upright) Column(Modifier.width(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                ToolIcon(Icons.back, "دفاتري", onClick = leave)
-                                Column(Modifier.weight(1f, fill = false).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
-                                endItems()
+                                fixedItems()
+                                Column(Modifier.weight(1f, fill = false).heightIn(max = room).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
                             } else Row(verticalAlignment = Alignment.CenterVertically) {
-                                ToolIcon(Icons.back, "دفاتري", onClick = leave)
-                                Row(Modifier.weight(1f, fill = false).horizontalScroll(barScrollState), verticalAlignment = Alignment.CenterVertically) { shownItems() }
-                                endItems()
+                                fixedItems()
+                                Row(Modifier.weight(1f, fill = false).widthIn(max = room).horizontalScroll(barScrollState), verticalAlignment = Alignment.CenterVertically) { shownItems() }
                             }
                     }
                   }
@@ -805,16 +810,16 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }
                 if (sizingBar) AlertDialog(
                     onDismissRequest = { sizingBar = false },
-                    title = { Text("حجم الشريط") },
+                    title = { Text("طول الشريط") },
                     text = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${(barScale * 100).toInt()}%")
-                            Slider(barScale, { barScale = it }, valueRange = 0.6f..1.7f,
-                                onValueChangeFinished = { resumePrefs.edit().putFloat("barScale", barScale).apply() })
+                            Text("الأيقونات بحجمها، والشريط يقصر ويطول والباقي يتسحب")
+                            Slider(barLength, { barLength = it },
+                                onValueChangeFinished = { resumePrefs.edit().putFloat("barLength", barLength).apply() })
                         }
                     },
                     confirmButton = { TextButton({ sizingBar = false }) { Text("تم") } },
-                    dismissButton = { TextButton({ barScale = 1f; resumePrefs.edit().putFloat("barScale", 1f).apply() }) { Text("الحجم العادي") } },
+                    dismissButton = { TextButton({ barLength = 1f; resumePrefs.edit().putFloat("barLength", 1f).apply() }) { Text("أطول شيء") } },
                 )
                 deletingColor?.let { gone ->
                     Confirm("حذف هذا اللون من الشريط؟", { deletingColor = null }) { myColors.remove(tool, gone) }
