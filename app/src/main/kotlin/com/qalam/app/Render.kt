@@ -302,12 +302,12 @@ class Renderer {
             fun lines(gap: Float, offset: Float = 0f, vertical: Boolean = false) {
                 val lo = if (vertical) r.left else r.top
                 val hi = if (vertical) r.right else r.bottom
-                // zoomed far out the ruling would be a grey wash
-                if ((hi - lo) / gap > 300) return
-                var v = Math.floor(((lo - offset) / gap).toDouble()).toFloat() * gap + offset
+                // the ruling stays at every zoom; only something far finer than the screen shows is thinned
+                val step = Backdrops.thinned(hi - lo, gap)
+                var v = Math.floor(((lo - offset) / step).toDouble()).toFloat() * step + offset
                 while (v <= hi) {
                     if (vertical) canvas.drawLine(v, r.top, v, r.bottom, paint) else canvas.drawLine(r.left, v, r.right, v, paint)
-                    v += gap
+                    v += step
                 }
             }
             when (info.paper) {

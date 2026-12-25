@@ -103,15 +103,15 @@ class Pen(val canvas: Canvas, val dark: Boolean) {
 
     /** Lines across [r] every [gap], counted from the top of the page so neighbouring areas meet. */
     fun rows(r: RectF, gap: Float, color: Int = rule, width: Float = 1.2f, offset: Float = 0f, dash: Float = 0f) {
-        if (r.height() / gap > 300) return
-        var y = ceil((r.top - offset) / gap) * gap + offset
-        while (y <= r.bottom) { line(r.left, y, r.right, y, color, width, dash); y += gap }
+        val step = Backdrops.thinned(r.height(), gap)
+        var y = ceil((r.top - offset) / step) * step + offset
+        while (y <= r.bottom) { line(r.left, y, r.right, y, color, width, dash); y += step }
     }
 
     fun columns(r: RectF, gap: Float, color: Int = rule, width: Float = 1.2f) {
-        if (r.width() / gap > 300) return
-        var x = ceil(r.left / gap) * gap
-        while (x <= r.right) { line(x, r.top, x, r.bottom, color, width); x += gap }
+        val step = Backdrops.thinned(r.width(), gap)
+        var x = ceil(r.left / step) * step
+        while (x <= r.right) { line(x, r.top, x, r.bottom, color, width); x += step }
     }
 
     /** Five-line staves, each [step] apart. */
@@ -200,13 +200,14 @@ object Backdrops {
             rows(r, 50f, rgb(0x7F9CCB), 1.3f); columns(r, 50f, rgb(0x7F9CCB), 1.3f)
         },
         Backdrop("dots", "ورق منقّط", "ورق") { r ->
-            if (r.width() * r.height() / 1600f < 6000f) {
-                var y = ceil(r.top / 40f) * 40f
-                while (y <= r.bottom) {
-                    var x = ceil(r.left / 40f) * 40f
-                    while (x <= r.right) { dot(x, y, 2.2f, rule); x += 40f }
-                    y += 40f
-                }
+            // very far out every other dot is left out, and the rest are drawn bigger, so they never vanish
+            var step = 40f
+            while (r.width() * r.height() / (step * step) > 30000f) step *= 2f
+            var y = ceil(r.top / step) * step
+            while (y <= r.bottom) {
+                var x = ceil(r.left / step) * step
+                while (x <= r.right) { dot(x, y, 2.2f * step / 40f, rule); x += step }
+                y += step
             }
         },
         Backdrop("handwriting", "تعليم الخط (أربعة سطور)", "ورق", base = rgb(0xF9DF6B)) { r ->
@@ -482,6 +483,13 @@ object Backdrops {
     fun byId(id: String) = byName[id]
 
     /** Calls [draw] with the corner of every copy that shows in [r], counted from the start of the page. */
+    /** The gap to rule with over [span]: the true one, doubled only while that would be hundreds of lines. */
+    fun thinned(span: Float, gap: Float): Float {
+        var step = gap
+        while (span / step > 600f) step *= 2f
+        return step
+    }
+
     fun tiles(r: RectF, w: Float, h: Float, gap: Float, draw: (Float, Float) -> Unit) {
         val stepX = w + gap
         val stepY = h + gap
@@ -490,7 +498,7 @@ object Backdrops {
         val right = floor(r.right / stepX).toInt()
         val bottom = floor(r.bottom / stepY).toInt()
         // zoomed very far out they would be specks, and drawing hundreds would stall the screen
-        if ((right - left + 1L) * (bottom - top + 1L) > 120) return
+        if ((right - left + 1L) * (bottom - top + 1L) > 900) return
         for (y in top..bottom) for (x in left..right) draw(x * stepX, y * stepY)
     }
 
