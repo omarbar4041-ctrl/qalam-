@@ -16,5 +16,14 @@ class GestureTest {
         assertEquals(null, Gesture.of(3, 300, 150f, 90f, 90f))
     }
 
+    @Test fun theFingersAreThePersonsChoice() {
+        val on = Gesture.choose(Gesture.defaults, Gesture.UNDO, 3)
+        // redo had three fingers, so it gives them up
+        assertEquals(mapOf(Gesture.UNDO to 3), on)
+        assertEquals(Gesture.UNDO, Gesture.of(3, 100, 4f, 0f, 0f, on))
+        assertEquals(null, Gesture.of(2, 100, 4f, 0f, 0f, on))
+        assertEquals(emptyMap<Gesture, Int>(), Gesture.choose(on, Gesture.UNDO, 0))
+    }
+
     @Test fun scrollingIsNotATap() = assertEquals(null, Gesture.of(2, 200, 200f, 0f, 0f))
 }

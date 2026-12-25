@@ -138,13 +138,13 @@ class InkView(
     private val twoFingers = TwoFingers()
 
     /** The finger gestures that are switched on, and what to do for the ones the screen around the page handles. */
-    var gestures: Set<Gesture> = Gesture.entries.filter { it.byDefault }.toSet()
+    var gestures: Map<Gesture, Int> = Gesture.defaults
     var onGesture: (Gesture, Boolean) -> Unit = { _, _ -> }
     private var swipeX = 0f
     private var swipeY = 0f
     private var held = false
     private val holdTask = Runnable {
-        if (gesture && fingers == 2 && maxFingers == 2 && !pinched && travelled < 14f * resources.displayMetrics.density) {
+        if (gesture && fingers == gestures[Gesture.ERASER] && maxFingers == fingers && !pinched && travelled < 14f * resources.displayMetrics.density) {
             held = true
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             onGesture(Gesture.ERASER, true)
@@ -1139,6 +1139,7 @@ class InkView(
         }
         if (gesture || panning) {
             ensureSheets()
+            refine()
             drawGesture(canvas, bitmap)
             return
         }
@@ -1232,20 +1233,10 @@ class InkView(
             renderer.view = viewRect()
             renderer.page(canvas, info, null, emptyList())
             val sheet = sheets[nbKey(info)]
-            val seen = onScreen(strokes)
-            // the writing itself stays sharp while it moves; the stored picture is only for very full views
-            crisp = (sheet == null || blurry(sheet)) && light(seen)
-            if (sheet != null && !crisp) canvas.drawBitmap(sheet.bitmap, null, sheet.area, smoothPaint)
-            else renderer.page(canvas, info, null, seen, revealed, sheet = false)
+            if (sheet != null) canvas.drawBitmap(sheet.bitmap, null, sheet.area, smoothPaint)
+            else renderer.page(canvas, info, null, onScreen(strokes), revealed, sheet = false)
         } else {
-            val sheet = sheets[nbKey(info)]
-            val seen = onScreen(strokes)
-            crisp = sheet != null && blurry(sheet) && light(seen)
-            if (crisp) {
-                renderer.closeness = zoom
-                renderer.view = null
-                renderer.page(canvas, info, backdrop, seen, revealed)
-            } else drawSheet(canvas, info, backdrop, strokes, renderer)
+            drawSheet(canvas, info, backdrop, strokes, renderer)
             val v = viewRect()
             prevInfo?.let { i ->
                 val top = -(PAGE_W * i.aspect + gap)
@@ -1257,8 +1248,7 @@ class InkView(
         }
         canvas.restore()
         // (a page read after the picture was taken is blank in it, so it must not cover the writing)
-        // drawn sharp just now: the older picture would only soften it
-        if (crisp || !cacheValid || nbKey(info) !in cacheHas) return
+        if (!cacheValid || nbKey(info) !in cacheHas) return
         // the last sharp picture on top, over the open page only
         canvas.save()
         if (!infinite) {
@@ -1274,14 +1264,6 @@ class InkView(
         canvas.drawBitmap(bitmap, delta, smoothPaint)
         canvas.restore()
     }
-
-    private var crisp = false
-
-    /** The stored picture would be stretched enough to show its squares. */
-    private fun blurry(sheet: Sheet) = sheet.bitmap.width / sheet.area.width() < scale * 0.85f
-
-    /** Little enough writing to draw again for every frame of a moving view. */
-    private fun light(strokes: List<Stroke>) = strokes.sumOf { it.points.size } < 30_000
 
     private fun drawSheet(canvas: Canvas, i: PageInfo, background: Bitmap?, strokes: List<Stroke>, fallback: Renderer) {
         val sheet = sheets[nbKey(i)]
@@ -1359,6 +1341,21 @@ class InkView(
         }
     }
 
+    private var refinedAt = 0L
+
+    /**
+     * While the fingers are still zooming or dragging, fresh sharp pictures are made on another thread
+     * and put under them as they arrive, so the writing never stays in squares and the fingers never wait.
+     */
+    private fun refine() {
+        if (sharpening || busy || !cacheValid || sheets[nbKey(info)] == null || currentMatrix() == cacheMatrix) return
+        val now = SystemClock.uptimeMillis()
+        // the picture just replaced is left alone until the screen has let go of it
+        if (now - refinedAt < 130) return
+        refinedAt = now
+        sharpen()
+    }
+
     /** Draws the sharp picture of where the view stopped on another thread, so lifting the fingers never stalls. */
     private fun sharpen() {
         if (sharpening) return
@@ -1422,6 +1419,16 @@ class InkView(
                     cacheValid = true
                     moved = false
                     sharpenPdf()
+                } else if (at == stamp && (gesture || panning) && !busy && made.width == width && made.height == height) {
+                    // still moving: slightly behind the fingers, but far sharper than the stored picture
+                    spare = cache
+                    cache = made
+                    cacheMatrix.set(matrix)
+                    cacheHas.clear()
+                    cacheHas.addAll(has)
+                    cacheDirty = true
+                    moved = true
+                    cacheValid = true
                 } else spare = made
                 invalidate()
             }
@@ -2017,7 +2024,8 @@ class InkView(
             travelled += hypot(x - focusX, y - focusY) + kotlin.math.abs(s - span)
             if (n >= 3) { swipeX += x - focusX; swipeY += y - focusY }
             // three fingers that mean a gesture must not drag the page along (nor must the two left while lifting)
-            val swiping = maxOf(n, maxFingers) >= 3 && (Gesture.TURN in gestures || Gesture.BAR in gestures)
+            val most = maxOf(n, maxFingers)
+            val swiping = gestures[Gesture.TURN] == most || gestures[Gesture.BAR] == most
             if (swiping || held) { focusX = x; focusY = y; span = s; return }
             if (lock == 2) { fingers = n; focusX = x; focusY = y; span = s; return }
             val d = resources.displayMetrics.density
@@ -2036,7 +2044,7 @@ class InkView(
         }
         if (n != fingers) {
             removeCallbacks(holdTask)
-            if (n == 2 && maxFingers <= 2 && Gesture.ERASER in gestures && special != Special.TYPE) postDelayed(holdTask, 500)
+            if (n == gestures[Gesture.ERASER] && maxFingers <= n && special != Special.TYPE) postDelayed(holdTask, 500)
         }
         fingers = n
         maxFingers = maxOf(maxFingers, n)
@@ -2231,8 +2239,7 @@ class InkView(
                     reportView()
                     val d = resources.displayMetrics.density
                     val meant = if (held || special == Special.TYPE) null
-                        else Gesture.of(maxFingers, e.eventTime - gestureStart, travelled / d, swipeX / d, swipeY / d)
-                            ?.takeIf { it in gestures }
+                        else Gesture.of(maxFingers, e.eventTime - gestureStart, travelled / d, swipeX / d, swipeY / d, gestures)
                     val tap = e.eventTime - gestureStart < 300 &&
                         travelled < 12f * resources.displayMetrics.density
                     movedRefresh()

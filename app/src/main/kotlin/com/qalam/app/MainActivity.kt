@@ -497,8 +497,14 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         erasing = false
         special = Special.NONE
     }
+    // each gesture with the number of fingers chosen for it; one that is off is not in the map
     val gestures = remember {
-        androidx.compose.runtime.mutableStateListOf<Gesture>().apply { addAll(Gesture.entries.filter { prefs.getBoolean("g_" + it.name, it.byDefault) }) }
+        androidx.compose.runtime.mutableStateMapOf<Gesture, Int>().apply {
+            Gesture.entries.forEach { g ->
+                val chosen = prefs.getInt("gf_" + g.name, if (prefs.getBoolean("g_" + g.name, g.byDefault)) g.fingers else 0)
+                if (chosen > 0) put(g, chosen)
+            }
+        }
     }
     var gesturesOpen by remember { mutableStateOf(false) }
     var eraseMissReturns by remember { mutableStateOf(prefs.getBoolean("eraseMiss", false)) }
@@ -950,9 +956,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 if (clearing) Confirm("مسح كل الكتابة في هذه الصفحة؟ (التراجع يرجّعها)", { clearing = false }) { view?.clearPage() }
                 if (arranging) ArrangeDialog(barOrder) { arranging = false }
                 if (tipsOpen) TipsDialog(tips) { tipsOpen = false }
-                if (gesturesOpen) GesturesDialog(gestures, { g, on ->
-                    if (!on) gestures.remove(g) else if (g !in gestures) gestures.add(g)
-                    prefs.edit().putBoolean("g_" + g.name, on).apply()
+                if (gesturesOpen) GesturesDialog(gestures, { g, count ->
+                    val next = Gesture.choose(gestures.toMap(), g, count)
+                    gestures.clear()
+                    gestures.putAll(next)
+                    val edit = prefs.edit()
+                    Gesture.entries.forEach { edit.putInt("gf_" + it.name, next[it] ?: 0) }
+                    edit.apply()
                 }) { gesturesOpen = false }
                 if (aiSettings) AiSettingsDialog(prefs) { aiSettings = false }
                 if (showAi) AiDialog(
@@ -1055,7 +1065,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 it.styleWidth = styleWidth
                 it.glide = glide
                 it.sense = sense
-                it.gestures = gestures.toSet()
+                it.gestures = gestures.toMap()
                 it.handSize = handSize
                 it.scribbleLevel = scribbleLevel
                 it.laserColor = laserColor

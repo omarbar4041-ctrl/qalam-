@@ -256,16 +256,29 @@ fun RangeDialog(pages: Int, close: () -> Unit, ok: (Int, Int) -> Unit) {
     )
 }
 
-/** Every finger gesture with how to do it and its own switch. */
+/** Every finger gesture with how to do it and the number of fingers that does it. */
 @Composable
-fun GesturesDialog(on: List<Gesture>, set: (Gesture, Boolean) -> Unit, close: () -> Unit) = androidx.compose.material3.AlertDialog(
+fun GesturesDialog(on: Map<Gesture, Int>, set: (Gesture, Int) -> Unit, close: () -> Unit) = androidx.compose.material3.AlertDialog(
     onDismissRequest = close,
     title = { Text("الإيماءات") },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("اختار لكل حاجة بكام صباع", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
             Gesture.entries.forEach { g ->
-                SwitchRow(g.title, g in on) { set(g, it) }
-                Text(g.help, Modifier.padding(bottom = 10.dp), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                Text(g.title, style = MaterialTheme.typography.titleSmall)
+                Text(g.help, style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.padding(top = 4.dp, bottom = 12.dp), Arrangement.spacedBy(6.dp)) {
+                    (listOf(0) + g.choices).forEach { count ->
+                        val chosen = (on[g] ?: 0) == count
+                        Text(
+                            if (count == 0) "إيقاف" else "$count",
+                            Modifier.clip(RoundedCornerShape(12.dp))
+                                .background(if (chosen) Color(0xFF3B7CF6) else BarContent.copy(alpha = 0.08f))
+                                .clickable { set(g, count) }.padding(horizontal = 14.dp, vertical = 7.dp),
+                            color = if (chosen) Color.White else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
         }
     },
