@@ -6,8 +6,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -42,11 +40,8 @@ private fun loadFavourites(context: Context) = (context.getSharedPreferences("qa
     runCatching { Favourite(Tool.valueOf(p[0]), p[1].toInt(), p[2].toFloat()) }.getOrNull()
 }
 
-private val softSet = listOf(0xFFE53935, 0xFFD81B60, 0xFF8E24AA, 0xFF3949AB, 0xFF039BE5, 0xFF00897B, 0xFF43A047, 0xFF6D4C41).map { it.toInt() }
-private val deepSet = listOf(0xFFBC0A14, 0xFF7A1F3D, 0xFF3F1D75, 0xFF0D2C6E, 0xFF01579B, 0xFF004D40, 0xFF1B5E20, 0xFF37474F).map { it.toInt() }
-
 /** The pen settings: pens standing in a row, thickness, line levelling and colours. */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun PenPanel(
     modifier: Modifier,
@@ -62,15 +57,6 @@ fun PenPanel(
     val favourites = remember { mutableStateListOf<Favourite>().apply { addAll(loadFavourites(context)) } }
     fun keep() = prefs.edit().putString("favPens", favourites.joinToString(",") { "${it.tool.name}:${it.color}:${it.width}" }).apply()
     val current = favourites.firstOrNull { it.tool == tool && it.color == color.toArgb() && it.width == width }
-    var recent by remember {
-        mutableStateOf((prefs.getString("recentColors", "") ?: "").split(',').mapNotNull { it.toIntOrNull() })
-    }
-    // the colour in use joins the recent ones once it has stayed for a moment
-    LaunchedEffect(color) {
-        kotlinx.coroutines.delay(900)
-        recent = (listOf(color.toArgb()) + recent).distinct().take(8)
-        prefs.edit().putString("recentColors", recent.joinToString(",")).apply()
-    }
     var removing by remember { mutableStateOf<Pair<Tool, String>?>(null) }
 
     val card = if (Ui.night) Color(0xFF25262E) else Color(0xFFF7F7F8)
@@ -154,41 +140,28 @@ fun PenPanel(
                 Switch(smoothing > 0f, { setSmoothing(if (it) 0.5f else 0f) })
             }
 
-            val pages = mine.chunked(8).ifEmpty { listOf(emptyList()) }
-            val all = pages + listOf(softSet, deepSet) + listOf(recent)
-            val pager = rememberPagerState { all.size }
-            HorizontalPager(pager, Modifier.fillMaxWidth().padding(top = 12.dp)) { at ->
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                    all.getOrElse(at) { emptyList() }.forEach { value ->
-                        Box(
-                            Modifier.size(32.dp).clip(CircleShape).background(Color(value))
-                                .border(1.dp, line.copy(alpha = 0.18f), CircleShape)
-                                .combinedClickable(onClick = { setColor(Color(value)) }, onLongClick = { if (at < pages.size) forgetColor(value) }),
-                            Alignment.Center,
-                        ) {
-                            if (color.toArgb() == value) Text("✓", fontSize = 18.sp,
-                                color = if (Color(value).red + Color(value).green > 1.4f) Color.Black else Color.White)
-                        }
-                    }
+            // the three basic colours, the ones added since, and the button that adds more
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                mine.forEach { value ->
                     Box(
-                        Modifier.size(32.dp).clip(CircleShape)
-                            .background(Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)))
-                            .clickable(onClick = moreColors).semantics { contentDescription = "ألوان أكثر" },
-                    )
-                }
-            }
-            Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                all.indices.forEach { i ->
-                    val shade = line.copy(alpha = if (pager.currentPage == i) 0.85f else 0.3f)
-                    Canvas(Modifier.size(if (i == all.lastIndex) 14.dp else 9.dp)) {
-                        drawCircle(shade)
-                        // the last page is the recent colours, marked with a clock
-                        if (i == all.lastIndex) {
-                            drawLine(card, center, Offset(center.x, size.height * 0.2f), 2.dp.toPx())
-                            drawLine(card, center, Offset(size.width * 0.75f, center.y), 2.dp.toPx())
-                        }
+                        Modifier.size(34.dp).clip(CircleShape).background(Color(value))
+                            .border(1.dp, line.copy(alpha = 0.18f), CircleShape)
+                            .combinedClickable(onClick = { setColor(Color(value)) }, onLongClick = { forgetColor(value) }),
+                        Alignment.Center,
+                    ) {
+                        if (color.toArgb() == value) Text("✓", fontSize = 18.sp,
+                            color = if (Color(value).red + Color(value).green > 1.4f) Color.Black else Color.White)
                     }
                 }
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(line.copy(alpha = 0.08f))
+                        .clickable(onClick = moreColors).semantics { contentDescription = "أضف لون" },
+                    Alignment.Center,
+                ) { Text("+", fontSize = 24.sp) }
             }
         }
     }

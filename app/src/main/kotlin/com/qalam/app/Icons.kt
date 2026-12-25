@@ -24,6 +24,8 @@ object Icons {
     val ballpoint = icon("ballpoint", "M16 3 L21 8 L10 19 L5 14 Z M5 14 L3 21 L10 19")
     val pencil = icon("pencil", "M8 3 L16 3 L16 16 L8 16 Z M8 16 L12 22 L16 16 M8 7 L16 7")
     val calligraphy = icon("calligraphy", "M15 3 L21 9 L13 17 L7 11 Z M7 11 L4 17 L7 20 L13 17")
+    val ruqaa = icon("ruqaa", "M15 3 L21 9 L13 17 L7 11 Z M7 11 L4 17 L7 20 L13 17")
+    val thuluth = icon("thuluth", "M15 3 L21 9 L13 17 L7 11 Z M7 11 L4 17 L7 20 L13 17")
     // the familiar slanted marker with its chisel tip, and the familiar tilted block eraser
     val highlighter = icon("highlighter", "M15 2.5 L20.5 8 L12.5 16 L7 10.5 Z M7 10.5 L6 14.5 L8.5 17 L12.5 16 M6 14.5 L4 18 L6.5 18.5 L8.5 17")
     val eraser = icon("eraser", "M14.5 4 L21 10.5 L12 19.5 L7.5 19.5 L3 15 C2.5 14.5 2.5 14 3 13.5 Z M8.5 9 L15.5 16 M12 19.5 L21 19.5")
@@ -44,6 +46,8 @@ object Icons {
             ink to filled("inkFill", "M8.5 3 L15.5 3 L15.5 6.5 C16.5 9 18 11 18 13 L12 21.5 L6 13 C6 11 7.5 9 8.5 6.5 Z"),
             ballpoint to filled("ballpointFill", "M16 3 L21 8 L10 19 L5 14 Z"),
             pencil to filled("pencilFill", "M8 3 L16 3 L16 16 L8 16 Z"),
+            ruqaa to filled("ruqaaFill", "M15 3 L21 9 L13 17 L7 11 Z"),
+            thuluth to filled("thuluthFill", "M15 3 L21 9 L13 17 L7 11 Z"),
             calligraphy to filled("calligraphyFill", "M15 3 L21 9 L13 17 L7 11 Z"),
             highlighter to filled("highlighterFill", "M15 2.5 L20.5 8 L12.5 16 L7 10.5 Z"),
         )
@@ -51,6 +55,7 @@ object Icons {
 
     fun fillOf(icon: ImageVector): ImageVector? = fills[icon]
     val lasso = icon("lasso", "M12 4 C18 4 21 7 21 10 C21 14 16 16 11 16 C6 16 3 13 3 10 C3 7 6 4 12 4 Z M7 15 C5 17 8 19 7 22")
+    val recognise = icon("recognise", "M3 8 L3 3 L8 3 M16 3 L21 3 L21 8 M21 16 L21 21 L16 21 M8 21 L3 21 L3 16 M7 7 L14 7 L14 14 L7 14 Z")
     val shapes = icon("shapes", "M3 13 L11 13 L11 21 L3 21 Z M17 13 C19 13 21 15 21 17 C21 19 19 21 17 21 C15 21 13 19 13 17 C13 15 15 13 17 13 Z M12 3 L16 10 L8 10 Z")
     val undo = icon("undo", "M9 5 L4 10 L9 15 M4 10 L15 10 C22 10 22 20 15 20 L11 20")
     val redo = icon("redo", "M15 5 L20 10 L15 15 M20 10 L9 10 C2 10 2 20 9 20 L13 20")

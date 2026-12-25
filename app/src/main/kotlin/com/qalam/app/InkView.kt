@@ -605,6 +605,28 @@ class InkView(
         }
     }
 
+    /** A table of coloured cells, placed as a picture in the middle of what is seen, ready to be written on. */
+    fun insertTable(columns: Int, rows: Int, style: Int) {
+        val current = page ?: return
+        if (busy) return
+        val wide = width / scale
+        val tall = height / scale
+        val cellW = minOf(wide * 0.22f, wide * 0.92f / columns)
+        val cellH = minOf(cellW * 0.85f, tall * 0.86f / rows)
+        val w = cellW * columns
+        val h = cellH * rows
+        val name = "table-${System.currentTimeMillis()}.png"
+        val saved = runCatching {
+            val picture = TableArt.draw(columns, rows, w, h, style)
+            java.io.File(library.dir(notebook), name).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }.isSuccess
+        if (!saved) { toast("تعذر إضافة الجدول"); return }
+        val left = centerX() - w / 2
+        val top = centerY() - h / 2
+        val id = current.newId()
+        insert(Change(emptyList(), listOf(Stroke(id, id, Tool.IMAGE, 0, 1f, listOf(Point(left, top), Point(left + w, top + h)), name))))
+    }
+
     private fun restyle(path: List<Point>) {
         val current = page ?: return
         val radius = 10f * resources.displayMetrics.density / scale
@@ -1497,6 +1519,7 @@ class InkView(
                 Special.SHAPE -> {
                     val lines = if (shape == Shape.AUTO) listOf(gesturePoints) else Shapes.build(shape, gesturePoints)
                     lines.forEach { renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, it) }
+                    Shapes.hidden(shape, gesturePoints).forEach { renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, it, LINE_DASHED) }
                 }
                                 Special.TEMP_INK -> renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
                 Special.TO_TEXT -> renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.GRAY, 1.5f / zoom, gesturePoints)
@@ -1924,9 +1947,11 @@ class InkView(
                 onRegion(this.region != null)
             }
             Special.SHAPE -> {
-                val added = Shapes.build(shape, points).map {
+                val dashed = Shapes.hidden(shape, points)
+                val added = (Shapes.build(shape, points) + dashed).map {
                     val id = current.newId()
-                    Stroke(id, id, if (shape == Shape.COVER) Tool.COVER else Tool.BALLPOINT, color, penWidth, it, style = lineStyle)
+                    Stroke(id, id, if (shape == Shape.COVER) Tool.COVER else Tool.BALLPOINT, color, penWidth, it,
+                        style = if (it in dashed) LINE_DASHED else lineStyle)
                 }
                 val change = Change(emptyList(), added)
                 if (!change.isEmpty) { current.commit(change); save(Op.Commit(change)) }

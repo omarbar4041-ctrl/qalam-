@@ -2,7 +2,7 @@ package com.qalam.app.core
 
 import kotlin.math.*
 
-enum class Shape { AUTO, ARROW, TABLE, BRACKET, LINK, COVER, RECT, CIRCLE, TRIANGLE, AXES, CUBE }
+enum class Shape { AUTO, ARROW, TABLE, BRACKET, LINK, COVER, RECT, CIRCLE, TRIANGLE, AXES, CUBE, CONE, TETRA, QUADS, NUMBER_LINE }
 
 object Shapes {
     /**
@@ -53,17 +53,62 @@ object Shapes {
                 val o = p(minOf(a.x, b.x), maxOf(a.y, b.y))
                 arrow(o, p(maxOf(a.x, b.x), o.y)) + arrow(o, p(o.x, minOf(a.y, b.y)))
             }
-            Shape.CUBE -> cube(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y))
+            Shape.CUBE, Shape.CONE, Shape.TETRA -> solid(shape, a, b).first
+            Shape.QUADS -> {
+                val cx = (a.x + b.x) / 2
+                val cy = (a.y + b.y) / 2
+                arrow(p(minOf(a.x, b.x), cy), p(maxOf(a.x, b.x), cy)) + arrow(p(cx, maxOf(a.y, b.y)), p(cx, minOf(a.y, b.y)))
+            }
+            Shape.NUMBER_LINE -> {
+                val l = minOf(a.x, b.x)
+                val r = maxOf(a.x, b.x)
+                val y = a.y
+                val tick = minOf(10f, (r - l) / 30)
+                arrow(p((l + r) / 2, y), p(r, y)) + arrow(p((l + r) / 2, y), p(l, y)) +
+                    (1..9).map { val x = l + (r - l) * it / 10; listOf(p(x, y - tick), p(x, y + tick)) }
+            }
         }
     }
 
-    private fun cube(l: Float, t: Float, r: Float, b: Float): List<List<Point>> {
-        val dx = (r - l) * 0.28f
-        val dy = (b - t) * 0.28f
-        fun square(x: Float, y: Float) = listOf(p(x, y), p(x + r - l - dx, y), p(x + r - l - dx, y + b - t - dy), p(x, y + b - t - dy), p(x, y))
-        val front = square(l, t + dy)
-        val back = square(l + dx, t)
-        return listOf(front, back) + (0..3).map { listOf(front[it], back[it]) }
+    /** The lines of a solid that cannot be seen; they are drawn dashed. */
+    fun hidden(shape: Shape, raw: List<Point>): List<List<Point>> =
+        if (raw.size < 2 || (shape != Shape.CUBE && shape != Shape.CONE && shape != Shape.TETRA)) emptyList()
+        else solid(shape, raw.first(), raw.last()).second
+
+    /** A solid inside the dragged box: the seen lines, then the hidden ones. */
+    private fun solid(shape: Shape, a: Point, b: Point): Pair<List<List<Point>>, List<List<Point>>> {
+        val l = minOf(a.x, b.x)
+        val r = maxOf(a.x, b.x)
+        val t = minOf(a.y, b.y)
+        val d = maxOf(a.y, b.y)
+        val mid = (l + r) / 2
+        return when (shape) {
+            Shape.CONE -> {
+                val rx = (r - l) / 2
+                val ry = minOf(rx * 0.2f, (d - t) / 4)
+                val cy = d - ry
+                // half of the base: the near half runs from 0 to half a turn, the far one the rest of the way
+                fun half(from: Float) = (0..24).map { val at = from + it / 24f * 3.1415927f; p(mid + rx * cos(at), cy + ry * sin(at)) }
+                listOf(half(0f), listOf(p(l, cy), p(mid, t), p(r, cy))) to listOf(half(3.1415927f))
+            }
+            Shape.TETRA -> {
+                val top = p(mid, t)
+                val left = p(l, d)
+                val right = p(r, d)
+                val back = p(mid, d - (d - t) * 0.2f)
+                listOf(listOf(top, left, right, top)) to listOf(listOf(left, back, right), listOf(back, top))
+            }
+            else -> {
+                val dx = (r - l) * 0.2f
+                val dy = (d - t) * 0.17f
+                val w = r - l - dx
+                val h = d - t - dy
+                val one = listOf(p(l, t), p(l + w, t), p(l + w, t + h), p(l, t + h))
+                val two = one.map { p(it.x + dx, it.y + dy) }
+                listOf(one + one[0], listOf(two[1], two[2], two[3]), listOf(one[1], two[1]), listOf(one[2], two[2]), listOf(one[3], two[3])) to
+                    listOf(listOf(two[3], two[0], two[1]), listOf(one[0], two[0]))
+            }
+        }
     }
 
     private fun arrow(a: Point, b: Point): List<List<Point>> {

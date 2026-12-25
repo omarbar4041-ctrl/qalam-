@@ -62,9 +62,8 @@ private val newHighlighterColors = mapOf(
 fun vivid(color: Int, highlighter: Boolean = false) =
     (if (highlighter) newHighlighterColors else newPenColors)[color] ?: color
 
-private val defaults = listOf(
-    0xFFBC0A14, 0xFF1A1A1A, 0xFF0A5BD3, 0xFFE53935, 0xFF1E8E3E, 0xFFF5B400, 0xFFF57C00, 0xFF7B1FA2, 0xFFFFFFFF,
-).map { it.toInt() }
+/** The three basic pen colours: blue, black and red. More are added with the colour window. */
+private val defaults = listOf(0xFF0A5BD3, 0xFF1A1A1A, 0xFFBC0A14).map { it.toInt() }
 
 private val highlighterDefaults = listOf(
     0xFFFFE45C, 0xFF8FE9C0, 0xFFFF9EC4, 0xFFFFB866, 0xFF7FD3F7, 0xFFD3A6F5, 0xFFB5EC74,

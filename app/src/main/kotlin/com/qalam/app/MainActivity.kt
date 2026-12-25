@@ -70,6 +70,12 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("qalam", MODE_PRIVATE).let {
             if (!it.getBoolean("look95", false)) it.edit().putBoolean("look95", true).putInt("barSide", 3).remove("barOrder").remove("classic").apply()
             if (!it.getBoolean("look97", false)) it.edit().putBoolean("look97", true).remove("barOrder").apply()
+            // the long rows of colours of earlier versions give way to blue, black and red
+            if (!it.getBoolean("colors3", false)) {
+                val edit = it.edit().putBoolean("colors3", true)
+                it.all.keys.filter { k -> k == "colors" || (k.startsWith("colors_") && k != "colors_HIGHLIGHTER") }.forEach { k -> edit.remove(k) }
+                edit.apply()
+            }
         }
         Ui.classic = true
         requestedOrientation = Turn.wanted(this)
@@ -234,6 +240,8 @@ internal val penKinds = listOf(
 
 internal fun penIcon(t: Tool) = when (t) {
     Tool.BALLPOINT -> Icons.ballpoint
+    Tool.RUQAA -> Icons.ruqaa
+    Tool.THULUTH -> Icons.thuluth
     in calTools -> Icons.calligraphy
     else -> Icons.ink
 }
@@ -318,6 +326,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         color = it
         erasing = false
     }
+    if (stylePicking) ColorDialog(myColors, Color(styleColor), Tool.BALLPOINT, { stylePicking = false }) { styleColor = it.toArgb() }
     // these settings are remembered between launches
     var scribble by remember { mutableStateOf(prefs.getBoolean("scribble", true)) }
     var hand by remember { mutableStateOf(prefs.getBoolean("hand", true)) }
@@ -360,7 +369,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var fly by remember { mutableStateOf<String?>(null) }
     var eraserMore by remember { mutableStateOf(false) }
     var allShapes by remember { mutableStateOf(false) }
-    var styleColor by remember { mutableIntStateOf(prefs.getInt("styleColor", STYLE_COLORS[0])) }
+    var shapeGroup by remember { mutableIntStateOf(0) }
+    var tableOpen by remember { mutableStateOf(false) }
+    var tableStyle by remember { mutableIntStateOf(prefs.getInt("tableStyle", 1)) }
+    var stylePicking by remember { mutableStateOf(false) }
+    var styleColor by remember { mutableIntStateOf(prefs.getInt("styleColor", 0xFFBC0A14.toInt())) }
     var styleWidth by remember { mutableFloatStateOf(prefs.getFloat("styleWidth", 4f)) }
     var styleOpen by remember { mutableStateOf(false) }
     LaunchedEffect(styleColor, styleWidth) { prefs.edit().putInt("styleColor", styleColor).putFloat("styleWidth", styleWidth).apply() }
@@ -370,7 +383,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var newName by remember { mutableStateOf("") }
     var tipSlot by remember { mutableIntStateOf(0) }
     val keptKinds = penKinds.filter { "kind_" + it.first.name !in hidden }.ifEmpty { penKinds }
-    var shape by remember { mutableStateOf(Shape.AUTO) }
+    var shape by remember { mutableStateOf(Shape.RECT) }
     var curtain by remember { mutableFloatStateOf(0f) }
     var hasSelection by remember { mutableStateOf(false) }
     var hasRegion by remember { mutableStateOf(false) }
@@ -661,26 +674,18 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 }
                                 "SHAPE" -> if (id !in hidden) Box {
                                     val on = special == Special.SHAPE
-                                    ToolIcon(Icons.shapes, "أشكال", on, onLongClick = { askHide = "SHAPE" to "الأشكال" }) {
+                                    ToolIcon(if (on && shape == Shape.AUTO) Icons.recognise else Icons.shapes, "أشكال", on, onLongClick = { askHide = "SHAPE" to "الأشكال" }) {
                                         if (on) fly = if (fly == here) null else here
                                         else { special = Special.SHAPE; erasing = false; fly = here }
+                                        tableOpen = false
                                     }
                                     if (fly == here && on) Flyout(standing) {
-                                        @Composable fun key(of: Shape, art: String, name: String) = FlyKey(art, name, shape == of) { shape = of }
-                                        key(Shape.RECT, "rect", "مربع")
-                                        key(Shape.CIRCLE, "circle", "دايرة")
-                                        key(Shape.TRIANGLE, "triangle", "مثلث")
-                                        if (allShapes) {
-                                            key(Shape.AUTO, "auto", "تعرّف على الرسمة")
-                                            key(Shape.ARROW, "arrow", "سهم")
-                                            key(Shape.AXES, "axes", "محاور")
-                                            key(Shape.CUBE, "cube", "مكعب")
-                                            key(Shape.TABLE, "table", "جدول")
-                                            key(Shape.BRACKET, "bracket", "قوس")
-                                            key(Shape.LINK, "link", "سهم ربط")
-                                            key(Shape.COVER, "cover", "إخفاء الإجابة")
-                                        }
-                                        FlyKey(if (allShapes) "less" else "more", if (allShapes) "أقل" else "أشكال أكتر") { allShapes = !allShapes }
+                                        ShapeStrip(shapeGroup, shape, allShapes, { shape = it }, { group ->
+                                            tableOpen = group == GROUP_TABLE && !(shapeGroup == GROUP_TABLE && tableOpen)
+                                            shapeGroup = group
+                                            shape = firstShape(group)
+                                            if (group == GROUP_AUTO) android.widget.Toast.makeText(appContext, "يرجى البدء بالرسم على اللوحة", android.widget.Toast.LENGTH_SHORT).show()
+                                        }) { allShapes = !allShapes }
                                     }
                                 }
                                 "COLORS" -> Box {
@@ -1121,8 +1126,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     3 -> AbsoluteAlignment.CenterRight
                     else -> Alignment.TopCenter
                 }),
-                styleColor, styleWidth, { styleColor = it }, { styleWidth = it }, { styleOpen = false },
+                myColors.listFor(Tool.BALLPOINT), { stylePicking = true }, styleColor, styleWidth, { styleColor = it }, { styleWidth = it }, { styleOpen = false },
             )
+            if (tableOpen && fly != null && special == Special.SHAPE && shapeGroup == GROUP_TABLE && !presenting && !quiet) TablePicker(
+                // beside the strip, on the side the bar stands
+                Modifier.align(if (barSide == 2) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight),
+                tableStyle, { tableStyle = it; prefs.edit().putInt("tableStyle", it).apply() },
+            ) { columns, rows -> view?.insertTable(columns, rows, tableStyle) }
             if (knobOn && !presenting && !quiet && !sheetOn) ScrollKnob(
                 scrollAt, scrolled, left = barSide == 3,
                 start = { view?.scrubStart() }, to = { view?.scrubTo(it) }, end = { view?.scrubEnd() },
@@ -1217,7 +1227,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             val dotExtras = listOf("FINGER", "ERASER", "SHAPE", "KEYBOARD", "STYLE").filter { it !in hidden }
             val bubbleTools = ((if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), "القلم")) else listOf(
                 Triple(inkKind, Icons.ink, "حبر"), Triple(Tool.BALLPOINT, Icons.ballpoint, "جاف"),
-                Triple(calKind, Icons.calligraphy, "خط عربي"),
+                Triple(calKind, penIcon(calKind), "خط عربي"),
             )).filter { "kind_" + it.first.name !in hidden }) + Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر")
             val bubbleColors = myColors.listFor(tool).map { Color(it) }
             if (twoBubbles) {

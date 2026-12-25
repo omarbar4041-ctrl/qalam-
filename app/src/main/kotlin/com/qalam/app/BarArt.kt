@@ -29,6 +29,12 @@ object BarArt {
         }
     }
 
+    private fun Art.pen(rim: Color) {
+        line(rim, "M5.5 22 L7.6 13.5 L9 8.5 L15 8.5 L16.4 13.5 L18.5 22 Z", 2.4f)
+        fill(Sun, "M5.5 22 L7.6 13.5 L16.4 13.5 L18.5 22 Z")
+        fill(Orange, "M7.6 13.5 L9 8.5 L15 8.5 L16.4 13.5 Z")
+    }
+
     private fun art(key: String, draw: Art.() -> Unit) = cache.getOrPut(key) {
         ImageVector.Builder(key, 24.dp, 24.dp, 24f, 24f).also { Art(it).draw() }.build()
     }
@@ -44,6 +50,13 @@ object BarArt {
                 "scribble" -> { line(blue, "M3 8 C6 2 8 12 11 7 C14 2 16 12 20 6", 2f); fill(Sun, "M10 16 L15 11 L20 16 L15 21 Z") }
                 "trash" -> { fill(Sun, "M6 8 L18 8 L17 21 L7 21 Z"); line(Orange, "M4 6 L20 6 M9 6 L10 3 L14 3 L15 6 M10 11 L10 18 M14 11 L14 18", 1.8f) }
                 "dots" -> line(ink, "M5 12 L5.1 12 M12 12 L12.1 12 M19 12 L19.1 12", 3f)
+                "axes1" -> line(ink, "M5 4 L5 19 L20 19 M3 6 L5 4 L7 6 M18 17 L20 19 L18 21", 1.5f)
+                "quads" -> line(ink, "M12 3 L12 21 M3 12 L21 12 M10 5 L12 3 L14 5 M19 10 L21 12 L19 14", 1.5f)
+                "numbers" -> line(ink, "M3 12 L21 12 M7 9 L7 15 M12 9 L12 15 M17 9 L17 15", 1.5f)
+                "box3d" -> line(ink, "M4 5 L16 5 L16 16 L4 16 Z M16 5 L20 9 L20 20 L8 20 L4 16 M16 16 L20 20 M4 5 L8 9 M8 9 L20 9 M8 9 L8 20", 1.2f)
+                "cone" -> line(ink, "M4 18 L12 4 L20 18 M4 18 C4 22 20 22 20 18 C20 15 4 15 4 18", 1.2f)
+                "tetra" -> line(ink, "M3 19 L12 4 L21 19 Z M3 19 L12 15 L21 19 M12 4 L12 15", 1.2f)
+                "shapes2d" -> { fill(Red, "M11 11 L21 11 L21 21 L11 21 Z"); fill(Sun, "M8 3 C11 3 13 5 13 8 C13 11 11 13 8 13 C5 13 3 11 3 8 C3 5 5 3 8 3 Z"); line(if (on) Color.White else Color(0xFF3D4460), "M4 21 L20 4 M15 3.5 L20.5 3.5 L20.5 9") }
                 "rect" -> line(ink, "M5 5 L19 5 L19 19 L5 19 Z")
                 "circle" -> line(ink, "M12 4 C16.4 4 20 7.6 20 12 C20 16.4 16.4 20 12 20 C7.6 20 4 16.4 4 12 C4 7.6 7.6 4 12 4 Z")
                 "triangle" -> line(ink, "M12 4 L21 20 L3 20 Z")
@@ -67,28 +80,29 @@ object BarArt {
     /** The picture for [icon], or null to keep the plain one. [ink] is the pen's colour, [line] the grey of this theme. */
     fun of(icon: ImageVector, ink: Color?, line: Color, on: Boolean): ImageVector? {
         val body = ink?.copy(alpha = 1f) ?: Sun
-        val edge = if (on) Color.White else line.copy(alpha = 0.55f)
+        val tip = ink?.copy(alpha = 1f) ?: Color(0xFF3D4460)
+        // a white rim, seen around the chosen tool's blue square
+        val edge = Color.White
         val key = "${icon.name}|${body.toArgb()}|${line.toArgb()}|$on"
         return when (icon.name) {
-            "ink" -> art(key) {
-                fill(body, "M6 12 L9 9 L15 9 L18 12 L18 22 L6 22 Z"); line(edge, "M6 12 L9 9 L15 9 L18 12 L18 22 L6 22 Z", 1.4f)
-                fill(Orange, "M9 9 L10 5.5 L14 5.5 L15 9 Z"); fill(Color(0xFF3D4460), "M10 5.5 L11.2 2 L12.8 2 L14 5.5 Z")
-            }
-            "ballpoint" -> art(key) {
-                fill(body, "M8.5 8 L15.5 8 L15.5 22 L8.5 22 Z"); line(edge, "M8.5 8 L15.5 8 L15.5 22 L8.5 22 Z", 1.4f)
-                fill(Color(0xFFB9BCC6), "M8.5 8 L11 3.5 L13 3.5 L15.5 8 Z"); fill(Color(0xFF3D4460), "M11 3.5 L12 1.5 L13 3.5 Z")
-            }
-            "calligraphy" -> art(key) {
-                fill(body, "M8 10 L16 10 L16 22 L8 22 Z"); line(edge, "M8 10 L16 10 L16 22 L8 22 Z", 1.4f)
-                fill(Color(0xFF3D4460), "M8 10 L8 6 L16 2 L16 10 Z")
-            }
+            // the writing pens share one body and collar; only the tip tells them apart, and it wears the pen's colour
+            "ink" -> art(key) { pen(edge); fill(tip, "M9.6 8.5 C9.6 6 11 4.5 12 1.5 C13 4.5 14.4 6 14.4 8.5 Z") }
+            "ballpoint" -> art(key) { pen(edge); fill(tip, "M9.6 8.5 L10.7 3.8 C11.1 2 12.9 2 13.3 3.8 L14.4 8.5 Z") }
+            "calligraphy" -> art(key) { pen(edge); fill(tip, "M9.6 8.5 L9.6 3 L14.4 3 L14.4 8.5 Z"); line(Color.White, "M12 3 L12 6", 0.8f) }
+            "ruqaa" -> art(key) { pen(edge); fill(tip, "M9.6 8.5 L9.6 5.5 L14.4 1.8 L14.4 8.5 Z") }
+            "thuluth" -> art(key) { pen(edge); fill(tip, "M8.8 8.5 L8.8 4.5 L15.2 1.5 L15.2 8.5 Z"); line(Color.White, "M12 3.5 L12 7", 0.8f) }
             "highlighter" -> art(key) {
-                fill(body, "M5 13 L19 13 L19 22 L5 22 Z"); line(edge, "M5 13 L19 13 L19 22 L5 22 Z", 1.4f)
-                fill(Color(0xFFE3E5EC), "M7 8 L17 8 L17 13 L7 13 Z"); fill(body, "M8.5 8 L8.5 5 L15.5 2.5 L15.5 8 Z")
+                line(edge, "M5.5 22 L5.5 14 L8 11 L8.5 7.5 L9 4.8 L15 2 L15.5 7.5 L16 11 L18.5 14 L18.5 22 Z", 2.4f)
+                fill(body, "M5.5 22 L5.5 14 L8 11 L16 11 L18.5 14 L18.5 22 Z"); fill(Orange, "M8 11 L8.5 7.5 L15.5 7.5 L16 11 Z")
+                fill(Color(0xFFF9A825), "M9 7.5 L9 4.8 L15 2 L15 7.5 Z")
             }
             "eraser" -> art(key) {
                 fill(Color(0xFFE3E5EC), "M7 4 C7 2.5 8 2 9 2 L15 2 C16 2 17 2.5 17 4 L17 9 L7 9 Z")
                 fill(Sun, "M6 9 L18 9 L18 22 L6 22 Z"); fill(Orange, "M9.5 9 L14.5 9 L14.5 22 L9.5 22 Z")
+            }
+            "recognise" -> art(key) {
+                line(if (on) Color.White else Color(0xFF3B7CF6), "M3 8 L3 3 L8 3 M16 3 L21 3 L21 8 M21 16 L21 21 L16 21 M8 21 L3 21 L3 16", 2f)
+                line(if (on) Color.White else Color(0xFF3B7CF6), "M7 7 L14 7 L14 14 L7 14 Z M14 10 C19 10 19 18 14 18 C10 18 9 15 10 14", 1.4f)
             }
             "shapes" -> art(key) {
                 fill(Red, "M11 11 L21 11 L21 21 L11 21 Z"); fill(Sun, "M8 3 C11 3 13 5 13 8 C13 11 11 13 8 13 C5 13 3 11 3 8 C3 5 5 3 8 3 Z")

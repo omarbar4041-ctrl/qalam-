@@ -48,7 +48,7 @@ fun Flyout(upright: Boolean, content: @Composable () -> Unit) {
     Popup(popupPositionProvider = place) {
         Box(Modifier.padding(4.dp).panel(RoundedCornerShape(14.dp), BarColor, 4).padding(3.dp)) {
             if (upright) Column(
-                Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) { content() }
             else Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { content() }
@@ -58,13 +58,13 @@ fun Flyout(upright: Boolean, content: @Composable () -> Unit) {
 
 /** One button of a strip. The chosen one is blue. */
 @Composable
-fun FlyKey(id: String, name: String, on: Boolean = false, press: () -> Unit) = Box(
+fun FlyKey(id: String, name: String, on: Boolean = false, soft: Boolean = false, faded: Boolean = false, press: () -> Unit) = Box(
     Modifier.padding(1.dp).size(34.dp).clip(RoundedCornerShape(9.dp))
-        .background(if (on) Color(0xFF3B7CF6) else Color.Transparent)
+        .background(if (on) Color(0xFF3B7CF6) else if (soft) BarContent.copy(alpha = 0.12f) else Color.Transparent)
         .clickable(onClick = press).semantics { contentDescription = name },
     Alignment.Center,
 ) {
-    Image(BarArt.small(id, if (Ui.night) Color(0xFFD5D7E0) else Color(0xFF4A4D57), on), null, Modifier.size(21.dp))
+    Image(BarArt.small(id, if (Ui.night) Color(0xFFD5D7E0) else Color(0xFF4A4D57), on), null, Modifier.size(21.dp), alpha = if (faded) 0.3f else 1f)
 }
 
 /** The eraser's size: a short track that fills with blue as it grows, on the same scale as the other size sliders. */
