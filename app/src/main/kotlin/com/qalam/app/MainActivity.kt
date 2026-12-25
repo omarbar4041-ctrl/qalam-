@@ -274,10 +274,10 @@ private val barDefault = listOf(
     "SETTINGS" to "الإعدادات", "MOVE" to "تحريك الشريط", "REDO" to "إعادة", "UNDO" to "تراجع",
 )
 
-/** These stay in sight however short the bar is; everything else scrolls. */
-private val pinned = listOf("LASSO", "FINGER", "PEN", "HIGHLIGHTER", "ERASER")
+/** These come first on the bar, and are what the shortest bar shows. */
+private val main = listOf("LASSO", "FINGER", "PEN", "HIGHLIGHTER", "ERASER")
 
-/** The first of the scrolling buttons, so they are still in sight on the shortest bar. */
+/** Right after the main tools, one short pull away. */
 private val history = listOf("UNDO", "REDO")
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -766,16 +766,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 val toolBar: @Composable (Boolean) -> Unit = { upright ->
                   CompositionLocalProvider(LocalContentColor provides BarContent) {
                     Box(Modifier.padding(8.dp).panel(RoundedCornerShape(16.dp), BarColor, 4).padding(horizontal = 3.dp, vertical = 3.dp)) {
-                            // selection, finger, pens and eraser never move; the rest is pulled along the bar, undo first
-                            val fixed = barOrder.filter { it in pinned && it !in hidden }
-                            val moving = barOrder.filter { it in history && it !in hidden } +
-                                barOrder.filter { it !in pinned && it !in history && (it !in hidden || it == "MORE") }
-                            val fixedItems: @Composable () -> Unit = {
-                                fixed.forEach { key(it) { item(it, "bar") } }
-                                Rule(upright)
-                            }
+                            // one row that is pulled as a whole: the main tools first, then undo and the rest
+                            val first = barOrder.filter { it in main && it !in hidden }
+                            val order = first + barOrder.filter { it in history && it !in hidden } +
+                                barOrder.filter { it !in main && it !in history && (it !in hidden || it == "MORE") }
                             val shownItems: @Composable () -> Unit = {
-                                moving.forEach { id ->
+                                order.forEach { id ->
                                     key(id) {
                                         if (id == "SHEET") Rule(upright)
                                         item(id, "bar")
@@ -783,18 +779,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 }
                                 ToolIcon(Icons.back, "دفاتري", onClick = leave)
                             }
-                            // from two buttons in sight up to as many as the screen holds
+                            // from the main tools alone up to as many buttons as the screen holds
                             val setup = androidx.compose.ui.platform.LocalConfiguration.current
-                            val shortest = 74f
-                            val longest = minOf((moving.size + 1) * 38f, (if (upright) setup.screenHeightDp else setup.screenWidthDp).toFloat()).coerceAtLeast(shortest)
+                            val shortest = first.size.coerceAtLeast(2) * 35f
+                            val longest = minOf((order.size + 1) * 38f, (if (upright) setup.screenHeightDp else setup.screenWidthDp).toFloat()).coerceAtLeast(shortest)
                             val room = (shortest + (longest - shortest) * barLength).dp
-                            if (upright) Column(Modifier.width(36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                fixedItems()
-                                Column(Modifier.weight(1f, fill = false).heightIn(max = room).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
-                            } else Row(verticalAlignment = Alignment.CenterVertically) {
-                                fixedItems()
-                                Row(Modifier.weight(1f, fill = false).widthIn(max = room).horizontalScroll(barScrollState), verticalAlignment = Alignment.CenterVertically) { shownItems() }
-                            }
+                            if (upright) Column(Modifier.width(36.dp).heightIn(max = room).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
+                            else Row(Modifier.widthIn(max = room).horizontalScroll(barScrollState), verticalAlignment = Alignment.CenterVertically) { shownItems() }
                     }
                   }
                 }
