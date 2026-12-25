@@ -616,21 +616,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         val on = drawing && tool == Tool.HIGHLIGHTER
                                         ToolIcon(Icons.highlighter, "هايلايتر", on, ink = colorOf(Tool.HIGHLIGHTER),
                                             onLongClick = { askPlace = place; askHide = id to "هايلايتر" }) { pen(Tool.HIGHLIGHTER) }
-                                        DropdownMenu(options && !erasing && tool == Tool.HIGHLIGHTER, { options = false }) {
-                                            Column(Modifier.width(300.dp).padding(horizontal = 16.dp)) {
-                                                Text("السمك")
-                                                SizeSlider(width, { width = it }, PEN_SIZES)
-                                                Text("التنعيم")
-                                                Slider(smoothing, { smoothing = it })
-                                                Text("كثافة الهايلايتر: ${(density * 100).toInt()}%")
-                                                Slider(density, { density = it }, valueRange = 0.1f..0.85f)
-                                                Choice("خط مستقيم", straight) { straight = !straight }
-                                                Choice("عدّل الميل البسيط على السطر", levelHighlight) {
-                                                    levelHighlight = !levelHighlight
-                                                    resumePrefs.edit().putBoolean("levelHighlight", levelHighlight).apply()
-                                                }
-                                            }
-                                        }
                                     }
                                     "LASER" -> if (id !in off) Box {
                                                 ToolIcon(Icons.laser, "ليزر", special == Special.LASER, onLongClick = { askPlace = place; askHide = "LASER" to "ليزر" }) {
@@ -1187,6 +1172,25 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     setColor = { color = it }, setWidth = { width = it }, setSmoothing = { smoothing = it }, setStyle = { toolStyles[tool] = it.toFloat() },
                     forgetColor = { deletingColor = it }, moreColors = { picking = true }, close = { options = false },
                 )
+                }
+            }
+            if (options && !erasing && special == Special.NONE && tool == Tool.HIGHLIGHTER && !presenting && !quiet) {
+                Box(Modifier.fillMaxSize().onTouchOutside { options = false })
+                val panelAt = when (barSide) {
+                    1 -> Alignment.BottomCenter
+                    2 -> AbsoluteAlignment.CenterLeft
+                    3 -> AbsoluteAlignment.CenterRight
+                    else -> Alignment.TopCenter
+                }
+                Smaller(0.74f) {
+                    HighlighterPanel(
+                        Modifier.align(panelAt),
+                        color, width, density, smoothing, straight, levelHighlight, myColors.listFor(tool),
+                        setColor = { color = it }, setWidth = { width = it }, setDensity = { density = it }, setSmoothing = { smoothing = it },
+                        setStraight = { straight = it },
+                        setLevel = { levelHighlight = it; resumePrefs.edit().putBoolean("levelHighlight", it).apply() },
+                        forgetColor = { deletingColor = it }, moreColors = { picking = true }, close = { options = false },
+                    )
                 }
             }
             if (styleOpen && special == Special.STYLE && !presenting && !quiet) StylePanel(

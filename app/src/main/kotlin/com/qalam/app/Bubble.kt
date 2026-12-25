@@ -158,7 +158,7 @@ private fun BoxScope.BubbleBody(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(centre.x.roundToInt() - diameter.roundToPx() / 2, centre.y.roundToInt() - diameter.roundToPx() / 2) }
                 .alpha(t).size(diameter).shadow(2.dp, CircleShape).background(fill, CircleShape)
-                .border(if (selected) 3.dp else 1.dp, if (selected) Accent else BarContent.copy(alpha = 0.12f), CircleShape)
+                .border(if (selected) 3.dp else if (fill == BarColor) 1.dp else 1.2.dp, if (selected) Accent else if (fill == BarColor) BarContent.copy(alpha = 0.12f) else Color.White, CircleShape)
                 .clickable(onClick = onClick),
             Alignment.Center, content = content,
         )
@@ -264,7 +264,8 @@ private fun BoxScope.BubbleBody(
     ) {
         // a dot of the pen's own colour, growing with the thickness of its line
         val dot = sizeDot(width, 30f, 44f).dp
-        Box(Modifier.size(dot).background(color, CircleShape).border(1.dp, BarContent.copy(alpha = 0.18f), CircleShape))
+        // a thin white rim round the colour
+        Box(Modifier.size(dot).shadow(2.dp, CircleShape).background(color, CircleShape).border(1.5.dp, Color.White, CircleShape))
         if (mode != 2) {
             val icon = if (erasing) Icons.eraser else tools.firstOrNull { it.first == tool }?.second
             val ink = if (color.luminance() > 0.55f) Color.Black else Color.White
