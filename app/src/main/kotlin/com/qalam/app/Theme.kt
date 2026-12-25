@@ -14,17 +14,22 @@ import androidx.compose.ui.unit.dp
 object Ui {
     var night by mutableStateOf(false)
 
+    /** A white bar with plain black pictures, and the same in the strips beside it. */
+    var mono by mutableStateOf(false)
+
     /** The first design: a full-width indigo bar. The newer one floats. */
     var classic by mutableStateOf(true)
 }
 
 /** The floating toolbar: white glass by day, deep slate by night. */
 val BarColor: Color get() = when {
+    Ui.mono -> Color.White
     Ui.classic -> if (Ui.night) Color(0xFF1C1F27) else Color(0xFFFFFFFF)
     Ui.night -> Color(0xFF1F2230)
     else -> Color.White
 }
 val BarContent: Color get() = when {
+    Ui.mono -> Color(0xFF111111)
     Ui.classic -> if (Ui.night) Color(0xFFE8EAF0) else Color(0xFF2B2F38)
     Ui.night -> Color(0xFFE9EAF3)
     else -> Color(0xFF23263A)

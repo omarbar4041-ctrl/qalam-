@@ -176,14 +176,22 @@ class Renderer {
             list.forEach { marker(canvas, it.color, it.width, it.points, blend) }
             return
         }
-        // all the strokes are laid in one layer, each clearing what lies under it first, and the layer
-        // is blended onto the page once: so where two colours meet, only the newer one shows
-        val saved = canvas.saveLayer(null, Paint().apply { blendMode = blend })
-        list.forEach {
-            marker(canvas, it.color, it.width, it.points, BlendMode.CLEAR)
-            marker(canvas, it.color, it.width, it.points, null)
+        // one layer for each colour: its own strokes build up on one another, so going over a line again
+        // makes it denser, while a newer stroke of another colour still hides what is under it
+        list.map { it.color and 0xFFFFFF }.distinct().forEach { shade ->
+            val saved = canvas.saveLayer(null, Paint().apply { blendMode = blend })
+            var laid: RectF? = null
+            list.forEach {
+                val box = RectF(it.reach.left, it.reach.top, it.reach.right, it.reach.bottom)
+                if (it.color and 0xFFFFFF == shade) {
+                    marker(canvas, it.color, it.width, it.points, null)
+                    laid = laid?.apply { union(box) } ?: box
+                } else if (laid?.let { under -> RectF.intersects(under, box) } == true) {
+                    marker(canvas, it.color, it.width, it.points, BlendMode.CLEAR)
+                }
+            }
+            canvas.restoreToCount(saved)
         }
-        canvas.restoreToCount(saved)
     }
 
     /** One highlighter stroke. [mode] null paints it normally; CLEAR removes whatever is under it. */

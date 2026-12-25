@@ -1383,8 +1383,14 @@ class InkView(
         }
         val nearStrokes = near.map { it.third?.page?.strokes() ?: emptyList() }
         val endless = infinite
+        // an imported PDF page is read again for this very view, so it is sharp while the fingers still zoom
+        val closer = info.pdfPage >= 0 && zoom > 1.2f
+        val s = scale
+        val x = offX
+        val y = offY
         val has = near.filter { it.third != null }.map { nbKey(it.first) } + nbKey(inf)
         sharpWork.execute {
+            val fresh = if (closer) runCatching { Pdf.region(library, notebook, inf, w, h, s, x, y) }.getOrNull() else null
             val made = runCatching {
                 val bitmap = target ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bitmap)
@@ -1392,7 +1398,7 @@ class InkView(
                 canvas.concat(matrix)
                 sharpRenderer.closeness = zoom
                 sharpRenderer.view = if (endless) view else null
-                sharpRenderer.page(canvas, inf, image, strokes, shownCovers, detail = sharpDetail, detailMatrix = sharpMatrix)
+                sharpRenderer.page(canvas, inf, image, strokes, shownCovers, detail = fresh ?: sharpDetail, detailMatrix = if (fresh != null) matrix else sharpMatrix)
                 near.forEachIndexed { n, (i, top, nb) ->
                     canvas.save()
                     canvas.translate(0f, top)
@@ -1405,6 +1411,10 @@ class InkView(
             }.getOrNull()
             post {
                 sharpening = false
+                if (fresh != null && inf === info) {
+                    detail = fresh
+                    detailMatrix.set(matrix)
+                }
                 if (made == null) {
                     moved = false // no memory for a second picture: draw it the direct way
                 } else if (at == stamp && cacheDirty && moved && !busy && !gesture && !panning && matrix == currentMatrix() &&

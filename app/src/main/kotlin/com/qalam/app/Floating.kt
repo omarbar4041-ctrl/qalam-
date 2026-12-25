@@ -160,14 +160,14 @@ fun ScrollKnob(at: State<Float?>, stamp: IntState, left: Boolean = false, start:
         val go by rememberUpdatedState(to)
         val finish by rememberUpdatedState(end)
         if ((shown || held) && position != null) BoxWithConstraints(Modifier.fillMaxSize()) {
-            val tall = 66.dp
+            val tall = 46.dp
             val room = constraints.maxHeight.toFloat()
             val here = if (held) mine else position
             Box(
                 Modifier.align(if (left) Alignment.TopStart else Alignment.TopEnd).padding(horizontal = 4.dp)
                     .offset { IntOffset(0, (here * (room - tall.toPx()).coerceAtLeast(0f)).roundToInt()) }
-                    .size(42.dp, tall)
-                    .panel(RoundedCornerShape(21.dp), if (held) Accent else BarColor, 3)
+                    .size(28.dp, tall)
+                    .panel(RoundedCornerShape(14.dp), if (held) Accent else BarColor, 3)
                     .pointerInput(room) {
                         detectDragGestures(
                             onDragStart = { mine = now ?: 0f; held = true; begin() },
@@ -184,9 +184,9 @@ fun ScrollKnob(at: State<Float?>, stamp: IntState, left: Boolean = false, start:
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val tint = if (held) Color.White else BarContent
-                    InkIcon(Icons.chevUp, null, Modifier.size(22.dp), tint, null)
-                    Box(Modifier.size(16.dp, 3.dp).background(tint.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
-                    InkIcon(Icons.chevDown, null, Modifier.size(22.dp), tint, null)
+                    InkIcon(Icons.chevUp, null, Modifier.size(16.dp), tint, null)
+                    Box(Modifier.size(11.dp, 2.dp).background(tint.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
+                    InkIcon(Icons.chevDown, null, Modifier.size(16.dp), tint, null)
                 }
             }
         }

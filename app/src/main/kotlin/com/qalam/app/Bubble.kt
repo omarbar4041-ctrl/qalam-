@@ -158,7 +158,7 @@ private fun BoxScope.BubbleBody(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(centre.x.roundToInt() - diameter.roundToPx() / 2, centre.y.roundToInt() - diameter.roundToPx() / 2) }
                 .alpha(t).size(diameter).shadow(2.dp, CircleShape).background(fill, CircleShape)
-                .border(if (selected) 3.dp else if (fill == BarColor) 1.dp else 2.5.dp, if (selected) Accent else if (fill == BarColor) BarContent.copy(alpha = 0.10f) else Color.White, CircleShape)
+                .border(if (selected) 3.dp else 1.dp, if (selected) Accent else BarContent.copy(alpha = 0.12f), CircleShape)
                 .clickable(onClick = onClick),
             Alignment.Center, content = content,
         )
@@ -188,7 +188,7 @@ private fun BoxScope.BubbleBody(
                 Item(fan(reach, i, pens), 40.dp, chosen, BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
                     val art = BarArt.of(icon, penColor(kind), BarContent, false)
                     if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(23.dp))
-                    else InkIcon(icon, name, Modifier.size(23.dp), ink = penColor(kind), tint = BarContent)
+                    else InkIcon(icon, name, Modifier.size(23.dp), ink = if (Ui.mono) null else penColor(kind), tint = BarContent)
                 }
             }
             extras.forEachIndexed { i, id ->
@@ -225,7 +225,7 @@ private fun BoxScope.BubbleBody(
     Box(
         Modifier.align(Alignment.TopStart)
             .absoluteOffset { IntOffset(pos.x.roundToInt() - half.roundToPx(), pos.y.roundToInt() - half.roundToPx()) }
-            .size(half * 2).shadow(3.dp, CircleShape).background(BarColor, CircleShape).border(1.dp, BarContent.copy(alpha = 0.12f), CircleShape)
+            .size(half * 2)
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
                 var total = Offset.Zero
@@ -263,7 +263,7 @@ private fun BoxScope.BubbleBody(
         Alignment.Center,
     ) {
         // a dot of the pen's own colour, growing with the thickness of its line
-        val dot = sizeDot(width, 18f, 40f).dp
+        val dot = sizeDot(width, 30f, 44f).dp
         Box(Modifier.size(dot).background(color, CircleShape).border(1.dp, BarContent.copy(alpha = 0.18f), CircleShape))
         if (mode != 2) {
             val icon = if (erasing) Icons.eraser else tools.firstOrNull { it.first == tool }?.second

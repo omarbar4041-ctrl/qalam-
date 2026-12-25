@@ -19,11 +19,14 @@ object BarArt {
     private val Green = Color(0xFF9CD67A)
     private val cache = HashMap<String, ImageVector>()
 
-    private class Art(private val b: ImageVector.Builder) {
+    /** [plain]: draw everything as thin lines of this one colour. */
+    private class Art(private val b: ImageVector.Builder, private val plain: Color? = null) {
         fun fill(color: Color, path: String) {
-            b.addPath(addPathNodes(path), fill = SolidColor(color))
+            if (plain != null) line(color, path, 1.5f)
+            else b.addPath(addPathNodes(path), fill = SolidColor(color))
         }
-        fun line(color: Color, path: String, width: Float = 1.8f) {
+        fun line(wanted: Color, path: String, width: Float = 1.8f) {
+            val color = plain ?: wanted
             b.addPath(addPathNodes(path), stroke = SolidColor(color), strokeLineWidth = width,
                 strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
         }
@@ -35,15 +38,15 @@ object BarArt {
         fill(Orange, "M7.6 13.5 L9 8.5 L15 8.5 L16.4 13.5 Z")
     }
 
-    private fun art(key: String, draw: Art.() -> Unit) = cache.getOrPut(key) {
-        ImageVector.Builder(key, 24.dp, 24.dp, 24f, 24f).also { Art(it).draw() }.build()
+    private fun art(key: String, plain: Color? = null, draw: Art.() -> Unit) = cache.getOrPut("$key|${plain?.toArgb()}") {
+        ImageVector.Builder(key, 24.dp, 24.dp, 24f, 24f).also { Art(it, plain).draw() }.build()
     }
 
     /** The pictures inside the little strips that open beside a tool, all in the same hand. */
     fun small(id: String, line: Color, on: Boolean): ImageVector {
         val ink = if (on) Color.White else line
         val blue = if (on) Color.White else Color(0xFF3B7CF6)
-        return art("s|$id|${line.toArgb()}|$on") {
+        return art("s|$id|${line.toArgb()}|$on", if (!Ui.mono) null else if (on) Color.White else Color(0xFF111111)) {
             when (id) {
                 "eraser" -> { fill(Color(0xFFE3E5EC), "M7 3 L17 3 L17 9 L7 9 Z"); fill(Sun, "M6 9 L18 9 L18 21 L6 21 Z"); fill(Orange, "M9.5 9 L14.5 9 L14.5 21 L9.5 21 Z") }
                 "eraseArea" -> { line(blue, "M12 3 L12.1 3 M17 4.5 L17.1 4.5 M20.5 9 L20.6 9 M7 4.5 L7.1 4.5 M3.5 9 L3.6 9 M3.5 14.5 L3.6 14.5 M7 19 L7.1 19 M12 21 L12.1 21", 2.2f); fill(Sun, "M13 11 L21 11 L21 20 L13 20 Z") }
@@ -79,6 +82,8 @@ object BarArt {
 
     /** The picture for [icon], or null to keep the plain one. [ink] is the pen's colour, [line] the grey of this theme. */
     fun of(icon: ImageVector, ink: Color?, line: Color, on: Boolean): ImageVector? {
+        // the plain black style keeps the line icons
+        if (Ui.mono) return null
         val body = ink?.copy(alpha = 1f) ?: Sun
         val tip = ink?.copy(alpha = 1f) ?: Color(0xFF3D4460)
         // a white rim, seen around the chosen tool's blue square
@@ -141,6 +146,10 @@ object BarArt {
             "finger" -> art(key) {
                 line(if (on) Color.White else line,
                     "M7.5 13 L7.5 6.5 C7.5 4.8 10 4.8 10 6.5 L10 11 M10 6 L10 4 C10 2.3 12.7 2.3 12.7 4 L12.7 11 M12.7 5 C12.7 3.4 15.4 3.4 15.4 5 L15.4 11.5 M15.4 7.5 C15.4 5.8 18.2 5.8 18.2 7.5 L18.2 14.5 C18.2 19 15.8 21.5 12.3 21.5 C9.3 21.5 7.8 20 6 17 L3.8 13.2 C3 11.6 5 10.6 6.2 12 L7.5 13.8", 1.7f)
+            }
+            "tidy" -> art(key) {
+                fill(Pale, "M5 3 L14 3 L19 8 L19 21 L5 21 Z"); fill(Sun, "M7 6 L12 6 L12 9 L7 9 Z")
+                line(Indigo, "M8 14 L11 17 L16 11", 2.4f)
             }
             "settings" -> art(key) { line(if (on) Color.White else Indigo, "M4 7 L20 7 M4 17 L20 17", 2.4f); fill(Sun, "M9 4 C13 4 13 10 9 10 C5 10 5 4 9 4 Z"); fill(Orange, "M15 14 C19 14 19 20 15 20 C11 20 11 14 15 14 Z") }
             "lasso" -> art(key) { line(if (on) Color.White else line, "M6 4 L20 11 L13.5 13 L11 20 Z", 2f) }

@@ -48,7 +48,7 @@ object Handwriting {
     }
 
     /** Strokes that share the same height belong to one line; lines are read from the top down. */
-    private fun lines(strokes: List<Stroke>): List<List<Stroke>> {
+    fun lines(strokes: List<Stroke>): List<List<Stroke>> {
         val tall = strokes.map { it.bounds.bottom - it.bounds.top }.sorted()
         // the usual letter height, so dots and marks join their line
         val usual = tall.getOrElse(tall.size * 3 / 4) { 20f }.coerceAtLeast(12f)
