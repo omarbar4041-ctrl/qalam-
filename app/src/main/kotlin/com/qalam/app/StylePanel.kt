@@ -15,27 +15,23 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
+val STYLE_COLORS = listOf(0xFFE53935, 0xFF1E63E9, 0xFF12A150, 0xFFF57C00, 0xFF8E24AA, 0xFF111111).map { it.toInt() }
 private val STYLE_WIDTHS = listOf(2f, 4f, 7f, 11f)
 
 /** The colour and thickness the "A" button gives to writing. */
 @Composable
-fun StylePanel(modifier: Modifier, colors: List<Int>, more: () -> Unit, color: Int, width: Float, setColor: (Int) -> Unit, setWidth: (Float) -> Unit, close: () -> Unit) = Column(
+fun StylePanel(modifier: Modifier, color: Int, width: Float, setColor: (Int) -> Unit, setWidth: (Float) -> Unit, close: () -> Unit) = Column(
     modifier.padding(horizontal = 62.dp, vertical = 62.dp).panel(RoundedCornerShape(18.dp), BarColor, 6).padding(10.dp),
     Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        colors.takeLast(6).forEachIndexed { i, c ->
+        STYLE_COLORS.forEachIndexed { i, c ->
             Box(
                 Modifier.size(30.dp).clip(CircleShape).border(2.dp, if (c == color) Color(c) else Color.Transparent, CircleShape)
                     .clickable { setColor(c) }.padding(5.dp).background(Color(c), CircleShape)
                     .semantics { contentDescription = "لون ${i + 1}" },
             )
         }
-        Box(
-            Modifier.size(30.dp).clip(CircleShape).background(BarContent.copy(alpha = 0.08f)).clickable(onClick = more)
-                .semantics { contentDescription = "أضف لون" },
-            Alignment.Center,
-        ) { androidx.compose.material3.Text("+", color = BarContent) }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         STYLE_WIDTHS.forEachIndexed { i, w ->

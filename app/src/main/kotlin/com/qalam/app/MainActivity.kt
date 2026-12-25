@@ -70,10 +70,16 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("qalam", MODE_PRIVATE).let {
             if (!it.getBoolean("look95", false)) it.edit().putBoolean("look95", true).putInt("barSide", 3).remove("barOrder").remove("classic").apply()
             if (!it.getBoolean("look97", false)) it.edit().putBoolean("look97", true).remove("barOrder").apply()
-            // the long rows of colours of earlier versions give way to blue, black and red
-            if (!it.getBoolean("colors3", false)) {
-                val edit = it.edit().putBoolean("colors3", true)
-                it.all.keys.filter { k -> k == "colors" || (k.startsWith("colors_") && k != "colors_HIGHLIGHTER") }.forEach { k -> edit.remove(k) }
+            // version 0.98 cut the colours down to three; bring back the old row, with the added colours it still remembers
+            if (it.getBoolean("colors3", false) && !it.getBoolean("colorsBack", false)) {
+                val pens = it.all.keys.filter { k -> k == "colors" || (k.startsWith("colors_") && k != "colors_HIGHLIGHTER") }
+                val since = pens.flatMap { k -> it.getString(k, "").orEmpty().split(',') }
+                val recent = it.getString("recentColors", "").orEmpty().split(',')
+                val favourites = it.getString("favPens", "").orEmpty().split(',').map { f -> f.split(':') }
+                    .filter { p -> p.size == 3 && p[0] != "HIGHLIGHTER" }.map { p -> p[1] }
+                val edit = it.edit().putBoolean("colorsBack", true)
+                pens.forEach { k -> edit.remove(k) }
+                edit.putString("colors", oldPenColors((since + favourites + recent).mapNotNull { c -> c.toIntOrNull() }).joinToString(","))
                 edit.apply()
             }
         }
@@ -371,9 +377,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var shapeGroup by remember { mutableIntStateOf(0) }
     var tableOpen by remember { mutableStateOf(false) }
     var tableStyle by remember { mutableIntStateOf(prefs.getInt("tableStyle", 1)) }
-    var stylePicking by remember { mutableStateOf(false) }
-    var styleColor by remember { mutableIntStateOf(prefs.getInt("styleColor", 0xFFBC0A14.toInt())) }
-    if (stylePicking) ColorDialog(myColors, Color(styleColor), Tool.BALLPOINT, { stylePicking = false }) { styleColor = it.toArgb() }
+    var styleColor by remember { mutableIntStateOf(prefs.getInt("styleColor", STYLE_COLORS[0])) }
     var styleWidth by remember { mutableFloatStateOf(prefs.getFloat("styleWidth", 4f)) }
     var styleOpen by remember { mutableStateOf(false) }
     LaunchedEffect(styleColor, styleWidth) { prefs.edit().putInt("styleColor", styleColor).putFloat("styleWidth", styleWidth).apply() }
@@ -1126,7 +1130,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     3 -> AbsoluteAlignment.CenterRight
                     else -> Alignment.TopCenter
                 }),
-                myColors.listFor(Tool.BALLPOINT), { stylePicking = true }, styleColor, styleWidth, { styleColor = it }, { styleWidth = it }, { styleOpen = false },
+                styleColor, styleWidth, { styleColor = it }, { styleWidth = it }, { styleOpen = false },
             )
             if (tableOpen && fly != null && special == Special.SHAPE && shapeGroup == GROUP_TABLE && !presenting && !quiet) TablePicker(
                 // beside the strip, on the side the bar stands

@@ -59,11 +59,15 @@ private val newHighlighterColors = mapOf(
     0xFF40C4FF to 0xFF7FD3F7, 0xFFEA80FC to 0xFFD3A6F5, 0xFFB2FF59 to 0xFFB5EC74,
 ).entries.associate { it.key.toInt() to it.value.toInt() }
 
+/** The full row of pen colours, followed by the person's own; highlighter shades are left out. */
+fun oldPenColors(own: List<Int>) = (defaults + own.map { vivid(it) }.filter { it !in highlighterDefaults }).distinct()
+
 fun vivid(color: Int, highlighter: Boolean = false) =
     (if (highlighter) newHighlighterColors else newPenColors)[color] ?: color
 
-/** The three basic pen colours: blue, black and red. More are added with the colour window. */
-private val defaults = listOf(0xFF0A5BD3, 0xFF1A1A1A, 0xFFBC0A14).map { it.toInt() }
+private val defaults = listOf(
+    0xFFBC0A14, 0xFF1A1A1A, 0xFF0A5BD3, 0xFFE53935, 0xFF1E8E3E, 0xFFF5B400, 0xFFF57C00, 0xFF7B1FA2, 0xFFFFFFFF,
+).map { it.toInt() }
 
 private val highlighterDefaults = listOf(
     0xFFFFE45C, 0xFF8FE9C0, 0xFFFF9EC4, 0xFFFFB866, 0xFF7FD3F7, 0xFFD3A6F5, 0xFFB5EC74,
