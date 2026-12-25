@@ -326,7 +326,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         color = it
         erasing = false
     }
-    if (stylePicking) ColorDialog(myColors, Color(styleColor), Tool.BALLPOINT, { stylePicking = false }) { styleColor = it.toArgb() }
     // these settings are remembered between launches
     var scribble by remember { mutableStateOf(prefs.getBoolean("scribble", true)) }
     var hand by remember { mutableStateOf(prefs.getBoolean("hand", true)) }
@@ -374,6 +373,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var tableStyle by remember { mutableIntStateOf(prefs.getInt("tableStyle", 1)) }
     var stylePicking by remember { mutableStateOf(false) }
     var styleColor by remember { mutableIntStateOf(prefs.getInt("styleColor", 0xFFBC0A14.toInt())) }
+    if (stylePicking) ColorDialog(myColors, Color(styleColor), Tool.BALLPOINT, { stylePicking = false }) { styleColor = it.toArgb() }
     var styleWidth by remember { mutableFloatStateOf(prefs.getFloat("styleWidth", 4f)) }
     var styleOpen by remember { mutableStateOf(false) }
     LaunchedEffect(styleColor, styleWidth) { prefs.edit().putInt("styleColor", styleColor).putFloat("styleWidth", styleWidth).apply() }
