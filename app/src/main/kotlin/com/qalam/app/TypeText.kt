@@ -74,15 +74,15 @@ fun TypeBar(tool: Tool, color: Color, placed: Int, add: (String) -> Unit, close:
         shadowElevation = 10.dp,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
-            Text(if (placed > 0) "المكان اتحدد ✓ اكتب واضغط «ضيف»" else "اضغط على الصفحة في المكان اللي عايز تكتب فيه، أو اكتب على طول في النص",
+            Text(if (placed > 0) L("المكان اتحدد ✓ اكتب واضغط «ضيف»") else L("اضغط على الصفحة في المكان اللي عايز تكتب فيه، أو اكتب على طول في النص"),
                 style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     text, { text = it }, Modifier.weight(1f).focusRequester(focus), maxLines = 4,
                     textStyle = TextStyle(color = color, fontSize = 22.sp, fontFamily = FontFamily(TextFonts.face(tool))),
                 )
-                TextButton(enabled = text.isNotBlank(), onClick = { add(text.trim()); text = "" }) { Text("ضيف") }
-                TextButton(onClick = close) { Text("إغلاق") }
+                TextButton(enabled = text.isNotBlank(), onClick = { add(text.trim()); text = "" }) { Text(L("ضيف")) }
+                TextButton(onClick = close) { Text(L("إغلاق")) }
             }
         }
     }

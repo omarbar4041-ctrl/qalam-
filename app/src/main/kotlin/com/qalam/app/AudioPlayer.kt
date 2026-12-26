@@ -74,7 +74,7 @@ fun BoxScope.AudioPlayer(files: List<File>) {
     }
 
     if (!open) {
-        FilledTonalButton({ open = true }, Modifier.align(Alignment.BottomStart).padding(12.dp)) { Text(if (playing) "🎧 ▶" else "🎧 صوت") }
+        FilledTonalButton({ open = true }, Modifier.align(Alignment.BottomStart).padding(12.dp)) { Text(if (playing) "🎧 ▶" else L("🎧 صوت")) }
         return
     }
     Surface(
@@ -83,9 +83,9 @@ fun BoxScope.AudioPlayer(files: List<File>) {
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (failed) "تعذر تشغيل الصوت" else "${clock(position)} / ${clock(length)}", Modifier.weight(1f))
-                if (files.size > 1) TextButton({ which = (which + 1) % files.size }) { Text("ملف ${which + 1} من ${files.size}", color = BarContent) }
-                TextButton({ open = false }) { Text("إخفاء", color = BarContent) }
+                Text(if (failed) L("تعذر تشغيل الصوت") else "${clock(position)} / ${clock(length)}", Modifier.weight(1f))
+                if (files.size > 1) TextButton({ which = (which + 1) % files.size }) { Text(L("ملف ${which + 1} من ${files.size}", "File ${which + 1} of ${files.size}"), color = BarContent) }
+                TextButton({ open = false }) { Text(L("إخفاء"), color = BarContent) }
             }
             Slider(
                 position.toFloat(), { position = it.toInt(); dragging = true },

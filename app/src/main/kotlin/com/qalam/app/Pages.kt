@@ -62,12 +62,12 @@ fun BoxScope.PagesBar(library: Library, notebook: Notebook, current: Int, pick: 
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("الصفحات", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                TextButton(onClick = delete, enabled = notebook.pages.size > 1) { Text("حذف الصفحة", color = if (notebook.pages.size > 1) Color(0xFFD32F2F) else Color.Unspecified) }
-                TextButton(onClick = { asking = true }) { Text("اذهب لرقم صفحة") }
-                TextButton(onClick = { move(current - 1) }, enabled = current > 0) { Text("قدّم الصفحة") }
-                TextButton(onClick = { move(current + 1) }, enabled = current < notebook.pages.lastIndex) { Text("أخّر الصفحة") }
-                TextButton(onClick = close) { Text("إغلاق") }
+                Text(L("الصفحات"), Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                TextButton(onClick = delete, enabled = notebook.pages.size > 1) { Text(L("حذف الصفحة"), color = if (notebook.pages.size > 1) Color(0xFFD32F2F) else Color.Unspecified) }
+                TextButton(onClick = { asking = true }) { Text(L("اذهب لرقم صفحة")) }
+                TextButton(onClick = { move(current - 1) }, enabled = current > 0) { Text(L("قدّم الصفحة")) }
+                TextButton(onClick = { move(current + 1) }, enabled = current < notebook.pages.lastIndex) { Text(L("أخّر الصفحة")) }
+                TextButton(onClick = close) { Text(L("إغلاق")) }
             }
             LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 itemsIndexed(notebook.pages, key = { _, p -> p.id }) { i, info ->
@@ -95,19 +95,19 @@ private fun PageNumberDialog(count: Int, dismiss: () -> Unit, go: (Int) -> Unit)
     fun submit() { number?.let { dismiss(); go(it - 1) } }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("اذهب إلى صفحة") },
+        title = { Text(L("اذهب إلى صفحة")) },
         text = {
             OutlinedTextField(
                 text, { new -> text = new.mapNotNull { it.digitToIntOrNull() }.joinToString("").take(5) },
                 Modifier.focusRequester(focus), singleLine = true,
-                label = { Text("رقم من 1 إلى $count") },
+                label = { Text(L("رقم من 1 إلى $count", "A number from 1 to $count")) },
                 isError = text.isNotEmpty() && number == null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { submit() }),
             )
             LaunchedEffect(Unit) { focus.requestFocus() }
         },
-        confirmButton = { TextButton({ submit() }, enabled = number != null) { Text("اذهب") } },
-        dismissButton = { TextButton(dismiss) { Text("إلغاء") } },
+        confirmButton = { TextButton({ submit() }, enabled = number != null) { Text(L("اذهب")) } },
+        dismissButton = { TextButton(dismiss) { Text(L("إلغاء")) } },
     )
 }

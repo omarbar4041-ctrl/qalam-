@@ -42,8 +42,8 @@ private val paperNames = mapOf(
 fun Confirm(text: String, dismiss: () -> Unit, action: () -> Unit) = AlertDialog(
     onDismissRequest = dismiss,
     text = { Text(text) },
-    confirmButton = { TextButton(onClick = { dismiss(); action() }) { Text("حذف") } },
-    dismissButton = { TextButton(onClick = dismiss) { Text("إلغاء") } },
+    confirmButton = { TextButton(onClick = { dismiss(); action() }) { Text(L("حذف")) } },
+    dismissButton = { TextButton(onClick = dismiss) { Text(L("إلغاء")) } },
 )
 
 /** Asks where to save, then writes on the IO thread (after any pending strokes). */
@@ -57,7 +57,7 @@ fun rememberExporter(mime: String, write: (OutputStream) -> Unit): (String) -> U
         io.execute {
             val result = runCatching { context.contentResolver.openOutputStream(uri)!!.use(job) }
             context.mainExecutor.execute {
-                val text = result.fold({ "تم التصدير" }, { "فشل التصدير: ${it.message}" })
+                val text = result.fold({ L("تم التصدير") }, { L("فشل التصدير: ${it.message}", "Export failed: ${it.message}") })
                 Toast.makeText(context, text, Toast.LENGTH_LONG).show()
             }
         }
@@ -115,7 +115,7 @@ private fun AppBody() {
             // carry over the single page saved by version 0.1
             val old = File(context.filesDir, "page1.qlm")
             if (old.exists()) {
-                val n = library.create("صفحتي الأولى", "", Paper.WHITE)
+                val n = library.create(L("صفحتي الأولى"), "", Paper.WHITE)
                 old.renameTo(library.journalFile(n.id, 1))
             }
         }
@@ -143,7 +143,7 @@ private fun AppBody() {
             runCatching { openFile(app, library, uri) }
         }
         result.onSuccess { open = null; Preload.ready.clear(); loading = it }
-            .onFailure { Toast.makeText(app, "تعذر فتح الملف: ${it.message}", Toast.LENGTH_LONG).show() }
+            .onFailure { Toast.makeText(app, L("تعذر فتح الملف: ${it.message}", "Could not open the file: ${it.message}"), Toast.LENGTH_LONG).show() }
         Incoming.pdf = null
     }
     val current = open
@@ -190,9 +190,9 @@ private fun openFile(
             ?: (extension.takeIf { it in audioNames } ?: (if (type.startsWith("audio/")) "m4a" else null))
         if (!pdf && sound == null) require(
             type in listOf("text/html", "application/xhtml+xml") || extension in listOf("html", "htm", "xhtml"),
-        ) { "الصيغة دي مش مدعومة" }
+        ) { L("الصيغة دي مش مدعومة") }
         val called = title.ifBlank {
-            name?.replace(Regex("\\.(pdf|html|htm|xhtml|${audioNames.joinToString("|")})$", RegexOption.IGNORE_CASE), "")?.ifBlank { null } ?: "ملف"
+            name?.replace(Regex("\\.(pdf|html|htm|xhtml|${audioNames.joinToString("|")})$", RegexOption.IGNORE_CASE), "")?.ifBlank { null } ?: L("ملف")
         }
         if (sound != null) {
             // a sound file becomes a notebook for writing while listening
@@ -245,7 +245,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
             context.mainExecutor.execute {
                 // the file opens at once, as soon as it is chosen
                 result.onSuccess { version++; onOpen(it) }
-                    .onFailure { Toast.makeText(context, "تعذر استيراد الملف: ${it.message}", Toast.LENGTH_LONG).show() }
+                    .onFailure { Toast.makeText(context, L("تعذر استيراد الملف: ${it.message}", "Could not import the file: ${it.message}"), Toast.LENGTH_LONG).show() }
             }
         }
     }
@@ -261,7 +261,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
             }
             context.mainExecutor.execute {
                 version++
-                val text = result.fold({ "تمت استعادة $it دفتر" }, { "تعذرت الاستعادة: ${it.message}" })
+                val text = result.fold({ L("تمت استعادة $it دفتر", "Restored $it notebooks") }, { L("تعذرت الاستعادة: ${it.message}", "Restore failed: ${it.message}") })
                 Toast.makeText(context, text, Toast.LENGTH_LONG).show()
             }
         }
@@ -310,7 +310,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                     Row(Modifier.padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "قلم",
+                                L("قلم"),
                                 style = androidx.compose.ui.text.TextStyle(
                                     brush = androidx.compose.ui.graphics.Brush.linearGradient(
                                         if (look.style == Style.GLASS) listOf(Color.White, Color.White) else listOf(palette.a, palette.b),
@@ -319,24 +319,24 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                                 ),
                             )
                             Text(
-                                "${notebooks.size} دفتر · ${notebooks.sumOf { it.pages.size }} صفحة",
+                                L("${notebooks.size} دفتر · ${notebooks.sumOf { it.pages.size }} صفحة", "${notebooks.size} notebooks · ${notebooks.sumOf { it.pages.size }} pages"),
                                 color = palette.ink.copy(alpha = 0.75f), fontFamily = look.font,
                             )
                         }
-                        FilledTonalButton(onClick = { importPdf.launch(fileTypes) }, Modifier.padding(end = 8.dp)) { Text("إضافة ملف") }
+                        FilledTonalButton(onClick = { importPdf.launch(fileTypes) }, Modifier.padding(end = 8.dp)) { Text(L("إضافة ملف")) }
                         Box(
                             Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                 .background(palette.ink.copy(alpha = 0.10f)).clickable { settings = true },
                             Alignment.Center,
-                        ) { Icon(Icons.settings, "الإعدادات", Modifier.size(26.dp)) }
+                        ) { Icon(Icons.settings, L("الإعدادات"), Modifier.size(26.dp)) }
                     }
                     OutlinedTextField(
                         query, { query = it }, Modifier.fillMaxWidth().padding(top = 18.dp),
-                        placeholder = { Text("ابحث في دفاترك") }, singleLine = true,
+                        placeholder = { Text(L("ابحث في دفاترك")) }, singleLine = true,
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(look.corner.coerceAtMost(30).dp),
                     )
                     Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(8.dp)) {
-                        listOf("الكل", "PDF", "الملاحظات", "تفاعلي").forEachIndexed { i, name ->
+                        listOf(L("الكل"), "PDF", L("الملاحظات"), L("تفاعلي")).forEachIndexed { i, name ->
                             val on = kind == i
                             val count = notebooks.count { belongs(it, i) }
                             Text(
@@ -351,7 +351,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                     }
                     Row(Modifier.padding(vertical = 10.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                         if (folders.isNotEmpty()) {
-                            FilterChip(group == null, { group = null }, { Text("كل المجلدات") })
+                            FilterChip(group == null, { group = null }, { Text(L("كل المجلدات")) })
                             folders.forEach { f -> FilterChip(group == f, { group = f }, { Text(f) }) }
                         }
                     }
@@ -369,7 +369,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                         }
                         // a new notebook is not a PDF, so the PDF tab offers adding a file instead
                         item {
-                            NewCard(look, palette, asList, if (kind == 1) "إضافة ملف PDF" else if (kind == 3) "إضافة ملف HTML" else "دفتر جديد") {
+                            NewCard(look, palette, asList, if (kind == 1) L("إضافة ملف PDF") else if (kind == 3) L("إضافة ملف HTML") else L("دفتر جديد")) {
                                 if (kind == 1 || kind == 3) importPdf.launch(fileTypes) else creating = true
                             }
                         }
@@ -394,50 +394,50 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
         ) { settings = false }
         if (creating) AlertDialog(
             onDismissRequest = { creating = false },
-            title = { Text("دفتر جديد") },
+            title = { Text(L("دفتر جديد")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, label = { Text("اسم الدفتر") }, singleLine = true)
-                    OutlinedTextField(folder, { folder = it }, label = { Text("المجلد (الصف أو الفرع)") }, singleLine = true)
+                    OutlinedTextField(title, { title = it }, label = { Text(L("اسم الدفتر")) }, singleLine = true)
+                    OutlinedTextField(folder, { folder = it }, label = { Text(L("المجلد (الصف أو الفرع)")) }, singleLine = true)
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                        paperNames.forEach { (p, name) -> FilterChip(paper == p, { paper = p }, { Text(name) }) }
+                        paperNames.forEach { (p, name) -> FilterChip(paper == p, { paper = p }, { Text(L(name)) }) }
                     }
-                    Text("لون الورق")
+                    Text(L("لون الورق"))
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                         Tints.names.forEachIndexed { i, name ->
-                            FilterChip(tint == i, { tint = i; library.newTint = i; prefs.edit().putInt("newTint", i).apply() }, { Text(name) })
+                            FilterChip(tint == i, { tint = i; library.newTint = i; prefs.edit().putInt("newTint", i).apply() }, { Text(L(name)) })
                         }
                     }
                     OutlinedButton(onClick = { creating = false; importPdf.launch(fileTypes) }) {
-                        Text("أو استيراد PDF / HTML")
+                        Text(L("أو استيراد PDF / HTML"))
                     }
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     creating = false
-                    onOpen(library.create(title.ifBlank { "دفتر جديد" }, folder.trim(), paper))
-                }) { Text("إنشاء") }
+                    onOpen(library.create(title.ifBlank { L("دفتر جديد") }, folder.trim(), paper))
+                }) { Text(L("إنشاء")) }
             },
-            dismissButton = { TextButton(onClick = { creating = false }) { Text("إلغاء") } },
+            dismissButton = { TextButton(onClick = { creating = false }) { Text(L("إلغاء")) } },
         )
         renaming?.let { n ->
             AlertDialog(
                 onDismissRequest = { renaming = null },
-                title = { Text("تسمية الملف") },
-                text = { OutlinedTextField(newName, { newName = it }, label = { Text("الاسم الجديد") }, singleLine = true) },
+                title = { Text(L("تسمية الملف")) },
+                text = { OutlinedTextField(newName, { newName = it }, label = { Text(L("الاسم الجديد")) }, singleLine = true) },
                 confirmButton = {
                     TextButton(onClick = {
                         val target = n
                         renaming = null
                         io.execute { runCatching { library.rename(target, newName) }; context.mainExecutor.execute { version++ } }
-                    }) { Text("حفظ") }
+                    }) { Text(L("حفظ")) }
                 },
-                dismissButton = { TextButton(onClick = { renaming = null }) { Text("إلغاء") } },
+                dismissButton = { TextButton(onClick = { renaming = null }) { Text(L("إلغاء")) } },
             )
         }
         deleting?.let { n ->
-            Confirm("حذف دفتر «${n.title}» نهائياً؟", { deleting = null }) {
+            Confirm(L("حذف دفتر «${n.title}» نهائياً؟", "Delete notebook «${n.title}» permanently?"), { deleting = null }) {
                 library.delete(n.id)
                 version++
             }
@@ -512,10 +512,10 @@ private fun ContinueCard(library: Library, n: Notebook, look: Look, p: Palette, 
     ) {
         CoverBox(image, look, p, Modifier.width(96.dp), library.isHtml(n.id))
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-            Text("تابع من حيث وقفت", color = text.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
+            Text(L("تابع من حيث وقفت"), color = text.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
             Text(n.title, color = text, fontWeight = FontWeight.Black, fontFamily = look.font, maxLines = 2, style = MaterialTheme.typography.headlineSmall)
             Text(
-                android.text.format.DateUtils.getRelativeTimeSpanString(library.modified(n)).toString() + " · ${n.pages.size} صفحة",
+                android.text.format.DateUtils.getRelativeTimeSpanString(library.modified(n)).toString() + L(" · ${n.pages.size} صفحة", " · ${n.pages.size} pages"),
                 color = text.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -546,7 +546,7 @@ private fun NotebookCard(
     val image by rememberCover(library, n)
     val web = library.isHtml(n.id)
     val sound = library.audioFiles(n.id).isNotEmpty()
-    val info = (if (web) "ملف تفاعلي" else "${n.pages.size} صفحة") + (if (sound) " · صوت" else "") + (if (n.isPdf) " · PDF" else "") + (if (n.folder.isNotBlank()) " · ${n.folder}" else "")
+    val info = (if (web) L("ملف تفاعلي") else L("${n.pages.size} صفحة", "${n.pages.size} pages")) + (if (sound) L(" · صوت") else "") + (if (n.isPdf) " · PDF" else "") + (if (n.folder.isNotBlank()) " · ${n.folder}" else "")
     val name: @Composable () -> Unit = {
         Text(n.title, maxLines = 2, fontWeight = FontWeight.Bold, fontFamily = look.font, style = MaterialTheme.typography.titleSmall)
     }
@@ -562,15 +562,15 @@ private fun NotebookCard(
             name()
             if (details) small(Modifier)
         }
-        TextButton(onClick = rename) { Text("تسمية") }
-        TextButton(onClick = delete) { Text("حذف") }
+        TextButton(onClick = rename) { Text(L("تسمية")) }
+        TextButton(onClick = delete) { Text(L("حذف")) }
     } else Column {
         CoverBox(image, look, p, Modifier.fillMaxWidth().clickable(onClick = open), web)
         Box(Modifier.padding(top = 14.dp)) { name() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (details) small(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-            TextButton(onClick = rename) { Text("تسمية") }
-            TextButton(onClick = delete) { Text("حذف") }
+            TextButton(onClick = rename) { Text(L("تسمية")) }
+            TextButton(onClick = delete) { Text(L("حذف")) }
         }
     }
 }
@@ -595,10 +595,12 @@ private fun LibrarySettings(
     fun keepInt(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
     @Composable
     fun Pick(names: List<String>, at: Int, set: (Int) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        names.forEachIndexed { i, name -> FilterChip(at == i, { set(i) }, { Text(name) }) }
+        names.forEachIndexed { i, name -> FilterChip(at == i, { set(i) }, { Text(L(name)) }) }
     }
     SettingsDialog(close) {
-        SectionTitle("التصميم")
+        SectionTitle("اللغة · Language")
+        Pick(listOf("عربي", "English"), if (Lang.english) 1 else 0) { Lang.english = it == 1; keep("english", it == 1) }
+        SectionTitle(L("التصميم"))
         looks.indices.chunked(2).forEach { pair ->
             Row(Modifier.padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
                 pair.forEach { i ->
@@ -613,7 +615,7 @@ private fun LibrarySettings(
                         Alignment.Center,
                     ) {
                         Text(
-                            (if (i == lookAt) "✓ " else "") + l.name,
+                            (if (i == lookAt) "✓ " else "") + L(l.name),
                             Modifier.background(c.a, shape).padding(horizontal = 10.dp, vertical = 4.dp),
                             color = on(c.a), fontWeight = FontWeight.Bold, fontFamily = l.font,
                         )
@@ -621,50 +623,50 @@ private fun LibrarySettings(
                 }
             }
         }
-        SectionTitle("ألوان «${looks[lookAt].name}»")
+        SectionTitle(L("ألوان «${looks[lookAt].name}»", "«${L(looks[lookAt].name)}» colours"))
         looks[lookAt].palettes.forEachIndexed { i, c ->
             Row(Modifier.fillMaxWidth().clickable { setColor(i) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(i == colorAt, { setColor(i) })
-                Text(c.name, Modifier.weight(1f))
+                Text(L(c.name), Modifier.weight(1f))
                 listOf(c.top, c.a, c.b).forEach {
                     Box(Modifier.padding(horizontal = 3.dp).size(26.dp).background(it, androidx.compose.foundation.shape.CircleShape)
                         .border(1.dp, Color.Gray, androidx.compose.foundation.shape.CircleShape))
                 }
             }
         }
-        SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; keep("night", it) }
-        SectionTitle("طريقة العرض")
-        Pick(listOf("شبكة", "قائمة"), if (asList) 1 else 0) { setList(it == 1) }
+        SwitchRow(L("الوضع الليلي"), Ui.night) { Ui.night = it; keep("night", it) }
+        SectionTitle(L("طريقة العرض"))
+        Pick(listOf(L("شبكة"), L("قائمة")), if (asList) 1 else 0) { setList(it == 1) }
         if (!asList) {
-            Text("حجم الغلاف", Modifier.padding(top = 8.dp))
-            Pick(listOf("صغير", "متوسط", "كبير"), coverSize, setCoverSize)
+            Text(L("حجم الغلاف"), Modifier.padding(top = 8.dp))
+            Pick(listOf(L("صغير"), L("متوسط"), L("كبير")), coverSize, setCoverSize)
         }
-        Text("الترتيب", Modifier.padding(top = 8.dp))
-        Pick(listOf("الأحدث", "الاسم", "عدد الصفحات"), sort, setSort)
-        SwitchRow("بطاقة «تابع من حيث وقفت»", showContinue, setContinue)
-        SwitchRow("إظهار عدد الصفحات والمجلد", showDetails, setDetails)
-        SectionTitle("دفاتر وصفحات جديدة")
-        Text("ورق الدفتر الجديد")
-        Pick(paperNames.values.toList(), paperNames.keys.indexOf(paper)) { setPaper(paperNames.keys.elementAt(it)) }
-        Text("لون الورق الجديد (ملمس ورق وليس لوناً سادة)", Modifier.padding(top = 8.dp))
+        Text(L("الترتيب"), Modifier.padding(top = 8.dp))
+        Pick(listOf(L("الأحدث"), L("الاسم"), L("عدد الصفحات")), sort, setSort)
+        SwitchRow(L("بطاقة «تابع من حيث وقفت»"), showContinue, setContinue)
+        SwitchRow(L("إظهار عدد الصفحات والمجلد"), showDetails, setDetails)
+        SectionTitle(L("دفاتر وصفحات جديدة"))
+        Text(L("ورق الدفتر الجديد"))
+        Pick(paperNames.values.map { L(it) }, paperNames.keys.indexOf(paper)) { setPaper(paperNames.keys.elementAt(it)) }
+        Text(L("لون الورق الجديد (ملمس ورق وليس لوناً سادة)"), Modifier.padding(top = 8.dp))
         var tintAt by remember { mutableIntStateOf(library.newTint) }
-        Pick(Tints.names, tintAt) { tintAt = it; library.newTint = it; keepInt("newTint", it) }
-        SwitchRow("صفحات الدفاتر العادية A4 (وإلا لانهائية)", a4) {
+        Pick(Tints.names.map { L(it) }, tintAt) { tintAt = it; library.newTint = it; keepInt("newTint", it) }
+        SwitchRow(L("صفحات الدفاتر العادية A4 (وإلا لانهائية)"), a4) {
             a4 = it
             library.newPageAspect = if (it) 1.4142f else 0f
             keep("a4", it)
         }
-        SwitchRow("صفحات جديدة في ملفات PDF لانهائية (وإلا A4)", pdfEndless) {
+        SwitchRow(L("صفحات جديدة في ملفات PDF لانهائية (وإلا A4)"), pdfEndless) {
             pdfEndless = it
             library.newPdfPageAspect = if (it) 0f else 1.4142f
             keep("pdfInf", it)
         }
-        SectionTitle("عام")
-        SwitchRow("الكتابة بالإصبع", finger) { finger = it; keep("finger", it) }
-        SwitchRow("شعار البداية عند فتح التطبيق", splash) { splash = it; keep("splash", it) }
-        SwitchRow("شريط الكتابة بالتصميم الجديد (كبسولات عايمة)", !Ui.classic) { Ui.classic = !it; keep("classic", !it) }
-        SectionTitle("الذكاء الاصطناعي")
-        ActionRow("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)") { aiSettings = true }
+        SectionTitle(L("عام"))
+        SwitchRow(L("الكتابة بالإصبع"), finger) { finger = it; keep("finger", it) }
+        SwitchRow(L("شعار البداية عند فتح التطبيق"), splash) { splash = it; keep("splash", it) }
+        SwitchRow(L("شريط الكتابة بالتصميم الجديد (كبسولات عايمة)"), !Ui.classic) { Ui.classic = !it; keep("classic", !it) }
+        SectionTitle(L("الذكاء الاصطناعي"))
+        ActionRow(L("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)")) { aiSettings = true }
         AiCommandBox(
             prefs,
             "look: رقم التصميم الكامل:\n" + looks.mapIndexed { i, l -> "  $i = ${l.name} (ألوانه: " + l.palettes.mapIndexed { j, c -> "$j = ${c.name}" }.joinToString("، ") + ")" }.joinToString("\n") +
@@ -684,12 +686,12 @@ private fun LibrarySettings(
             if (o.has("newBar")) { Ui.classic = !o.getBoolean("newBar"); keep("classic", Ui.classic) }
         }
         ScreenRateSection()
-        SectionTitle("التحديثات")
+        SectionTitle(L("التحديثات"))
         val context = LocalContext.current.applicationContext
-        ActionRow("البحث عن تحديثات (نسختك ${versionName(context)})") { close(); checkForUpdate(context) }
-        SectionTitle("النسخ الاحتياطي")
+        ActionRow(L("البحث عن تحديثات (نسختك ${versionName(context)})", "Check for updates (your version ${versionName(context)})")) { close(); checkForUpdate(context) }
+        SectionTitle(L("النسخ الاحتياطي"))
         // the system file picker can save to Google Drive when it is installed
-        ActionRow("عمل نسخة احتياطية") { close(); backup() }
-        ActionRow("استعادة نسخة") { close(); restore() }
+        ActionRow(L("عمل نسخة احتياطية")) { close(); backup() }
+        ActionRow(L("استعادة نسخة")) { close(); restore() }
     }
 }

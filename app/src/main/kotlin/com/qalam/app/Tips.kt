@@ -155,15 +155,15 @@ fun TipsDialog(tips: TipSettings, close: () -> Unit) {
         }
         val (measure, ends, right) = results.maxWith(compareBy<Triple<Int, Pair<Float, Float>, Int>> { it.third }
             .thenBy { if (it.third > 0) abs(ln(it.second.second / it.second.first)) else 0f })
-        val numbers = results.joinToString(" | ") { "${"%.1f".format(it.second.first)} و ${"%.1f".format(it.second.second)} (${it.third}/${TOUCHES * 2})" }
+        val numbers = results.joinToString(" | ") { L("${"%.1f".format(it.second.first)} و ${"%.1f".format(it.second.second)} (${it.third}/${TOUCHES * 2})", "${"%.1f".format(it.second.first)} and ${"%.1f".format(it.second.second)} (${it.third}/${TOUCHES * 2})") }
         learning = false
         if (right >= TOUCHES * 2 * 17 / 20) {
             tips.learn(ends.first, ends.second, measure)
-            message = "تم التعرف على السنّين: $right من ${TOUCHES * 2} لمسة اتفرقت صح."
+            message = L("تم التعرف على السنّين: $right من ${TOUCHES * 2} لمسة اتفرقت صح.", "Two tips recognized: $right of ${TOUCHES * 2} touches were told apart correctly.")
         } else {
             tips.on = false
-            message = "شاشة الجهاز ده بتدّي نفس الأرقام للسنّين، فمفيش طريقة يتفرقوا بيها لوحدهم. " +
-                "استخدم «زر التبديل السريع» تحت: ضغطة واحدة تنقلك من قلم السنّ للتاني.\n$numbers"
+            message = L("شاشة الجهاز ده بتدّي نفس الأرقام للسنّين، فمفيش طريقة يتفرقوا بيها لوحدهم. ") +
+                L("استخدم «زر التبديل السريع» تحت: ضغطة واحدة تنقلك من قلم السنّ للتاني.\n$numbers", "Use the «quick switch button» below: one press moves you from one tip's pen to the other.\n$numbers")
         }
     }
     fun touched(values: FloatArray) {
@@ -173,14 +173,14 @@ fun TipsDialog(tips: TipSettings, close: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = close,
-        confirmButton = { TextButton(onClick = close) { Text("تم") } },
-        title = { Text("القلم ذو السنّين") },
+        confirmButton = { TextButton(onClick = close) { Text(L("تم")) } },
+        title = { Text(L("القلم ذو السنّين")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState(), enabled = !learning), Arrangement.spacedBy(10.dp)) {
                 if (learning) {
                     val thinStep = thinTouches.size < TOUCHES
                     val done = if (thinStep) thinTouches.size else thickTouches.size
-                    Text("اكتب شرطة صغيرة في المربع بالسنّ ${if (thinStep) "الرفيع" else "الغليظ"} كما تكتب عادة ($done من $TOUCHES)")
+                    Text(L("اكتب شرطة صغيرة في المربع بالسنّ ${if (thinStep) "الرفيع" else "الغليظ"} كما تكتب عادة ($done من $TOUCHES)", "Write a small dash in the box with the ${if (thinStep) "thin" else "thick"} tip as you normally write ($done of $TOUCHES)"))
                     Box(
                         Modifier.fillMaxWidth().height(220.dp)
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
@@ -195,13 +195,13 @@ fun TipsDialog(tips: TipSettings, close: () -> Unit) {
                     )
                 } else {
                     Button(onClick = { thinTouches.clear(); thickTouches.clear(); message = null; learning = true }) {
-                        Text(if (tips.thin > 0f) "أعد تعريف السنّين" else "ابدأ تعريف السنّين")
+                        Text(if (tips.thin > 0f) L("أعد تعريف السنّين") else L("ابدأ تعريف السنّين"))
                     }
                     message?.let { Text(it) }
-                    if (tips.thin > 0f) SwitchRow("تشغيل (كل لمسة بإصبع واحد تكتب، وإصبعان للتحريك)", tips.on) { tips.on = it }
-                    SwitchRow("زر التبديل السريع على الصفحة", tips.switchButton) { tips.switchButton = it }
+                    if (tips.thin > 0f) SwitchRow(L("تشغيل (كل لمسة بإصبع واحد تكتب، وإصبعان للتحريك)"), tips.on) { tips.on = it }
+                    SwitchRow(L("زر التبديل السريع على الصفحة"), tips.switchButton) { tips.switchButton = it }
                     if (tips.thin > 0f || tips.switchButton) {
-                        listOf("السنّ الرفيع", "السنّ الغليظ").forEachIndexed { i, name -> TipChoice(name, tips.use(i)) { tips.set(i, it) } }
+                        listOf(L("السنّ الرفيع"), L("السنّ الغليظ")).forEachIndexed { i, name -> TipChoice(name, tips.use(i)) { tips.set(i, it) } }
                     }
                 }
             }
@@ -212,7 +212,7 @@ fun TipsDialog(tips: TipSettings, close: () -> Unit) {
 @Composable
 private fun TipChoice(name: String, use: TipUse, choose: (TipUse) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(name, style = MaterialTheme.typography.titleSmall)
-    listOf(Tool.TEACHER to "قلم سائل", Tool.BALLPOINT to "جاف", Tool.HIGHLIGHTER to "هايلايتر", null to "ممحاة")
+    listOf(Tool.TEACHER to L("قلم سائل"), Tool.BALLPOINT to L("جاف"), Tool.HIGHLIGHTER to L("هايلايتر"), null to L("ممحاة"))
         .chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { (tool, label) ->

@@ -42,7 +42,7 @@ class RecordService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             START -> runCatching { start(intent) }.onFailure {
-                toast("تعذر بدء التسجيل: ${it.message}")
+                toast(L("تعذر بدء التسجيل: ${it.message}", "Could not start recording: ${it.message}"))
                 finish(keep = false)
             }
             PAUSE -> if (state == RecordState.RECORDING) { recorder?.pause(); chapters?.pause(now()); state = RecordState.PAUSED }
@@ -56,14 +56,14 @@ class RecordService : Service() {
     private fun start(intent: Intent) {
         if (recorder != null) return
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel("record", "التسجيل", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel("record", L("التسجيل"), NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(
             this, 0, Intent(this, RecordService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = Notification.Builder(this, "record")
             .setSmallIcon(android.R.drawable.presence_video_online)
-            .setContentTitle("قلم يسجل الشاشة")
-            .addAction(Notification.Action.Builder(null, "إيقاف", stop).build())
+            .setContentTitle(L("قلم يسجل الشاشة"))
+            .addAction(Notification.Action.Builder(null, L("إيقاف"), stop).build())
             .build()
         // the foreground service must be running before the projection is requested
         if (Build.VERSION.SDK_INT >= 30) {
@@ -135,7 +135,7 @@ class RecordService : Service() {
         if (target != null) {
             if (saved) {
                 contentResolver.update(target, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-                toast("تم حفظ الفيديو في Movies/Qalam")
+                toast(L("تم حفظ الفيديو في Movies/Qalam"))
                 saveChapters()
             } else contentResolver.delete(target, null, null)
         }
@@ -157,7 +157,7 @@ class RecordService : Service() {
             }
             val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
             contentResolver.openOutputStream(target)!!.use { it.write(text.toByteArray()) }
-        }.onFailure { toast("تعذر حفظ فهرس الفيديو") }
+        }.onFailure { toast(L("تعذر حفظ فهرس الفيديو")) }
     }
 
     override fun onDestroy() {
@@ -204,7 +204,7 @@ fun RecordButtons() {
     }
     fun ask() = capture.launch(activity.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) ask() else Toast.makeText(activity, "التسجيل يحتاج إذن الميكروفون", Toast.LENGTH_LONG).show()
+        if (granted) ask() else Toast.makeText(activity, L("التسجيل يحتاج إذن الميكروفون"), Toast.LENGTH_LONG).show()
     }
     val state = RecordService.state
 
@@ -219,11 +219,11 @@ fun RecordButtons() {
         TextButton(onClick = {
             if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) ask()
             else microphone.launch(Manifest.permission.RECORD_AUDIO)
-        }) { Text("● تسجيل") }
+        }) { Text(L("● تسجيل")) }
     } else {
         TextButton(onClick = {
             activity.command(if (state == RecordState.PAUSED) RecordService.RESUME else RecordService.PAUSE)
-        }) { Text(if (state == RecordState.PAUSED) "استئناف" else "إيقاف مؤقت") }
-        TextButton(onClick = { activity.command(RecordService.STOP) }) { Text("■ إنهاء التسجيل") }
+        }) { Text(if (state == RecordState.PAUSED) L("استئناف") else L("إيقاف مؤقت")) }
+        TextButton(onClick = { activity.command(RecordService.STOP) }) { Text(L("■ إنهاء التسجيل")) }
     }
 }

@@ -28,12 +28,12 @@ const val GROUP_TABLE = 3
 const val GROUP_AUTO = 4
 
 private val groups = listOf(
-    listOf(Triple(Shape.RECT, "rect", "مربع"), Triple(Shape.CIRCLE, "circle", "دايرة"), Triple(Shape.TRIANGLE, "triangle", "مثلث")),
-    listOf(Triple(Shape.AXES, "axes1", "محورين"), Triple(Shape.QUADS, "quads", "أربع أرباع"), Triple(Shape.NUMBER_LINE, "numbers", "خط الأعداد")),
-    listOf(Triple(Shape.CUBE, "box3d", "متوازي مستطيلات"), Triple(Shape.CONE, "cone", "مخروط"), Triple(Shape.TETRA, "tetra", "هرم")),
+    listOf(Triple(Shape.RECT, "rect", L("مربع")), Triple(Shape.CIRCLE, "circle", L("دايرة")), Triple(Shape.TRIANGLE, "triangle", L("مثلث"))),
+    listOf(Triple(Shape.AXES, "axes1", L("محورين")), Triple(Shape.QUADS, "quads", L("أربع أرباع")), Triple(Shape.NUMBER_LINE, "numbers", L("خط الأعداد"))),
+    listOf(Triple(Shape.CUBE, "box3d", L("متوازي مستطيلات")), Triple(Shape.CONE, "cone", L("مخروط")), Triple(Shape.TETRA, "tetra", L("هرم"))),
     emptyList(),
     emptyList(),
-    listOf(Triple(Shape.ARROW, "arrow", "سهم"), Triple(Shape.LINK, "link", "سهم ربط"), Triple(Shape.BRACKET, "bracket", "قوس"), Triple(Shape.COVER, "cover", "إخفاء الإجابة")),
+    listOf(Triple(Shape.ARROW, "arrow", L("سهم")), Triple(Shape.LINK, "link", L("سهم ربط")), Triple(Shape.BRACKET, "bracket", L("قوس")), Triple(Shape.COVER, "cover", L("إخفاء الإجابة"))),
 )
 
 /** The first shape of a family, taken when the family is chosen. */
@@ -52,11 +52,11 @@ fun ShapeStrip(group: Int, shape: Shape, open: Boolean, pickShape: (Shape) -> Un
     }
     if (open) {
         Divider()
-        listOf("shapes2d" to "أشكال", "axes" to "محاور", "cube" to "مجسمات", "table" to "جدول", "auto" to "تعرّف على الرسمة", "arrow" to "أسهم وإخفاء")
+        listOf("shapes2d" to L("أشكال"), "axes" to L("محاور"), "cube" to L("مجسمات"), "table" to L("جدول"), "auto" to L("تعرّف على الرسمة"), "arrow" to L("أسهم وإخفاء"))
             .forEachIndexed { i, (art, name) -> FlyKey(art, name, on = group == i) { pickGroup(i) } }
         Divider()
     }
-    FlyKey(if (open) "less" else "more", if (open) "أقل" else "أنواع أكتر") { toggle() }
+    FlyKey(if (open) "less" else "more", if (open) L("أقل") else L("أنواع أكتر")) { toggle() }
 }
 
 @Composable
@@ -72,14 +72,14 @@ fun TablePicker(modifier: Modifier, style: Int, setStyle: (Int) -> Unit, make: (
     var columns by remember { mutableIntStateOf(0) }
     var rows by remember { mutableIntStateOf(0) }
     val now by rememberUpdatedState(make)
-    Text("جدول", color = BarContent)
-    Text("النمط", color = BarContent.copy(alpha = 0.55f))
+    Text(L("جدول"), color = BarContent)
+    Text(L("النمط"), color = BarContent.copy(alpha = 0.55f))
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TableArt.fills.forEachIndexed { i, fill ->
             Box(
                 Modifier.size(30.dp).clip(RoundedCornerShape(6.dp))
                     .background(if (i == style) BarContent.copy(alpha = 0.14f) else Color.Transparent)
-                    .clickable { setStyle(i) }.semantics { contentDescription = "نمط ${i + 1}" },
+                    .clickable { setStyle(i) }.semantics { contentDescription = L("نمط ${i + 1}", "Style ${i + 1}") },
                 Alignment.Center,
             ) {
                 Canvas(Modifier.size(18.dp)) {
@@ -92,11 +92,11 @@ fun TablePicker(modifier: Modifier, style: Int, setStyle: (Int) -> Unit, make: (
             }
         }
     }
-    Text("جدول $columns × $rows", color = BarContent.copy(alpha = 0.55f))
+    Text(L("جدول $columns × $rows", "Table $columns × $rows"), color = BarContent.copy(alpha = 0.55f))
     // the first column is the one on the right, as Arabic reads
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Canvas(
-            Modifier.size(150.dp).semantics { contentDescription = "اسحب لاختيار عدد الأعمدة والصفوف" }.pointerInput(Unit) {
+            Modifier.size(150.dp).semantics { contentDescription = L("اسحب لاختيار عدد الأعمدة والصفوف") }.pointerInput(Unit) {
                 awaitEachGesture {
                     var c = awaitFirstDown()
                     while (c.pressed) {

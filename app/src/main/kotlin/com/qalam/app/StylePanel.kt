@@ -46,12 +46,12 @@ fun StylePanel(modifier: Modifier, mine: MyColors, color: Int, width: Float, set
                     Box(
                         Modifier.size(28.dp).clip(CircleShape).border(2.dp, if (c == color) Color(c) else Color.Transparent, CircleShape)
                             .clickable { setColor(c) }.padding(4.dp).background(Color(c), CircleShape)
-                            .semantics { contentDescription = "لون ${i + 1}" },
+                            .semantics { contentDescription = L("لون ${i + 1}", "Colour ${i + 1}") },
                     )
                 }
                 Box(
                     Modifier.size(28.dp).clip(CircleShape).background(BarContent.copy(alpha = 0.08f))
-                        .clickable { picking = true }.semantics { contentDescription = "أضف لون" },
+                        .clickable { picking = true }.semantics { contentDescription = L("أضف لون") },
                     Alignment.Center,
                 ) { Text("+", color = BarContent) }
                 Text("✕", Modifier.clip(CircleShape).clickable(onClick = close).padding(8.dp), color = BarContent)

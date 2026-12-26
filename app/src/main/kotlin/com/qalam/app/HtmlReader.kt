@@ -219,7 +219,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             if (!full) Row(Modifier.fillMaxWidth().background(BarColor).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 CompositionLocalProvider(LocalContentColor provides BarContent) {
-                    TextButton(onClick = onBack) { Text("دفاتري", color = BarContent) }
+                    TextButton(onClick = onBack) { Text(L("دفاتري"), color = BarContent) }
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                         @Composable
                         fun Choice(label: String, on: Boolean, click: () -> Unit) = Text(
@@ -228,11 +228,11 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                                 .clickable(onClick = click).padding(horizontal = 12.dp, vertical = 8.dp),
                             color = if (on) BarColor else BarContent,
                         )
-                        Choice("تصفح", mode == WebMode.BROWSE) { mode = WebMode.BROWSE }
-                        Choice("قلم", mode == WebMode.PEN) { mode = WebMode.PEN }
-                        Choice("هايلايتر", mode == WebMode.HIGHLIGHT) { mode = WebMode.HIGHLIGHT }
-                        Choice("ممحاة", mode == WebMode.ERASE) { mode = WebMode.ERASE }
-                        Choice(penKinds.firstOrNull { it.first == penKind }?.second ?: "قلم", false) {
+                        Choice(L("تصفح"), mode == WebMode.BROWSE) { mode = WebMode.BROWSE }
+                        Choice(L("قلم"), mode == WebMode.PEN) { mode = WebMode.PEN }
+                        Choice(L("هايلايتر"), mode == WebMode.HIGHLIGHT) { mode = WebMode.HIGHLIGHT }
+                        Choice(L("ممحاة"), mode == WebMode.ERASE) { mode = WebMode.ERASE }
+                        Choice(L(penKinds.firstOrNull { it.first == penKind }?.second ?: "قلم"), false) {
                             val i = penKinds.indexOfFirst { it.first == penKind }
                             penKind = penKinds[(i + 1) % penKinds.size].first
                             mode = WebMode.PEN
@@ -242,18 +242,18 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                             Box(Modifier.size(30.dp).clickable { color = c; if (mode == WebMode.ERASE || mode == WebMode.BROWSE) mode = WebMode.PEN }.padding(if (color == c) 2.dp else 5.dp)
                                 .background(c, CircleShape).border(if (color == c) 3.dp else 1.dp, if (color == c) Accent else Color.Gray, CircleShape))
                         }
-                        Choice("+ لون", false) { picking = true }
-                        Choice(when { width <= 0.5f -> "سمك رفيع جدًا"; width <= 1.5f -> "سمك رفيع"; width <= 3.5f -> "سمك متوسط"; width <= 8f -> "سمك عريض"; else -> "سمك عريض جدًا" }, false) {
+                        Choice(L("+ لون"), false) { picking = true }
+                        Choice(when { width <= 0.5f -> L("سمك رفيع جدًا"); width <= 1.5f -> L("سمك رفيع"); width <= 3.5f -> L("سمك متوسط"); width <= 8f -> L("سمك عريض"); else -> L("سمك عريض جدًا") }, false) {
                             width = when { width <= 0.5f -> 1.5f; width <= 1.5f -> 3f; width <= 3.5f -> 8f; width <= 8f -> 20f; else -> 0.4f }
                         }
                         key(history) {
-                            Choice("تراجع", false) { web?.undo() }
-                            Choice("إعادة", false) { web?.redo() }
+                            Choice(L("تراجع"), false) { web?.undo() }
+                            Choice(L("إعادة"), false) { web?.redo() }
                         }
-                        Choice("امسح الكتابة", false) { asking = true }
-                        Choice("الكتابة بالإصبع", finger) { finger = !finger }
-                        Choice("✦ ذكاء", false) { ai = true }
-                        Choice("ملء الشاشة", false) { full = true }
+                        Choice(L("امسح الكتابة"), false) { asking = true }
+                        Choice(L("الكتابة بالإصبع"), finger) { finger = !finger }
+                        Choice(L("✦ ذكاء"), false) { ai = true }
+                        Choice(L("ملء الشاشة"), false) { full = true }
                     }
                 }
             }
@@ -262,7 +262,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                 factory = { context ->
                     InkWeb(context, Journal(library.journalFile(notebook.id, notebook.pages.first().id))) { history++ }.also {
                         web = it
-                        val html = runCatching { library.htmlFile(notebook.id).readText() }.getOrDefault("تعذر قراءة الملف")
+                        val html = runCatching { library.htmlFile(notebook.id).readText() }.getOrDefault(L("تعذر قراءة الملف"))
                         it.loadDataWithBaseURL("https://qalam.local/", html, "text/html", "utf-8", null)
                     }
                 },
@@ -280,7 +280,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
             if (bubbleOn || full) Bubble(
                 if (mode == WebMode.HIGHLIGHT) Tool.HIGHLIGHTER else penKind, mode == WebMode.ERASE, color,
                 myColors.listFor(colorTool).map { Color(it) },
-                listOf(Triple(penKind, penIcon(penKind), "القلم"), Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر")),
+                listOf(Triple(penKind, penIcon(penKind), L("القلم")), Triple(Tool.HIGHLIGHTER, Icons.highlighter, L("هايلايتر"))),
                 width.coerceIn(PEN_SIZES), { width = it },
                 Offset(prefs.getFloat("bfx", -1f), prefs.getFloat("bfy", -1f)),
                 { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
@@ -304,5 +304,5 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
         },
         insert = null, close = { ai = false },
     )
-    if (asking) Confirm("مسح كل الكتابة فوق هذا الملف؟ (التراجع يرجّعها)", { asking = false }) { web?.clearInk() }
+    if (asking) Confirm(L("مسح كل الكتابة فوق هذا الملف؟ (التراجع يرجّعها)"), { asking = false }) { web?.clearInk() }
 }

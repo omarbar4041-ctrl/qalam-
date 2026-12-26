@@ -29,16 +29,16 @@ fun ArabicBar(library: Library, notebook: Notebook, color: Int, hasSelection: Bo
     val summary = rememberExporter("application/pdf") { Pdf.export(library, notebook, it, teacher.trim()) }
 
     Row(Modifier, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-        Menu("الإعراب", Arabic.functions.map { it.name } + "مفتاح الألوان") { i ->
+        Menu(L("الإعراب"), Arabic.functions.map { it.name } + L("مفتاح الألوان")) { i ->
             val g = Arabic.functions.getOrNull(i)
             if (g != null) view()?.insertText(g.name, g.color, 32f) else view()?.insertLegend()
         }
-        Menu("قوالب", Template.entries.map { it.title }) { view()?.insertTemplate(Template.entries[it]) }
-        TextButton(onClick = { panel = Panel.TEXT }) { Text("نص وتشكيل") }
-        TextButton(onClick = { panel = Panel.QUESTION }) { Text("سؤال اختيار") }
-        TextButton(onClick = { panel = Panel.SNIPPET }) { Text("قصاصاتي") }
-        TextButton(onClick = { view()?.startReplay() }) { Text("إعادة الكتابة") }
-        TextButton(onClick = { panel = Panel.SUMMARY }) { Text("ملخص الحصة") }
+        Menu(L("قوالب"), Template.entries.map { it.title }) { view()?.insertTemplate(Template.entries[it]) }
+        TextButton(onClick = { panel = Panel.TEXT }) { Text(L("نص وتشكيل")) }
+        TextButton(onClick = { panel = Panel.QUESTION }) { Text(L("سؤال اختيار")) }
+        TextButton(onClick = { panel = Panel.SNIPPET }) { Text(L("قصاصاتي")) }
+        TextButton(onClick = { view()?.startReplay() }) { Text(L("إعادة الكتابة")) }
+        TextButton(onClick = { panel = Panel.SUMMARY }) { Text(L("ملخص الحصة")) }
     }
 
     val close = { panel = Panel.NONE }
@@ -48,27 +48,27 @@ fun ArabicBar(library: Library, notebook: Notebook, color: Int, hasSelection: Bo
         Panel.SNIPPET -> {
             var name by remember { mutableStateOf("") }
             var names by remember { mutableStateOf(snippets.list()) }
-            Form("قصاصاتي", close) {
+            Form(L("قصاصاتي"), close) {
                 if (hasSelection) {
-                    OutlinedTextField(name, { name = it }, label = { Text("اسم القصاصة") }, singleLine = true)
-                    Button(onClick = { view()?.saveSnippet(snippets, name); close() }) { Text("حفظ المحدد") }
-                } else Text("لحفظ قصاصة جديدة: حدد الرسم أولاً بأداة «تحديد».")
+                    OutlinedTextField(name, { name = it }, label = { Text(L("اسم القصاصة")) }, singleLine = true)
+                    Button(onClick = { view()?.saveSnippet(snippets, name); close() }) { Text(L("حفظ المحدد")) }
+                } else Text(L("لحفظ قصاصة جديدة: حدد الرسم أولاً بأداة «تحديد»."))
                 names.forEach { n ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { view()?.insertSnippet(snippets, n); close() }, Modifier.weight(1f)) { Text(n) }
-                        TextButton(onClick = { snippets.delete(n); names = snippets.list() }) { Text("حذف") }
+                        TextButton(onClick = { snippets.delete(n); names = snippets.list() }) { Text(L("حذف")) }
                     }
                 }
             }
         }
-        Panel.SUMMARY -> Form("ملخص الحصة (PDF للطالب)", close) {
-            OutlinedTextField(teacher, { teacher = it }, label = { Text("اسم المدرس للعلامة المائية") }, singleLine = true)
-            Text("الإجابات المخفية تظهر في الملخص.")
+        Panel.SUMMARY -> Form(L("ملخص الحصة (PDF للطالب)"), close) {
+            OutlinedTextField(teacher, { teacher = it }, label = { Text(L("اسم المدرس للعلامة المائية")) }, singleLine = true)
+            Text(L("الإجابات المخفية تظهر في الملخص."))
             Button(enabled = teacher.isNotBlank(), onClick = {
                 prefs.edit().putString("teacher", teacher.trim()).apply()
                 summary("${notebook.title}.pdf")
                 close()
-            }) { Text("تصدير") }
+            }) { Text(L("تصدير")) }
         }
         Panel.NONE -> {}
     }
@@ -90,7 +90,7 @@ private fun Form(title: String, close: () -> Unit, content: @Composable ColumnSc
     onDismissRequest = close,
     title = { Text(title) },
     text = { Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), content = content) },
-    confirmButton = { TextButton(onClick = close) { Text("إغلاق") } },
+    confirmButton = { TextButton(onClick = close) { Text(L("إغلاق")) } },
 )
 
 @Composable
@@ -101,8 +101,8 @@ private fun TextPanel(close: () -> Unit, insert: (String) -> Unit) {
         val text = value.text.replaceRange(from, value.selection.max, s)
         value = TextFieldValue(text, TextRange(from + s.length))
     }
-    Form("نص وتشكيل", close) {
-        OutlinedTextField(value, { value = it }, label = { Text("اكتب النص") })
+    Form(L("نص وتشكيل"), close) {
+        OutlinedTextField(value, { value = it }, label = { Text(L("اكتب النص")) })
         listOf(Arabic.marks, Arabic.punctuation).forEach { keys ->
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 // marks are shown on a tatweel so they are visible
@@ -111,7 +111,7 @@ private fun TextPanel(close: () -> Unit, insert: (String) -> Unit) {
                 }
             }
         }
-        Button(onClick = { insert(value.text); close() }) { Text("إضافة للصفحة") }
+        Button(onClick = { insert(value.text); close() }) { Text(L("إضافة للصفحة")) }
     }
 }
 
@@ -119,17 +119,17 @@ private fun TextPanel(close: () -> Unit, insert: (String) -> Unit) {
 private fun QuestionPanel(close: () -> Unit, insert: (String) -> Unit) {
     var question by remember { mutableStateOf("") }
     val choices = remember { mutableStateListOf("", "", "", "") }
-    Form("سؤال اختيار من متعدد", close) {
-        OutlinedTextField(question, { question = it }, label = { Text("السؤال") })
+    Form(L("سؤال اختيار من متعدد"), close) {
+        OutlinedTextField(question, { question = it }, label = { Text(L("السؤال")) })
         choices.indices.forEach { i ->
-            OutlinedTextField(choices[i], { choices[i] = it }, label = { Text("الاختيار ${i + 1}") }, singleLine = true)
+            OutlinedTextField(choices[i], { choices[i] = it }, label = { Text(L("الاختيار ${i + 1}", "Choice ${i + 1}")) }, singleLine = true)
         }
         Button(enabled = question.isNotBlank(), onClick = {
             val letters = listOf("أ", "ب", "جـ", "د")
             val lines = choices.filter { it.isNotBlank() }.mapIndexed { i, c -> "${letters[i]}) $c" }
             insert((listOf(question) + lines).joinToString("\n"))
             close()
-        }) { Text("إضافة للصفحة") }
+        }) { Text(L("إضافة للصفحة")) }
     }
 }
 
@@ -146,5 +146,5 @@ fun QuestionTimer() {
     TextButton(onClick = {
         length = when (length) { 0 -> 30; 30 -> 60; else -> 0 }
         run++
-    }) { Text(if (length == 0) "مؤقت" else if (left == 0) "انتهى الوقت" else "$left ث") }
+    }) { Text(if (length == 0) L("مؤقت") else if (left == 0) L("انتهى الوقت") else L("$left ث", "$left s")) }
 }

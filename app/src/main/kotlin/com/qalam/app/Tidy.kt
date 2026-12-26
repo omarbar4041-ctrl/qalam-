@@ -54,7 +54,7 @@ object Tidy {
         var written = false
         var read = false
         notebook.pages.forEachIndexed { at, info ->
-            progress("بقرأ صفحة ${at + 1} من ${notebook.pages.size}")
+            progress(L("بقرأ صفحة ${at + 1} من ${notebook.pages.size}", "Reading page ${at + 1} of ${notebook.pages.size}"))
             val all = withContext(Dispatchers.IO) { strokesOf(library, notebook, info) }
             val pen = all.filter { !it.isBox && !it.isFill && it.tool != Tool.HIGHLIGHTER }
             val found = ArrayList<Pair<Float, Block>>()
@@ -99,7 +99,7 @@ object Tidy {
             }
             out.addAll(found.sortedBy { it.first }.map { it.second })
         }
-        if (written && !read) error("قراءة الخط محتاجة نت أول مرة بس، عشان تنزّل ملف العربي")
+        if (written && !read) error(L("قراءة الخط محتاجة نت أول مرة بس، عشان تنزّل ملف العربي"))
         // the first words of the notebook are its title
         val first = out.indexOfFirst { it.kind != Kind.DRAWING }
         if (first >= 0) out[first] = Block(Kind.TITLE, out[first].text, out[first].page)
@@ -114,14 +114,14 @@ object Tidy {
     suspend fun withAssistant(library: Library, notebook: Notebook, prefs: SharedPreferences, progress: (String) -> Unit): List<Block> {
         val out = ArrayList<Block>()
         notebook.pages.forEachIndexed { at, info ->
-            progress("المساعد بيقرأ صفحة ${at + 1} من ${notebook.pages.size}")
+            progress(L("المساعد بيقرأ صفحة ${at + 1} من ${notebook.pages.size}", "The assistant is reading page ${at + 1} of ${notebook.pages.size}"))
             withContext(Dispatchers.IO) {
                 val strokes = strokesOf(library, notebook, info)
                 if (strokes.isEmpty()) return@withContext
                 val frame = frameOf(info, strokes)
                 val picture = Ai.jpeg(thumbnail(library, notebook.id, info, 1400))
                 val answer = Ai.ask(Ai.config(prefs), Ai.SYSTEM, ASK, listOf(picture)).getOrThrow()
-                val blocks = Ai.json(answer)?.optJSONArray("blocks") ?: error("الرد مش مفهوم، جرّب تاني")
+                val blocks = Ai.json(answer)?.optJSONArray("blocks") ?: error(L("الرد مش مفهوم، جرّب تاني"))
                 for (i in 0 until blocks.length()) {
                     val b = blocks.getJSONObject(i)
                     val kind = runCatching { Kind.valueOf(b.optString("type").uppercase()) }.getOrDefault(Kind.TEXT)
@@ -233,29 +233,29 @@ fun TidyDialog(library: Library, notebook: Notebook, prefs: SharedPreferences, c
     val assistant = remember { Ai.ready(prefs) }
     fun run(smart: Boolean) {
         busy = true
-        state = "لحظة..."
+        state = L("لحظة...")
         TextFonts.load(context)
         scope.launch {
             runCatching {
                 val blocks = if (smart) Tidy.withAssistant(library, notebook, prefs) { state = it }
                 else Tidy.onDevice(library, notebook) { state = it }
-                if (blocks.isEmpty()) error("مفيش كتابة في الدفتر")
+                if (blocks.isEmpty()) error(L("مفيش كتابة في الدفتر"))
                 blocks
-            }.onSuccess(save).onFailure { busy = false; state = it.message ?: "حصلت مشكلة" }
+            }.onSuccess(save).onFailure { busy = false; state = it.message ?: L("حصلت مشكلة") }
         }
     }
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
-        title = { Text("حفظ PDF مرتّب") },
+        title = { Text(L("حفظ PDF مرتّب")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("خط اليد يتكتب بخط مطبوع، والعنوان يتحدد بالهايلايتر، والرسومات تتظبط. راجع الكلام بعد الحفظ.")
+                Text(L("خط اليد يتكتب بخط مطبوع، والعنوان يتحدد بالهايلايتر، والرسومات تتظبط. راجع الكلام بعد الحفظ."))
                 if (state.isNotEmpty()) Text(state)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (assistant) TextButton(onClick = { run(true) }, enabled = !busy) { Text("بالذكاء الاصطناعي (أدق، محتاج نت)") }
+                if (assistant) TextButton(onClick = { run(true) }, enabled = !busy) { Text(L("بالذكاء الاصطناعي (أدق، محتاج نت)")) }
             }
         },
-        confirmButton = { TextButton(onClick = { run(false) }, enabled = !busy) { Text(if (assistant) "على الجهاز" else "ابدأ") } },
-        dismissButton = { TextButton(onClick = close, enabled = !busy) { Text("إلغاء") } },
+        confirmButton = { TextButton(onClick = { run(false) }, enabled = !busy) { Text(if (assistant) L("على الجهاز") else L("ابدأ")) } },
+        dismissButton = { TextButton(onClick = close, enabled = !busy) { Text(L("إلغاء")) } },
     )
 }

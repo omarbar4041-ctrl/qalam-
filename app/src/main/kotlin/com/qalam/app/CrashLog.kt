@@ -31,7 +31,7 @@ object CrashLog {
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
                 file(app).writeText(
-                    "قلم ${versionName(app)} · ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.SDK_INT}\n" +
+                    L("قلم ${versionName(app)} · ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.SDK_INT}\n", "Qalam ${versionName(app)} · ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.SDK_INT}\n") +
                         "thread: ${thread.name}\n" + android.util.Log.getStackTraceString(error).take(5000),
                 )
             }
@@ -51,10 +51,10 @@ fun CrashReport() {
     val text = report ?: return
     AlertDialog(
         onDismissRequest = { CrashLog.clear(context); report = null },
-        title = { Text("التطبيق وقف المرة اللي فاتت") },
+        title = { Text(L("التطبيق وقف المرة اللي فاتت")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("دوس «نسخ» وابعت النص ده لـClaude عشان يعرف السبب بالظبط ويصلّحه.")
+                Text(L("دوس «نسخ» وابعت النص ده لـClaude عشان يعرف السبب بالظبط ويصلّحه."))
                 Text(text.take(1800), Modifier.padding(top = 10.dp), fontSize = 11.sp)
             }
         },
@@ -65,8 +65,8 @@ fun CrashReport() {
                 }
                 CrashLog.clear(context)
                 report = null
-            }) { Text("نسخ") }
+            }) { Text(L("نسخ")) }
         },
-        dismissButton = { TextButton(onClick = { CrashLog.clear(context); report = null }) { Text("إغلاق") } },
+        dismissButton = { TextButton(onClick = { CrashLog.clear(context); report = null }) { Text(L("إغلاق")) } },
     )
 }

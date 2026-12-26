@@ -94,16 +94,16 @@ fun PageNav(
             .pointerInput(Unit) { detectTapGestures(onLongPress = { hide() }) }
 
         val items: @Composable () -> Unit = {
-            NavKey(Icons.plus, "صفحة جديدة", true, add)
-            NavKey(Icons.previous, "السابقة", index > 0, previous)
+            NavKey(Icons.plus, L("صفحة جديدة"), true, add)
+            NavKey(Icons.previous, L("السابقة"), index > 0, previous)
             Box(
                 Modifier.padding(3.dp).height(34.dp).widthIn(min = if (upright) 40.dp else 58.dp)
                     .border(2.dp, BarContent.copy(alpha = 0.7f), RoundedCornerShape(17.dp)).clip(RoundedCornerShape(17.dp))
                     .combinedClickable(onClick = pages, onLongClick = hide).padding(horizontal = 6.dp),
                 Alignment.Center,
             ) { Text("${index + 1}/$count", color = BarContent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
-            NavKey(Icons.next, "التالية", index < count - 1, next)
-            Box(Modifier.size(38.dp).then(grip).semantics { contentDescription = "حرّك شريط الصفحات" }, Alignment.Center) { GripDots(upright = upright) }
+            NavKey(Icons.next, L("التالية"), index < count - 1, next)
+            Box(Modifier.size(38.dp).then(grip).semantics { contentDescription = L("حرّك شريط الصفحات") }, Alignment.Center) { GripDots(upright = upright) }
         }
         // the one holder keeps the grip alive while the bar turns from lying to standing
         Box(
@@ -179,7 +179,7 @@ fun ScrollKnob(at: State<Float?>, stamp: IntState, left: Boolean = false, start:
                             go(mine)
                         }
                     }
-                    .semantics { contentDescription = "اسحب للتنقل في الملف" },
+                    .semantics { contentDescription = L("اسحب للتنقل في الملف") },
                 Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -61,22 +61,22 @@ fun BackgroundDialog(
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) runCatching { import(context, library, notebook, uri) }
             .onSuccess { added++; use("img:$it") }
-            .onFailure { android.widget.Toast.makeText(context, "تعذر فتح الصورة", android.widget.Toast.LENGTH_SHORT).show() }
+            .onFailure { android.widget.Toast.makeText(context, L("تعذر فتح الصورة"), android.widget.Toast.LENGTH_SHORT).show() }
     }
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(16.dp).widthIn(max = 640.dp).fillMaxHeight(0.88f), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("خلفية الصفحة", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(close) { Text("✕ إغلاق") }
+                    Text(L("خلفية الصفحة"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(close) { Text(L("✕ إغلاق")) }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    listOf("جاهزة", "من الجهاز", "ألوان").forEachIndexed { i, name ->
+                    listOf(L("جاهزة"), L("من الجهاز"), L("ألوان")).forEachIndexed { i, name ->
                         FilterChip(tab == i, { tab = i }, { Text(name) })
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("طبّق على كل صفحات الدفتر", Modifier.weight(1f))
+                    Text(L("طبّق على كل صفحات الدفتر"), Modifier.weight(1f))
                     Switch(everyPage, { on ->
                         everyPage = on
                         // switched on after choosing: the other pages take what this one has now
@@ -86,7 +86,7 @@ fun BackgroundDialog(
                 when (tab) {
                     0 -> Designs(info.bg, { use(it) }, Modifier.weight(1f))
                     1 -> {
-                        Button({ choose.launch("image/*") }, Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Text("اختر صورة من جهازك") }
+                        Button({ choose.launch("image/*") }, Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Text(L("اختر صورة من جهازك")) }
                         val mine = remember(added) {
                             (library.dir(notebook).listFiles() ?: emptyArray()).filter { it.name.startsWith("bg-") }.sortedByDescending { it.name }
                         }
@@ -114,20 +114,20 @@ fun BackgroundDialog(
 private fun Designs(current: String, pick: (String) -> Unit, modifier: Modifier) =
     LazyVerticalGrid(GridCells.Adaptive(150.dp), modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            OutlinedButton({ pick("") }, Modifier.fillMaxWidth()) { Text("بدون خلفية") }
+            OutlinedButton({ pick("") }, Modifier.fillMaxWidth()) { Text(L("بدون خلفية")) }
         }
         Backdrops.all.groupBy { it.group }.forEach { (group, list) ->
-            item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(group) }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(L(group)) }
             items(list, key = { it.id }) { design ->
                 val image = remember(design.id) { Backdrops.preview(design).asImageBitmap() }
                 Column(Modifier.clickable { pick(design.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Image(
-                        image, design.name,
+                        image, L(design.name),
                         Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(12.dp))
                             .border(if (current == design.id) 3.dp else 1.dp, if (current == design.id) Accent else Color.Gray.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
                         contentScale = ContentScale.Crop,
                     )
-                    Text(design.name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(L(design.name), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
         }
@@ -149,11 +149,11 @@ private fun Colours(info: PageInfo, change: ((PageInfo) -> PageInfo) -> Unit, al
                 )
             }
         }
-        SectionTitle("ألوان فلتر Irlen (مريحة للعين في القراءة)")
+        SectionTitle(L("ألوان فلتر Irlen (مريحة للعين في القراءة)"))
         swatches(irlen)
-        SectionTitle("الألوان العامة")
+        SectionTitle(L("الألوان العامة"))
         swatches(general)
-        SectionTitle("النوع")
+        SectionTitle(L("النوع"))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val dark = Color(0xFF4D4D4D)
             val pale = Color(0xFFEDEDED)
@@ -175,11 +175,11 @@ private fun Colours(info: PageInfo, change: ((PageInfo) -> PageInfo) -> Unit, al
                 )
             }
         }
-        SectionTitle("الشبكة")
+        SectionTitle(L("الشبكة"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!info.grid, { change { it.copy(grid = false) } }, { Text("بدون") })
-            FilterChip(info.grid, { change { it.copy(grid = true) } }, { Text("▦ مربعات") })
+            FilterChip(!info.grid, { change { it.copy(grid = false) } }, { Text(L("بدون")) })
+            FilterChip(info.grid, { change { it.copy(grid = true) } }, { Text(L("▦ مربعات")) })
         }
-        OutlinedButton({ change { it.copy(fill = 0, fillType = 0) } }, Modifier.fillMaxWidth()) { Text("رجّع اللون الأصلي") }
-        Button(all, Modifier.fillMaxWidth()) { Text("تطبيق على كافة الصفحات") }
+        OutlinedButton({ change { it.copy(fill = 0, fillType = 0) } }, Modifier.fillMaxWidth()) { Text(L("رجّع اللون الأصلي")) }
+        Button(all, Modifier.fillMaxWidth()) { Text(L("تطبيق على كافة الصفحات")) }
     }

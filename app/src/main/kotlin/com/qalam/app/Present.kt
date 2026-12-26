@@ -49,7 +49,7 @@ fun BoxScope.FloatingBar(content: @Composable RowScope.() -> Unit) {
             Text("⠿", Modifier.pointerInput(Unit) {
                 detectDragGestures { change, drag -> change.consume(); x += drag.x; y += drag.y }
             }.padding(16.dp))
-            TextButton(onClick = { hidden = !hidden }) { Text(if (hidden) "إظهار" else "إخفاء") }
+            TextButton(onClick = { hidden = !hidden }) { Text(if (hidden) L("إظهار") else L("إخفاء")) }
             if (!hidden) Row(
                 Modifier.widthIn(max = 520.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

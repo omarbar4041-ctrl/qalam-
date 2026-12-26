@@ -39,7 +39,7 @@ fun BarCard(modifier: Modifier, width: Dp, title: String, close: () -> Unit, ext
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), fontSize = 16.sp)
             extra()
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = close).semantics { contentDescription = "إغلاق" }, Alignment.Center) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = close).semantics { contentDescription = L("إغلاق") }, Alignment.Center) {
                 Text("✕", fontSize = 16.sp)
             }
         }
@@ -92,16 +92,16 @@ fun ColorShelf(
 
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp), maxItemsInEachRow = 6) {
         mine.forEach { value -> Dot(value, current == value, { use(value) }, { forget(value) }) }
-        Choose(Modifier.width(36.dp).height(36.dp), "أضف لون", adding, { adding = !adding }) { Text(if (adding) "−" else "+", fontSize = 22.sp, color = it) }
+        Choose(Modifier.width(36.dp).height(36.dp), L("أضف لون"), adding, { adding = !adding }) { Text(if (adding) "−" else "+", fontSize = 22.sp, color = it) }
     }
     if (adding) Column(
         Modifier.fillMaxWidth().background(BarContent.copy(alpha = 0.05f), RoundedCornerShape(12.dp)).padding(8.dp),
         Arrangement.spacedBy(6.dp),
     ) {
-        Text("المس لوناً لإضافته، واضغط مطولاً على لونك لحذفه", fontSize = 12.sp, color = BarContent.copy(alpha = 0.6f))
+        Text(L("المس لوناً لإضافته، واضغط مطولاً على لونك لحذفه"), fontSize = 12.sp, color = BarContent.copy(alpha = 0.6f))
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Arrangement.spacedBy(4.dp)) {
             ready.filter { it !in mine }.forEach { value -> Dot(value, false, { add(value); use(value) }) }
         }
-        Choose(Modifier.fillMaxWidth(), "لون مخصص", false, moreColors) { Text("لون مخصص…", fontSize = 14.sp, color = it) }
+        Choose(Modifier.fillMaxWidth(), L("لون مخصص"), false, moreColors) { Text(L("لون مخصص…"), fontSize = 14.sp, color = it) }
     }
 }

@@ -74,12 +74,12 @@ fun PenPanel(
     var removing by remember { mutableStateOf<Pair<Tool, String>?>(null) }
 
     val line = BarContent
-    BarCard(modifier, 320.dp, "القلم", close, extra = {
+    BarCard(modifier, 320.dp, L("القلم"), close, extra = {
         Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).clickable {
             if (current != null) favourites.remove(current) else favourites.add(Favourite(tool, color.toArgb(), width))
             while (favourites.size > 6) favourites.removeAt(0)
             keep()
-        }.semantics { contentDescription = "احفظ القلم في المفضلة" }, Alignment.Center) {
+        }.semantics { contentDescription = L("احفظ القلم في المفضلة") }, Alignment.Center) {
             Text(if (current != null) "★" else "☆", fontSize = 22.sp)
         }
     }) {
@@ -87,7 +87,7 @@ fun PenPanel(
                 favourites.forEach { f ->
                     Box(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(line.copy(alpha = 0.07f))
                         .clickable { select(f.tool); setColor(Color(f.color)); setWidth(f.width) }, Alignment.Center) {
-                        InkIcon(penIcon(f.tool), "قلم مفضل", Modifier.size(22.dp), line, Color(f.color))
+                        InkIcon(penIcon(f.tool), L("قلم مفضل"), Modifier.size(22.dp), line, Color(f.color))
                     }
                 }
             }
@@ -105,12 +105,12 @@ fun PenPanel(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Canvas(Modifier.width(62.dp).weight(1f)) { pen(kind, if (on) color else if (Ui.mono) Color(0xFF55585F) else restingColor(kind), on) }
-                        Text(name, fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center, color = line.copy(alpha = if (on) 1f else 0.55f))
+                        Text(L(name), fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center, color = line.copy(alpha = if (on) 1f else 0.55f))
                     }
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(line.copy(alpha = 0.12f)))
-            if (anyRemoved) TextButton(onClick = restore) { Text("رجّع الأقلام المحذوفة", color = Pick) }
+            if (anyRemoved) TextButton(onClick = restore) { Text(L("رجّع الأقلام المحذوفة"), color = Pick) }
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Step("−") { setWidth(stepped(width, -1)) }
@@ -119,7 +119,7 @@ fun PenPanel(
             }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 // solid, dashed, dotted: each button shows the line it draws
-                listOf("خط متصل", "خط متقطع", "خط منقط").forEachIndexed { i, name ->
+                listOf(L("خط متصل"), L("خط متقطع"), L("خط منقط")).forEachIndexed { i, name ->
                     Choose(Modifier.weight(1f), name, style == i, { setStyle(i) }) { ink ->
                         Canvas(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
                             val dash = when (i) {
@@ -133,15 +133,15 @@ fun PenPanel(
                 }
             }
             ColorShelf(mine, color.toArgb(), (recent + softSet + deepSet).distinct(), { setColor(Color(it)) }, addColor, forgetColor, moreColors)
-            BarSwitch("تسوية الخطوط", smoothing > 0f) { setSmoothing(if (it) 0.5f else 0f) }
+            BarSwitch(L("تسوية الخطوط"), smoothing > 0f) { setSmoothing(if (it) 0.5f else 0f) }
     }
     removing?.let { (kind, name) ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("حذف «$name»؟") },
-            text = { Text("ترجع في أي وقت بزر «رجّع الأقلام المحذوفة».") },
-            confirmButton = { TextButton({ remove(kind); removing = null }) { Text("حذف") } },
-            dismissButton = { TextButton({ removing = null }) { Text("إلغاء") } },
+            title = { Text(L("حذف «$name»؟", "Delete «${L(name)}»?")) },
+            text = { Text(L("ترجع في أي وقت بزر «رجّع الأقلام المحذوفة».")) },
+            confirmButton = { TextButton({ remove(kind); removing = null }) { Text(L("حذف")) } },
+            dismissButton = { TextButton({ removing = null }) { Text(L("إلغاء")) } },
         )
     }
 }

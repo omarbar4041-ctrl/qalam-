@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
         }
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
+        Lang.english = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("english", false)
         Ui.night = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("night", false)
         Ui.mono = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("mono", false)
         getSharedPreferences("qalam", MODE_PRIVATE).let {
@@ -568,7 +569,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     }
     Immersive(presenting)
     ExternalScreen(hold60) { view }
-    LaunchedEffect(notebook.id, index) { RecordService.chapter("${notebook.title} - صفحة ${index + 1}") }
+    LaunchedEffect(notebook.id, index) { RecordService.chapter(L("${notebook.title} - صفحة ${index + 1}", "${notebook.title} - page ${index + 1}")) }
     BackHandler(enabled = sheetOn && !presenting) { sheetOn = false; sheet = null }
     BackHandler(enabled = presenting) { presenting = false; special = Special.NONE; curtain = 0f; cameraOn = false }
 
@@ -609,41 +610,41 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 when (id) {
                                     "PEN" -> if (id !in off) Box {
                                         val on = drawing && tool != Tool.HIGHLIGHTER
-                                        ToolIcon(penIcon(penKind), "القلم", on, ink = colorOf(penKind),
-                                            onLongClick = { askPlace = place; askHide = id to "القلم" }) { pen(penKind) }
+                                        ToolIcon(penIcon(penKind), L("القلم"), on, ink = colorOf(penKind),
+                                            onLongClick = { askPlace = place; askHide = id to L("القلم") }) { pen(penKind) }
                                     }
                                     "HIGHLIGHTER" -> if (id !in off) Box {
                                         val on = drawing && tool == Tool.HIGHLIGHTER
-                                        ToolIcon(Icons.highlighter, "هايلايتر", on, ink = colorOf(Tool.HIGHLIGHTER),
-                                            onLongClick = { askPlace = place; askHide = id to "هايلايتر" }) { pen(Tool.HIGHLIGHTER) }
+                                        ToolIcon(Icons.highlighter, L("هايلايتر"), on, ink = colorOf(Tool.HIGHLIGHTER),
+                                            onLongClick = { askPlace = place; askHide = id to L("هايلايتر") }) { pen(Tool.HIGHLIGHTER) }
                                     }
                                     "LASER" -> if (id !in off) Box {
-                                                ToolIcon(Icons.laser, "ليزر", special == Special.LASER, onLongClick = { askPlace = place; askHide = "LASER" to "ليزر" }) {
+                                                ToolIcon(Icons.laser, L("ليزر"), special == Special.LASER, onLongClick = { askPlace = place; askHide = "LASER" to L("ليزر") }) {
                                                     if (special == Special.LASER) laserOpts = true else { special = Special.LASER; erasing = false; laserOpts = false }
                                                 }
                                                 DropdownMenu(laserOpts && special == Special.LASER, { laserOpts = false }) { LaserSettings(laserTrail, { laserTrail = it }, laserColor, { laserColor = it }, laserSize, { laserSize = it }, laserSeconds, { laserSeconds = it }) }
                                             }
                                 "ERASER" -> Box {
-                                    if ("ERASER" !in off) ToolIcon(Icons.eraser, "ممحاة", erasing, onLongClick = { askPlace = place; askHide = "ERASER" to "ممحاة" }) {
+                                    if ("ERASER" !in off) ToolIcon(Icons.eraser, L("ممحاة"), erasing, onLongClick = { askPlace = place; askHide = "ERASER" to L("ممحاة") }) {
                                         if (erasing) fly = if (fly == here) null else here
                                         else { erasing = true; special = Special.NONE; fly = here }
                                     }
                                     if (fly == here && erasing) Flyout(standing) {
-                                        FlyKey("eraser", if (partial) "يمسح جزء" else "يمسح الخط كله", !eraseArea) {
+                                        FlyKey("eraser", if (partial) L("يمسح جزء") else L("يمسح الخط كله"), !eraseArea) {
                                             // a second press changes between rubbing a whole line and a part of it
                                             if (eraseArea) eraseArea = false else {
                                                 partial = !partial
-                                                android.widget.Toast.makeText(appContext, if (partial) "يمسح جزء" else "يمسح الخط كله", android.widget.Toast.LENGTH_SHORT).show()
+                                                android.widget.Toast.makeText(appContext, if (partial) L("يمسح جزء") else L("يمسح الخط كله"), android.widget.Toast.LENGTH_SHORT).show()
                                             }
                                         }
-                                        FlyKey("eraseArea", "امسح بالتحويط", eraseArea) { eraseArea = true }
-                                        FlyKey("scribble", "المسح بالشخبطة", scribble) {
+                                        FlyKey("eraseArea", L("امسح بالتحويط"), eraseArea) { eraseArea = true }
+                                        FlyKey("scribble", L("المسح بالشخبطة"), scribble) {
                                             scribble = !scribble
-                                            android.widget.Toast.makeText(appContext, if (scribble) "المسح بالشخبطة شغال" else "المسح بالشخبطة متوقف", android.widget.Toast.LENGTH_SHORT).show()
+                                            android.widget.Toast.makeText(appContext, if (scribble) L("المسح بالشخبطة شغال") else L("المسح بالشخبطة متوقف"), android.widget.Toast.LENGTH_SHORT).show()
                                         }
-                                        FlyKey("trash", "امسح الصفحة") { clearing = true }
+                                        FlyKey("trash", L("امسح الصفحة")) { clearing = true }
                                         if (!eraseArea) FlySize(eraserSize, ERASER_SIZES, standing) { eraserSize = it }
-                                        FlyKey("dots", "خيارات الممحاة") { eraserMore = true }
+                                        FlyKey("dots", L("خيارات الممحاة")) { eraserMore = true }
                                     }
                                 }
                                 "MOVE" -> BarHandle(upright, { p -> barPull = p?.let { it - rootAt } }, { p ->
@@ -660,41 +661,41 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 "KEYBOARD" -> if (id !in off) Box {
                                     val on = special == Special.TYPE || special == Special.TO_TEXT
                                     fun box() { typeAt = null; typed = 0; special = Special.TYPE; erasing = false }
-                                    ToolIcon(Icons.type, "النص", on, onLongClick = { askPlace = place; askHide = "KEYBOARD" to "النص" }) {
+                                    ToolIcon(Icons.type, L("النص"), on, onLongClick = { askPlace = place; askHide = "KEYBOARD" to L("النص") }) {
                                         if (on) fly = if (fly == here) null else here else { box(); fly = here }
                                     }
                                     if (fly == here && on) Flyout(standing) {
-                                        FlyKey("textbox", "مربع نص", special == Special.TYPE) { box() }
-                                        FlyKey("toText", "حوّل خط اليد لنص", special == Special.TO_TEXT) {
+                                        FlyKey("textbox", L("مربع نص"), special == Special.TYPE) { box() }
+                                        FlyKey("toText", L("حوّل خط اليد لنص"), special == Special.TO_TEXT) {
                                             special = Special.TO_TEXT; erasing = false
-                                            android.widget.Toast.makeText(appContext, "حوّط على الكتابة بالقلم", android.widget.Toast.LENGTH_SHORT).show()
+                                            android.widget.Toast.makeText(appContext, L("حوّط على الكتابة بالقلم"), android.widget.Toast.LENGTH_SHORT).show()
                                         }
-                                        FlyKey("mic", "اتكلم واكتب") { special = Special.NONE; fly = null; speak() }
+                                        FlyKey("mic", L("اتكلم واكتب")) { special = Special.NONE; fly = null; speak() }
                                     }
                                 }
-                                "STYLE" -> if (id !in off) ToolIcon(Icons.style, "تغيير شكل الكتابة", special == Special.STYLE, ink = Color(styleColor),
-                                    onLongClick = { askPlace = place; askHide = "STYLE" to "زر A" }) {
+                                "STYLE" -> if (id !in off) ToolIcon(Icons.style, L("تغيير شكل الكتابة"), special == Special.STYLE, ink = Color(styleColor),
+                                    onLongClick = { askPlace = place; askHide = "STYLE" to L("زر A") }) {
                                     if (special == Special.STYLE) styleOpen = !styleOpen
                                     else { special = Special.STYLE; erasing = false; styleOpen = true }
                                 }
-                                "TIDY" -> if (id !in off) ToolIcon(Icons.tidy, "PDF مرتّب", onLongClick = { askPlace = place; askHide = "TIDY" to "PDF مرتّب" }) { tidying = true }
-                                "NAME" -> ToolIcon(Icons.folder, "تسمية الملف", onLongClick = { askPlace = place; askHide = "NAME" to "اسم الملف" }) { newName = notebook.title; naming = true }
-                                "FINGER" -> if (id !in off) ToolIcon(Icons.finger, "الكتابة بالإصبع", finger, onLongClick = { askPlace = place; askHide = "FINGER" to "الكتابة بالإصبع" }) { finger = !finger }
-                                "SNIP" -> if (id !in off) ToolIcon(Icons.snip, "قص لصفحة جديدة", special == Special.SNIP, onLongClick = { askPlace = place; askHide = "SNIP" to "القص" }) { special = toggle(special, Special.SNIP); erasing = false }
+                                "TIDY" -> if (id !in off) ToolIcon(Icons.tidy, L("PDF مرتّب"), onLongClick = { askPlace = place; askHide = "TIDY" to L("PDF مرتّب") }) { tidying = true }
+                                "NAME" -> ToolIcon(Icons.folder, L("تسمية الملف"), onLongClick = { askPlace = place; askHide = "NAME" to L("اسم الملف") }) { newName = notebook.title; naming = true }
+                                "FINGER" -> if (id !in off) ToolIcon(Icons.finger, L("الكتابة بالإصبع"), finger, onLongClick = { askPlace = place; askHide = "FINGER" to L("الكتابة بالإصبع") }) { finger = !finger }
+                                "SNIP" -> if (id !in off) ToolIcon(Icons.snip, L("قص لصفحة جديدة"), special == Special.SNIP, onLongClick = { askPlace = place; askHide = "SNIP" to L("القص") }) { special = toggle(special, Special.SNIP); erasing = false }
                                 "LASSO" -> if (id !in off) Box {
-                                    ToolIcon(Icons.lasso, "تحديد", special == Special.LASSO, onLongClick = { askPlace = place; askHide = "LASSO" to "التحديد" }) {
+                                    ToolIcon(Icons.lasso, L("تحديد"), special == Special.LASSO, onLongClick = { askPlace = place; askHide = "LASSO" to L("التحديد") }) {
                                         if (special == Special.LASSO) lassoOpts = true else { special = Special.LASSO; erasing = false; lassoOpts = false }
                                     }
                                     DropdownMenu(lassoOpts && special == Special.LASSO, { lassoOpts = false }) {
                                         Column(Modifier.width(220.dp).padding(horizontal = 16.dp)) {
-                                            Choice("تحديد حر", !lassoBox) { lassoBox = false; resumePrefs.edit().putBoolean("lassoBox", false).apply() }
-                                            Choice("تحديد مربع", lassoBox) { lassoBox = true; resumePrefs.edit().putBoolean("lassoBox", true).apply() }
+                                            Choice(L("تحديد حر"), !lassoBox) { lassoBox = false; resumePrefs.edit().putBoolean("lassoBox", false).apply() }
+                                            Choice(L("تحديد مربع"), lassoBox) { lassoBox = true; resumePrefs.edit().putBoolean("lassoBox", true).apply() }
                                         }
                                     }
                                 }
                                 "SHAPE" -> if (id !in off) Box {
                                     val on = special == Special.SHAPE
-                                    ToolIcon(if (on && shape == Shape.AUTO) Icons.recognise else Icons.shapes, "أشكال", on, onLongClick = { askPlace = place; askHide = "SHAPE" to "الأشكال" }) {
+                                    ToolIcon(if (on && shape == Shape.AUTO) Icons.recognise else Icons.shapes, L("أشكال"), on, onLongClick = { askPlace = place; askHide = "SHAPE" to L("الأشكال") }) {
                                         if (on) fly = if (fly == here) null else here
                                         else { special = Special.SHAPE; erasing = false; fly = here }
                                         tableOpen = false
@@ -704,58 +705,70 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                             tableOpen = group == GROUP_TABLE && !(shapeGroup == GROUP_TABLE && tableOpen)
                                             shapeGroup = group
                                             shape = firstShape(group)
-                                            if (group == GROUP_AUTO) android.widget.Toast.makeText(appContext, "يرجى البدء بالرسم على اللوحة", android.widget.Toast.LENGTH_SHORT).show()
+                                            if (group == GROUP_AUTO) android.widget.Toast.makeText(appContext, L("يرجى البدء بالرسم على اللوحة"), android.widget.Toast.LENGTH_SHORT).show()
                                         }) { allShapes = !allShapes }
                                     }
                                 }
-                                "COLORS" -> Box {
+                                "COLORS" -> if (place == "dot") Box {
                                     var open by remember { mutableStateOf(false) }
-                                    Swatch("الألوان", color, true, { askPlace = place; askHide = "COLORS" to "الألوان" }) { open = true }
+                                    Swatch(L("الألوان"), color, true, { askPlace = place; askHide = "COLORS" to L("الألوان") }) { open = true }
                                     DropdownMenu(open, { open = false }) {
                                         Column(Modifier.padding(horizontal = 8.dp)) {
                                             myColors.listFor(tool).withIndex().toList().chunked(5).forEach { row ->
                                                 Row {
                                                     row.forEach { (i, value) ->
-                                                        Swatch("لون ${i + 1}", Color(value), color.toArgb() == value, { open = false; deletingColor = value }) { color = Color(value); open = false }
+                                                        Swatch(L("لون ${i + 1}", "Colour ${i + 1}"), Color(value), color.toArgb() == value, { open = false; deletingColor = value }) { color = Color(value); open = false }
                                                     }
                                                 }
                                             }
-                                            TextButton({ open = false; picking = true }) { Text("ألوان أكثر") }
+                                            TextButton({ open = false; picking = true }) { Text(L("ألوان أكثر")) }
                                         }
                                     }
+                                } else {
+                                    // in the bar every colour is in view: press to use, hold to delete, "+" to add
+                                    val shades: @Composable () -> Unit = {
+                                        myColors.listFor(tool).forEachIndexed { i, value ->
+                                            key(value) {
+                                                Swatch(L("لون ${i + 1}", "Colour ${i + 1}"), Color(value), color.toArgb() == value, { deletingColor = value }) { color = Color(value); erasing = false }
+                                            }
+                                        }
+                                        ToolIcon(Icons.plus, L("أضف لون")) { picking = true }
+                                    }
+                                    if (upright) Column(horizontalAlignment = Alignment.CenterHorizontally) { shades() }
+                                    else Row(verticalAlignment = Alignment.CenterVertically) { shades() }
                                 }
-                                "LOCK" -> ToolIcon(listOf(Icons.lockOpen, Icons.lockPan, Icons.lockFull)[lock], "قفل الزوم", onLongClick = { askPlace = place; askHide = "LOCK" to "قفل الزوم" }) {
+                                "LOCK" -> ToolIcon(listOf(Icons.lockOpen, Icons.lockPan, Icons.lockFull)[lock], L("قفل الزوم"), onLongClick = { askPlace = place; askHide = "LOCK" to L("قفل الزوم") }) {
                                     lock = (lock + 1) % 3
-                                    android.widget.Toast.makeText(appContext, listOf("زوم حر", "تحريك فقط", "الصفحة مثبتة")[lock], android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(appContext, listOf(L("زوم حر"), L("تحريك فقط"), L("الصفحة مثبتة"))[lock], android.widget.Toast.LENGTH_SHORT).show()
                                 }
-                                "UNDO" -> if (id !in off) ToolIcon(Icons.undo, "تراجع", enabled = canUndo, onLongClick = { askPlace = place; askHide = id to "التراجع" }) { view?.undo() }
-                                "REDO" -> if (id !in off) ToolIcon(Icons.redo, "إعادة", enabled = canRedo, onLongClick = { askPlace = place; askHide = id to "الإعادة" }) { view?.redo() }
-                                "ROTATE" -> ToolIcon(Icons.rotate, "تدوير الشاشة", onLongClick = { askPlace = place; askHide = "ROTATE" to "تدوير الشاشة" }) {
+                                "UNDO" -> if (id !in off) ToolIcon(Icons.undo, L("تراجع"), enabled = canUndo, onLongClick = { askPlace = place; askHide = id to L("التراجع") }) { view?.undo() }
+                                "REDO" -> if (id !in off) ToolIcon(Icons.redo, L("إعادة"), enabled = canRedo, onLongClick = { askPlace = place; askHide = id to L("الإعادة") }) { view?.redo() }
+                                "ROTATE" -> ToolIcon(Icons.rotate, L("تدوير الشاشة"), onLongClick = { askPlace = place; askHide = "ROTATE" to L("تدوير الشاشة") }) {
                                     activity?.let { Turn.flip(it) }
                                 }
-                                "AI" -> ToolIcon(Icons.ai, "الذكاء الاصطناعي", onLongClick = { askPlace = place; askHide = "AI" to "الذكاء الاصطناعي" }) { showAi = true }
-                                "BG" -> if (id !in off) ToolIcon(Icons.backdrop, "خلفية الصفحة", onLongClick = { askPlace = place; askHide = "BG" to "خلفية الصفحة" }) { backgrounds = true }
-                                "SHEET" -> if (id !in off) ToolIcon(Icons.sheet, "ستارة الكتابة", sheetOn, onLongClick = { askPlace = place; askHide = "SHEET" to "ستارة الكتابة" }) { sheetOn = !sheetOn }
-                                "SETTINGS" -> ToolIcon(Icons.settings, "الإعدادات", onLongClick = { askPlace = place; askHide = "SETTINGS" to "الإعدادات" }) { showSettings = true }
+                                "AI" -> ToolIcon(Icons.ai, L("الذكاء الاصطناعي"), onLongClick = { askPlace = place; askHide = "AI" to L("الذكاء الاصطناعي") }) { showAi = true }
+                                "BG" -> if (id !in off) ToolIcon(Icons.backdrop, L("خلفية الصفحة"), onLongClick = { askPlace = place; askHide = "BG" to L("خلفية الصفحة") }) { backgrounds = true }
+                                "SHEET" -> if (id !in off) ToolIcon(Icons.sheet, L("ستارة الكتابة"), sheetOn, onLongClick = { askPlace = place; askHide = "SHEET" to L("ستارة الكتابة") }) { sheetOn = !sheetOn }
+                                "SETTINGS" -> ToolIcon(Icons.settings, L("الإعدادات"), onLongClick = { askPlace = place; askHide = "SETTINGS" to L("الإعدادات") }) { showSettings = true }
                                 "MORE" -> Box {
-                                    ToolIcon(Icons.box, "المزيد") { menu = true }
+                                    ToolIcon(Icons.box, L("المزيد")) { menu = true }
                                     DropdownMenu(menu, { menu = false }) {
                                         fun pick(action: () -> Unit): () -> Unit = { menu = false; action() }
-                                        DropdownMenuItem({ Text("تسمية الملف") }, pick { newName = notebook.title; naming = true })
-                                        DropdownMenuItem({ Text("حفظ PDF مرتّب") }, pick { tidying = true })
-                                        DropdownMenuItem({ Text("ملء العرض") }, pick { view?.resetZoom() })
-                                        DropdownMenuItem({ Text("إرجاع كل الأدوات") }, pick { hidden.clear(); dotHidden.clear() }, enabled = hidden.isNotEmpty() || dotHidden.isNotEmpty())
+                                        DropdownMenuItem({ Text(L("تسمية الملف")) }, pick { newName = notebook.title; naming = true })
+                                        DropdownMenuItem({ Text(L("حفظ PDF مرتّب")) }, pick { tidying = true })
+                                        DropdownMenuItem({ Text(L("ملء العرض")) }, pick { view?.resetZoom() })
+                                        DropdownMenuItem({ Text(L("إرجاع كل الأدوات")) }, pick { hidden.clear(); dotHidden.clear() }, enabled = hidden.isNotEmpty() || dotHidden.isNotEmpty())
                                         DropdownMenuItem(
-                                            { Text("حساسية الشخبطة: " + listOf("قليلة", "متوسطة", "عالية")[scribbleLevel]) },
+                                            { Text(L("حساسية الشخبطة: ") + listOf(L("قليلة"), L("متوسطة"), L("عالية"))[scribbleLevel]) },
                                             { scribbleLevel = (scribbleLevel + 1) % 3 },
                                             enabled = scribble,
                                         )
                                         DropdownMenuItem(
-                                            { Text("حساسية اليد: " + when (handSize) { 26f -> "عالية جداً"; 36f -> "عالية"; 48f -> "متوسطة"; else -> "قليلة" }) },
+                                            { Text(L("حساسية اليد: ") + when (handSize) { 26f -> L("عالية جداً"); 36f -> L("عالية"); 48f -> L("متوسطة"); else -> L("قليلة") }) },
                                             { handSize = when (handSize) { 26f -> 65f; 36f -> 26f; 48f -> 36f; else -> 48f } },
                                             enabled = hand,
                                         )
-                                        DropdownMenuItem({ Text("حذف الصفحة") }, pick { confirm = true }, enabled = notebook.pages.size > 1)
+                                        DropdownMenuItem({ Text(L("حذف الصفحة")) }, pick { confirm = true }, enabled = notebook.pages.size > 1)
                                     }
                                 }
                                 }
@@ -777,12 +790,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         item(id, "bar")
                                     }
                                 }
-                                ToolIcon(Icons.back, "دفاتري", onClick = leave)
+                                ToolIcon(Icons.back, L("دفاتري"), onClick = leave)
                             }
                             // from the main tools alone up to as many buttons as the screen holds
                             val setup = androidx.compose.ui.platform.LocalConfiguration.current
                             val shortest = first.size.coerceAtLeast(2) * 35f
-                            val longest = minOf((order.size + 1) * 38f, (if (upright) setup.screenHeightDp else setup.screenWidthDp).toFloat()).coerceAtLeast(shortest)
+                            val wide = if ("COLORS" in order) myColors.listFor(tool).size * 30f else 0f
+                            val longest = minOf((order.size + 1) * 38f + wide, (if (upright) setup.screenHeightDp else setup.screenWidthDp).toFloat()).coerceAtLeast(shortest)
                             val room = (shortest + (longest - shortest) * barLength).dp
                             if (upright) Column(Modifier.width(36.dp).heightIn(max = room).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
                             else Row(Modifier.widthIn(max = room).horizontalScroll(barScrollState), verticalAlignment = Alignment.CenterVertically) { shownItems() }
@@ -793,34 +807,34 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 askHide?.let { (id, label) ->
                     AlertDialog(
                         onDismissRequest = { askHide = null },
-                        title = { Text("حذف «$label» " + (if (linked) "من الشريط والدائرة؟" else if (askPlace == "dot") "من الدائرة؟" else "من الشريط؟")) },
-                        text = { Text(if (id == "NAV") "ترجع من الإعدادات." else "ترجع من «المزيد» ← «إرجاع كل الأدوات».") },
-                        confirmButton = { TextButton({ if (id == "NAV") navOn = false else (if (askPlace == "dot") circleHidden() else hidden).add(id); askHide = null }) { Text("حذف") } },
-                        dismissButton = { TextButton({ askHide = null }) { Text("إلغاء") } },
+                        title = { Text(L("حذف «${L(label)}» ", "Remove «${L(label)}» ") + (if (linked) L("من الشريط والدائرة؟") else if (askPlace == "dot") L("من الدائرة؟") else L("من الشريط؟"))) },
+                        text = { Text(if (id == "NAV") L("ترجع من الإعدادات.") else L("ترجع من «المزيد» ← «إرجاع كل الأدوات».")) },
+                        confirmButton = { TextButton({ if (id == "NAV") navOn = false else (if (askPlace == "dot") circleHidden() else hidden).add(id); askHide = null }) { Text(L("حذف")) } },
+                        dismissButton = { TextButton({ askHide = null }) { Text(L("إلغاء")) } },
                     )
                 }
                 if (sizingBar) AlertDialog(
                     onDismissRequest = { sizingBar = false },
-                    title = { Text("طول الشريط") },
+                    title = { Text(L("طول الشريط")) },
                     text = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("الأيقونات بحجمها، والشريط يقصر ويطول والباقي يتسحب")
+                            Text(L("الأيقونات بحجمها، والشريط يقصر ويطول والباقي يتسحب"))
                             Slider(barLength, { barLength = it },
                                 onValueChangeFinished = { resumePrefs.edit().putFloat("barLength", barLength).apply() })
                         }
                     },
-                    confirmButton = { TextButton({ sizingBar = false }) { Text("تم") } },
-                    dismissButton = { TextButton({ barLength = 1f; resumePrefs.edit().putFloat("barLength", 1f).apply() }) { Text("أطول شيء") } },
+                    confirmButton = { TextButton({ sizingBar = false }) { Text(L("تم")) } },
+                    dismissButton = { TextButton({ barLength = 1f; resumePrefs.edit().putFloat("barLength", 1f).apply() }) { Text(L("أطول شيء")) } },
                 )
                 deletingColor?.let { gone ->
-                    Confirm("حذف هذا اللون من الشريط؟", { deletingColor = null }) { myColors.remove(tool, gone) }
+                    Confirm(L("حذف هذا اللون؟"), { deletingColor = null }) { myColors.remove(tool, gone) }
                 }
                 if (naming) AlertDialog(
                     onDismissRequest = { naming = false },
-                    title = { Text("تسمية الملف") },
-                    text = { OutlinedTextField(newName, { newName = it }, label = { Text("الاسم الجديد") }, singleLine = true) },
-                    confirmButton = { TextButton({ notebook = library.rename(notebook, newName); naming = false }) { Text("حفظ") } },
-                    dismissButton = { TextButton({ naming = false }) { Text("إلغاء") } },
+                    title = { Text(L("تسمية الملف")) },
+                    text = { OutlinedTextField(newName, { newName = it }, label = { Text(L("الاسم الجديد")) }, singleLine = true) },
+                    confirmButton = { TextButton({ notebook = library.rename(notebook, newName); naming = false }) { Text(L("حفظ")) } },
+                    dismissButton = { TextButton({ naming = false }) { Text(L("إلغاء")) } },
                 )
                 if (showIndex) IndexDialog(notebook, index, { go(it) }, { i, t -> notebook = library.setTitle(notebook, i, t) }) { showIndex = false }
                 if (showCopy) CopyDialog(library, notebook, index) { showCopy = false }
@@ -832,123 +846,123 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     fun close(action: () -> Unit): () -> Unit = { showSettings = false; action() }
                     when (tab) {
                     0 -> {
-                    SwitchRow("60 هرتز أثناء مشاركة الشاشة", hold60) {
+                    SwitchRow(L("60 هرتز أثناء مشاركة الشاشة"), hold60) {
                         hold60 = it
                         prefs.edit().putBoolean("hold60", it).apply()
                     }
-                    ActionRow("تدوير تلقائي", close { activity?.let { Turn.free(it) } })
-                    SwitchRow("الوضع الليلي", Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
-                    SwitchRow("شريط أبيض بأيقونات سوداء", Ui.mono) { Ui.mono = it; prefs.edit().putBoolean("mono", it).apply() }
-                    SwitchRow("دائرة الأقلام والألوان", bubbleOn) { bubbleOn = it }
-                    SwitchRow("دائرتان (أقلام وألوان)", twoBubbles) {
+                    ActionRow(L("تدوير تلقائي"), close { activity?.let { Turn.free(it) } })
+                    SwitchRow(L("الوضع الليلي"), Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
+                    SwitchRow(L("شريط أبيض بأيقونات سوداء"), Ui.mono) { Ui.mono = it; prefs.edit().putBoolean("mono", it).apply() }
+                    SwitchRow(L("دائرة الأقلام والألوان"), bubbleOn) { bubbleOn = it }
+                    SwitchRow(L("دائرتان (أقلام وألوان)"), twoBubbles) {
                         twoBubbles = it
                         bubbleSlot = 0
                         prefs.edit().putBoolean("twoBubbles", it).apply()
                     }
-                    SwitchRow("الأقلام بأيقونة واحدة في الدائرة", bubbleOnePen) {
+                    SwitchRow(L("الأقلام بأيقونة واحدة في الدائرة"), bubbleOnePen) {
                         bubbleOnePen = it
                         resumePrefs.edit().putBoolean("bubbleOnePen", it).apply()
                     }
-                    SwitchRow("شريط الصفحات", navOn) { navOn = it }
-                    SwitchRow("مقبض السكرول", knobOn) { knobOn = it }
-                    SwitchRow("أشرطة التحريك الجانبية", flipOn) { flipOn = it }
+                    SwitchRow(L("شريط الصفحات"), navOn) { navOn = it }
+                    SwitchRow(L("مقبض السكرول"), knobOn) { knobOn = it }
+                    SwitchRow(L("أشرطة التحريك الجانبية"), flipOn) { flipOn = it }
                     if (flipOn) {
-                        SwitchRow("الشريط الأيسر", flipLeft) { flipLeft = it }
-                        SwitchRow("الشريط الأيمن", flipRight) { flipRight = it }
+                        SwitchRow(L("الشريط الأيسر"), flipLeft) { flipLeft = it }
+                        SwitchRow(L("الشريط الأيمن"), flipRight) { flipRight = it }
                     }
-                    SwitchRow("مؤشر القراءة", pointerOn) { pointerOn = it }
-                    ActionRow("إخفاء كل الأدوات (اسحب من أعلى للرجوع)", close { quiet = true })
-                    ActionRow("علامة «مهم»", close { markMode = true })
-                    ActionRow("ترتيب أدوات الشريط", close { arranging = true })
+                    SwitchRow(L("مؤشر القراءة"), pointerOn) { pointerOn = it }
+                    ActionRow(L("إخفاء كل الأدوات (اسحب من أعلى للرجوع)"), close { quiet = true })
+                    ActionRow(L("علامة «مهم»"), close { markMode = true })
+                    ActionRow(L("ترتيب أدوات الشريط"), close { arranging = true })
                     ScreenRateSection()
                     }
                     1 -> {
-                    SwitchRow("الكتابة بالإصبع", finger) { finger = it }
-                    ActionRow("القلم ذو السنّين", close { tipsOpen = true })
-                    Text("المسح بالشخبطة", Modifier.padding(top = 8.dp))
+                    SwitchRow(L("الكتابة بالإصبع"), finger) { finger = it }
+                    ActionRow(L("القلم ذو السنّين"), close { tipsOpen = true })
+                    Text(L("المسح بالشخبطة"), Modifier.padding(top = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-                        Choice("إيقاف", !scribble) { scribble = false }
-                        listOf("قليلة", "متوسطة", "عالية").forEachIndexed { i, name ->
+                        Choice(L("إيقاف"), !scribble) { scribble = false }
+                        listOf(L("قليلة"), L("متوسطة"), L("عالية")).forEachIndexed { i, name ->
                             Choice(name, scribble && scribbleLevel == i) { scribble = true; scribbleLevel = i }
                         }
                     }
-                    Text("تصحيح الأشكال", Modifier.padding(top = 8.dp))
+                    Text(L("تصحيح الأشكال"), Modifier.padding(top = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-                        listOf("إيقاف", "بالتثبيت", "تلقائي").forEachIndexed { i, name ->
+                        listOf(L("إيقاف"), L("بالتثبيت"), L("تلقائي")).forEachIndexed { i, name ->
                             Choice(name, shapeFix == i) { shapeFix = i }
                         }
                     }
-                    ActionRow("الإيماءات", close { gesturesOpen = true })
-                    SwitchRow("المسح بظهر اليد", hand) { hand = it }
-                    SwitchRow("مستشعر الصباعين", sense) { sense = it }
-                    SwitchRow("انزلاق بعد الزوم", glide) { glide = it }
-                    SwitchRow("حساسية كتابة عالية", sensitive) { sensitive = it }
-                    SwitchRow("مسح الفاضي يرجّع القلم", eraseMissReturns) { eraseMissReturns = it }
+                    ActionRow(L("الإيماءات"), close { gesturesOpen = true })
+                    SwitchRow(L("المسح بظهر اليد"), hand) { hand = it }
+                    SwitchRow(L("مستشعر الصباعين"), sense) { sense = it }
+                    SwitchRow(L("انزلاق بعد الزوم"), glide) { glide = it }
+                    SwitchRow(L("حساسية كتابة عالية"), sensitive) { sensitive = it }
+                    SwitchRow(L("مسح الفاضي يرجّع القلم"), eraseMissReturns) { eraseMissReturns = it }
                     }
                     2 -> {
-                    ActionRow("تسمية الملف (${notebook.title})", close { newName = notebook.title; naming = true })
-                    SwitchRow("صفحات PDF الجديدة لانهائية", pdfInf) { on ->
+                    ActionRow(L("تسمية الملف (${notebook.title})", "Rename file (${notebook.title})"), close { newName = notebook.title; naming = true })
+                    SwitchRow(L("صفحات PDF الجديدة لانهائية"), pdfInf) { on ->
                         pdfInf = on
                         library.newPdfPageAspect = if (on) 0f else 1.4142f
                         prefs.edit().putBoolean("pdfInf", on).apply()
                     }
-                    SwitchRow("صفحات الدفاتر الجديدة A4", a4) { on ->
+                    SwitchRow(L("صفحات الدفاتر الجديدة A4"), a4) { on ->
                         a4 = on
                         library.newPageAspect = if (on) 1.4142f else 0f
                         prefs.edit().putBoolean("a4", on).apply()
                     }
-                    if (info.pdfPage < 0) ActionRow("خلفية الصفحة", close { backgrounds = true })
+                    if (info.pdfPage < 0) ActionRow(L("خلفية الصفحة"), close { backgrounds = true })
                     if (info.pdfPage < 0 && info.paper != Paper.BLACKBOARD && info.paper != Paper.GREENBOARD) {
-                        Text("لون ورق هذه الصفحة", Modifier.padding(top = 4.dp))
+                        Text(L("لون ورق هذه الصفحة"), Modifier.padding(top = 4.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                             Tints.names.forEachIndexed { i, name ->
-                                Choice(name, info.tint == i && info.fill == 0 && info.bg.isEmpty()) { notebook = library.setLook(notebook, index, false) { it.copy(tint = i, fill = 0, bg = "") } }
+                                Choice(L(name), info.tint == i && info.fill == 0 && info.bg.isEmpty()) { notebook = library.setLook(notebook, index, false) { it.copy(tint = i, fill = 0, bg = "") } }
                             }
                         }
-                        ActionRow("اللون على كل الصفحات", close { notebook = library.setLook(notebook, index, true) { it.copy(tint = info.tint, fill = 0, bg = "") } })
+                        ActionRow(L("اللون على كل الصفحات"), close { notebook = library.setLook(notebook, index, true) { it.copy(tint = info.tint, fill = 0, bg = "") } })
                     }
-                    ActionRow("الفهرس", close { showIndex = true })
-                    ActionRow("ترتيب الصفحات", close { showPages = true })
-                    ActionRow("نسخ هذه الصفحة إلى دفتر آخر", close { showCopy = true })
-                    if (info.pdfPage < 0 && info.aspect > 0f) ActionRow("اجعل الصفحة لانهائية", close {
+                    ActionRow(L("الفهرس"), close { showIndex = true })
+                    ActionRow(L("ترتيب الصفحات"), close { showPages = true })
+                    ActionRow(L("نسخ هذه الصفحة إلى دفتر آخر"), close { showCopy = true })
+                    if (info.pdfPage < 0 && info.aspect > 0f) ActionRow(L("اجعل الصفحة لانهائية"), close {
                         notebook = library.setAspect(notebook, index, 0f)
                     })
-                    ActionRow("صفحة سبورة جديدة", close {
+                    ActionRow(L("صفحة سبورة جديدة"), close {
                         addAndOpen(Paper.BLACKBOARD, 0)
                     })
-                    SectionTitle("التصدير")
-                    ActionRow("PDF للدفتر كله", close { exportPdf("${notebook.title}.pdf") })
-                    ActionRow("PDF من صفحة لصفحة", close { showRange = true })
-                    ActionRow("الصفحة صورة", close { exportPng("${notebook.title}-${index + 1}.png") })
-                    ActionRow("الصفحة فيديو (بدون صوت)", close {
-                        android.widget.Toast.makeText(appContext, "اختر مكان الحفظ. التجهيز بياخد دقيقة تقريباً", android.widget.Toast.LENGTH_LONG).show()
+                    SectionTitle(L("التصدير"))
+                    ActionRow(L("PDF للدفتر كله"), close { exportPdf("${notebook.title}.pdf") })
+                    ActionRow(L("PDF من صفحة لصفحة"), close { showRange = true })
+                    ActionRow(L("الصفحة صورة"), close { exportPng("${notebook.title}-${index + 1}.png") })
+                    ActionRow(L("الصفحة فيديو (بدون صوت)"), close {
+                        android.widget.Toast.makeText(appContext, L("اختر مكان الحفظ. التجهيز بياخد دقيقة تقريباً"), android.widget.Toast.LENGTH_LONG).show()
                         exportVideo("${notebook.title}-${index + 1}.mp4")
                     })
                     }
                     else -> {
-                    SwitchRow("الحذف والإضافة على الشريط والدائرة معاً", linked) { link(it) }
-                    SectionTitle("أدوات الشريط (اضغط للإخفاء)")
+                    SwitchRow(L("الحذف والإضافة على الشريط والدائرة معاً"), linked) { link(it) }
+                    SectionTitle(L("أدوات الشريط (اضغط للإخفاء)"))
                     ToolChips(listOf(
-                        "PEN" to "القلم", "STYLE" to "زر A", "LASER" to "ليزر",
-                        "HIGHLIGHTER" to "هايلايتر", "ERASER" to "ممحاة", "FINGER" to "الكتابة بالإصبع", "SNIP" to "قص لصفحة جديدة", "TIDY" to "PDF مرتّب", "KEYBOARD" to "الكتابة بالكيبورد", "NAME" to "اسم الملف على الشريط",
-                        "LASSO" to "تحديد", "SHAPE" to "أشكال", "UNDO" to "تراجع", "REDO" to "إعادة",
-                        "BG" to "خلفية الصفحة", "SHEET" to "ستارة الكتابة", "MOVE" to "تحريك الشريط", "COLORS" to "الألوان",
-                        "LOCK" to "قفل الزوم", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "SETTINGS" to "زر الإعدادات",), { it !in hidden }) { id -> if (id in hidden) hidden.remove(id) else hidden.add(id) }
+                        "PEN" to L("القلم"), "STYLE" to L("زر A"), "LASER" to L("ليزر"),
+                        "HIGHLIGHTER" to L("هايلايتر"), "ERASER" to L("ممحاة"), "FINGER" to L("الكتابة بالإصبع"), "SNIP" to L("قص لصفحة جديدة"), "TIDY" to L("PDF مرتّب"), "KEYBOARD" to L("الكتابة بالكيبورد"), "NAME" to L("اسم الملف على الشريط"),
+                        "LASSO" to L("تحديد"), "SHAPE" to L("أشكال"), "UNDO" to L("تراجع"), "REDO" to L("إعادة"),
+                        "BG" to L("خلفية الصفحة"), "SHEET" to L("ستارة الكتابة"), "MOVE" to L("تحريك الشريط"), "COLORS" to L("الألوان"),
+                        "LOCK" to L("قفل الزوم"), "ROTATE" to L("تدوير الشاشة"), "AI" to L("الذكاء الاصطناعي"), "SETTINGS" to L("زر الإعدادات"),), { it !in hidden }) { id -> if (id in hidden) hidden.remove(id) else hidden.add(id) }
                     if (!linked) {
-                        SectionTitle("أدوات الدائرة (اضغط للإخفاء)")
+                        SectionTitle(L("أدوات الدائرة (اضغط للإخفاء)"))
                         ToolChips(listOf(
-                            "FINGER" to "الكتابة بالإصبع", "ERASER" to "ممحاة", "SHAPE" to "أشكال", "KEYBOARD" to "الكتابة بالكيبورد",
-                            "STYLE" to "زر A", "HIGHLIGHTER" to "هايلايتر",
+                            "FINGER" to L("الكتابة بالإصبع"), "ERASER" to L("ممحاة"), "SHAPE" to L("أشكال"), "KEYBOARD" to L("الكتابة بالكيبورد"),
+                            "STYLE" to L("زر A"), "HIGHLIGHTER" to L("هايلايتر"),
                         ), { it !in dotHidden }) { id -> if (id in dotHidden) dotHidden.remove(id) else dotHidden.add(id) }
                     }
-                    SectionTitle("الذكاء الاصطناعي")
-                    ActionRow("إعدادات الذكاء الاصطناعي", close { aiSettings = true })
-                    SectionTitle("التحديثات")
-                    ActionRow("البحث عن تحديثات (نسختك ${versionName(appContext)})", close { checkForUpdate(appContext) })
+                    SectionTitle(L("الذكاء الاصطناعي"))
+                    ActionRow(L("إعدادات الذكاء الاصطناعي"), close { aiSettings = true })
+                    SectionTitle(L("التحديثات"))
+                    ActionRow(L("البحث عن تحديثات (نسختك ${versionName(appContext)})", "Check for updates (your version ${versionName(appContext)})"), close { checkForUpdate(appContext) })
                     }
                     }
                 }
-                if (clearing) Confirm("مسح كل الكتابة في هذه الصفحة؟ (التراجع يرجّعها)", { clearing = false }) { view?.clearPage() }
+                if (clearing) Confirm(L("مسح كل الكتابة في هذه الصفحة؟ (التراجع يرجّعها)"), { clearing = false }) { view?.clearPage() }
                 if (arranging) ArrangeDialog(barOrder) { arranging = false }
                 if (tipsOpen) TipsDialog(tips) { tipsOpen = false }
                 if (gesturesOpen) GesturesDialog(gestures, { g, count ->
@@ -963,7 +977,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 if (tidying) TidyDialog(library, notebook, prefs, { tidying = false }) { blocks ->
                     tidied[0] = blocks
                     tidying = false
-                    exportTidy("${notebook.title}-مرتب.pdf")
+                    exportTidy(L("${notebook.title}-مرتب.pdf", "${notebook.title}-tidy.pdf"))
                 }
                 if (showAi) AiDialog(
                     prefs, canAll = notebook.pages.size > 1,
@@ -979,7 +993,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         }
                     },
                 )
-                if (clearingAll) Confirm("مسح كل الكتابة في كل صفحات «${notebook.title}»؟ (التراجع في كل صفحة يرجّعها)", { clearingAll = false }) {
+                if (clearingAll) Confirm(L("مسح كل الكتابة في كل صفحات «${notebook.title}»؟ (التراجع في كل صفحة يرجّعها)", "Clear all writing on all pages of «${notebook.title}»? (Undo on each page brings it back)"), { clearingAll = false }) {
                     wiping = true
                     val target = notebook
                     // on the writing thread, so it runs after every stroke already waiting to be saved
@@ -989,14 +1003,14 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             view?.reload()
                             wiping = false
                             android.widget.Toast.makeText(
-                                appContext, if (result.isSuccess) "تم مسح كتابة الملف" else "تعذر مسح بعض الصفحات",
+                                appContext, if (result.isSuccess) L("تم مسح كتابة الملف") else L("تعذر مسح بعض الصفحات"),
                                 android.widget.Toast.LENGTH_SHORT,
                             ).show()
                         }
                     }
                 }
                 if (wiping) AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { CircularProgressIndicator() })
-                if (confirm) Confirm("حذف هذه الصفحة نهائياً؟", { confirm = false }) {
+                if (confirm) Confirm(L("حذف هذه الصفحة نهائياً؟"), { confirm = false }) {
                     val gone = index
                     go(if (gone == notebook.pages.lastIndex) gone - 1 else gone)
                     notebook = library.deletePage(notebook, gone)
@@ -1110,7 +1124,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 result.onSuccess { notebook = it; index = at + 1 }
                                 android.widget.Toast.makeText(
                                     appContext,
-                                    if (result.isSuccess) "تم النسخ في صفحة جديدة" else "تعذر النسخ",
+                                    if (result.isSuccess) L("تم النسخ في صفحة جديدة") else L("تعذر النسخ"),
                                     android.widget.Toast.LENGTH_SHORT,
                                 ).show()
                             }
@@ -1215,7 +1229,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 index, notebook.pages.size,
                 add = { addAndOpen(if (info.pdfPage < 0) info.paper else Paper.WHITE, if (info.pdfPage < 0) info.tint else library.newTint, info.takeIf { it.pdfPage < 0 }) },
                 previous = { go(index - 1) }, next = { go(index + 1) },
-                pages = { showPages = true }, hide = { askHide = "NAV" to "شريط الصفحات" },
+                pages = { showPages = true }, hide = { askHide = "NAV" to L("شريط الصفحات") },
             )
             if (barSide < 4 && showBar) Box(
                 Modifier.fillMaxSize().windowInsetsPadding(cutoutSides),
@@ -1244,18 +1258,18 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 // while presenting there is no toolbar, so the laser settings open here on a second tap
                 if (presenting && laserOpts && special == Special.LASER) Dock {
                     LaserSettings(laserTrail, { laserTrail = it }, laserColor, { laserColor = it }, laserSize, { laserSize = it }, laserSeconds, { laserSeconds = it })
-                    TextButton(onClick = { laserOpts = false }) { Text("تم") }
+                    TextButton(onClick = { laserOpts = false }) { Text(L("تم")) }
                 }
                 if (!presenting) {
                 if (hasSelection || hasRegion) Dock {
                     if (hasSelection) {
-                        Text("اسحب الدائرة في ركن المحدد لتكبيره أو تصغيره", Modifier.padding(horizontal = 8.dp))
-                        TextButton(onClick = { view?.recolorSelection(color.toArgb()) }) { Text("تطبيق اللون") }
-                        TextButton(onClick = { view?.duplicateSelection() }) { Text("نسخ") }
-                        TextButton(onClick = { view?.deleteSelection() }) { Text("حذف المحدد") }
+                        Text(L("اسحب الدائرة في ركن المحدد لتكبيره أو تصغيره"), Modifier.padding(horizontal = 8.dp))
+                        TextButton(onClick = { view?.recolorSelection(color.toArgb()) }) { Text(L("تطبيق اللون")) }
+                        TextButton(onClick = { view?.duplicateSelection() }) { Text(L("نسخ")) }
+                        TextButton(onClick = { view?.deleteSelection() }) { Text(L("حذف المحدد")) }
                     }
                     // takes the marked area out of the page itself: writing, PDF print and pictures, leaving clean paper
-                    if (hasRegion) TextButton(onClick = { view?.cutRegion() }) { Text("✂ احذف المنطقة وامسح مكانها") }
+                    if (hasRegion) TextButton(onClick = { view?.cutRegion() }) { Text(L("✂ احذف المنطقة وامسح مكانها")) }
                 }
                 if (arabic) Dock { ArabicBar(library, notebook, color.toArgb(), hasSelection) { view } }
                 }
@@ -1277,33 +1291,33 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         if (backgrounds && info.pdfPage < 0) BackgroundDialog(library, notebook.id, info, { look, all -> notebook = library.setLook(notebook, index, all, look) }) { backgrounds = false }
         if (info.pdfPage >= 0 && backgrounds) {
             backgrounds = false
-            android.widget.Toast.makeText(appContext, "صفحة PDF خلفيتها هي الملف نفسه", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(appContext, L("صفحة PDF خلفيتها هي الملف نفسه"), android.widget.Toast.LENGTH_SHORT).show()
         }
         if (eraserMore) AlertDialog(
             onDismissRequest = { eraserMore = false },
-            title = { Text("الممحاة") },
+            title = { Text(L("الممحاة")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp)) {
-                    Text("يمسح")
+                    Text(L("يمسح"))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Choice("الكل", eraseFilter == EraseFilter.ALL) { eraseFilter = EraseFilter.ALL }
-                        Choice("القلم", eraseFilter == EraseFilter.PEN) { eraseFilter = EraseFilter.PEN }
-                        Choice("الهايلايتر", eraseFilter == EraseFilter.HIGHLIGHTER) { eraseFilter = EraseFilter.HIGHLIGHTER }
+                        Choice(L("الكل"), eraseFilter == EraseFilter.ALL) { eraseFilter = EraseFilter.ALL }
+                        Choice(L("القلم"), eraseFilter == EraseFilter.PEN) { eraseFilter = EraseFilter.PEN }
+                        Choice(L("الهايلايتر"), eraseFilter == EraseFilter.HIGHLIGHTER) { eraseFilter = EraseFilter.HIGHLIGHTER }
                     }
-                    Choice("ارجع للقلم بعد المسح", eraseReturns) { eraseReturns = !eraseReturns }
-                    Choice("مسحت مكان فاضي: ارجع لآخر قلم", eraseMissReturns) { eraseMissReturns = !eraseMissReturns }
-                    TextButton(onClick = { eraserMore = false; clearingAll = true }) { Text("امسح الكتابة في الملف كله") }
+                    Choice(L("ارجع للقلم بعد المسح"), eraseReturns) { eraseReturns = !eraseReturns }
+                    Choice(L("مسحت مكان فاضي: ارجع لآخر قلم"), eraseMissReturns) { eraseMissReturns = !eraseMissReturns }
+                    TextButton(onClick = { eraserMore = false; clearingAll = true }) { Text(L("امسح الكتابة في الملف كله")) }
                 }
             },
-            confirmButton = { TextButton({ eraserMore = false }) { Text("تم") } },
+            confirmButton = { TextButton({ eraserMore = false }) { Text(L("تم")) } },
         )
         if ((bubbleOn || full) && !quiet) {
             val dotExtras = listOf("FINGER", "ERASER", "SHAPE", "KEYBOARD", "STYLE").filter { it !in circleHidden() }
-            val bubbleTools = ((if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), "القلم")) else listOf(
-                Triple(inkKind, Icons.ink, "حبر"), Triple(Tool.BALLPOINT, Icons.ballpoint, "جاف"),
-                Triple(calKind, penIcon(calKind), "خط عربي"),
+            val bubbleTools = ((if (bubbleOnePen) listOf(Triple(penKind, penIcon(penKind), L("القلم"))) else listOf(
+                Triple(inkKind, Icons.ink, L("حبر")), Triple(Tool.BALLPOINT, Icons.ballpoint, L("جاف")),
+                Triple(calKind, penIcon(calKind), L("خط عربي")),
             )).filter { "kind_" + it.first.name !in circleHidden() }) +
-                listOfNotNull(Triple(Tool.HIGHLIGHTER, Icons.highlighter, "هايلايتر").takeIf { "HIGHLIGHTER" !in circleHidden() })
+                listOfNotNull(Triple(Tool.HIGHLIGHTER, Icons.highlighter, L("هايلايتر")).takeIf { "HIGHLIGHTER" !in circleHidden() })
             val bubbleColors = myColors.listFor(tool).map { Color(it) }
             if (twoBubbles) {
                 // pens and thickness in one circle, colours in the other; each shows what the other chose
@@ -1314,7 +1328,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
                     { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
                     full, { full = !full },
-                    penColor = ::colorOf, extras = dotExtras, extra = dotItem, mode = 1, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
+                    penColor = ::colorOf, onForget = { deletingColor = it.toArgb() }, extras = dotExtras, extra = dotItem, mode = 1, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
                 )
                 Bubble(
                     tool, erasing, color, bubbleColors, bubbleTools,
@@ -1323,7 +1337,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     { prefs.edit().putFloat("bcx", it.x).putFloat("bcy", it.y).apply() },
                     { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
                     full, { full = !full },
-                    penColor = ::colorOf, mode = 2, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it }, home = Offset(0.94f, 0.76f),
+                    penColor = ::colorOf, onForget = { deletingColor = it.toArgb() }, mode = 2, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it }, home = Offset(0.94f, 0.76f),
                 )
             } else Bubble(
                 tool, erasing, color, bubbleColors, bubbleTools,
@@ -1332,12 +1346,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 { prefs.edit().putFloat("bfx", it.x).putFloat("bfy", it.y).apply() },
                 { selectTool(it) }, { erasing = true; special = Special.NONE }, { color = it; erasing = false }, { picking = true },
                 full, { full = !full },
-                penColor = ::colorOf, extras = dotExtras, extra = dotItem, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
+                penColor = ::colorOf, onForget = { deletingColor = it.toArgb() }, extras = dotExtras, extra = dotItem, openSlot = bubbleSlot, onOpenSlot = { bubbleSlot = it },
             )
         }
         if (tips.switchButton && !presenting) {
             val use = tips.use(tipSlot)
-            TipSwitch(if (use.tool == null) Color.LightGray else Color(use.color), if (use.tool == null) "ممحاة" else "بدّل") {
+            TipSwitch(if (use.tool == null) Color.LightGray else Color(use.color), if (use.tool == null) L("ممحاة") else L("بدّل")) {
                 tipSlot = 1 - tipSlot
                 val next = tips.use(tipSlot)
                 val t = next.tool
@@ -1370,34 +1384,34 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         ZoomBadge(zoomPct, zoomStamp, Modifier.align(Alignment.Center))
         if (presenting) FloatingBar {
             RecordButtons()
-            Choice("كاميرا", cameraOn) { toggleCamera() }
-            Choice("إخفاء الإجابة", special == Special.SHAPE && shape == Shape.COVER) {
+            Choice(L("كاميرا"), cameraOn) { toggleCamera() }
+            Choice(L("إخفاء الإجابة"), special == Special.SHAPE && shape == Shape.COVER) {
                 special = if (special == Special.SHAPE) Special.NONE else Special.SHAPE
                 shape = Shape.COVER; erasing = false
             }
             QuestionTimer()
             // three favourite pens, one tap each
             listOf(
-                Triple("قلم أسود", Tool.TEACHER, Color.Black),
-                Triple("قلم أحمر", Tool.TEACHER, Color(VIVID_RED)),
-                Triple("هايلايتر", Tool.HIGHLIGHTER, Color(0xFFFBC02D)),
+                Triple(L("قلم أسود"), Tool.TEACHER, Color.Black),
+                Triple(L("قلم أحمر"), Tool.TEACHER, Color(VIVID_RED)),
+                Triple(L("هايلايتر"), Tool.HIGHLIGHTER, Color(0xFFFBC02D)),
             ).forEach { (name, t, c) ->
                 Choice(name, !erasing && special == Special.NONE && tool == t && color == c) {
                     tool = t; color = c; erasing = false; special = Special.NONE
                 }
             }
-            Choice("ممحاة", erasing) { erasing = true; special = Special.NONE }
-            Choice("ليزر", special == Special.LASER) {
+            Choice(L("ممحاة"), erasing) { erasing = true; special = Special.NONE }
+            Choice(L("ليزر"), special == Special.LASER) {
                 if (special == Special.LASER) laserOpts = !laserOpts else { special = Special.LASER; erasing = false; laserOpts = false }
             }
-            Choice("بقعة ضوء", special == Special.SPOTLIGHT) { special = toggle(special, Special.SPOTLIGHT); erasing = false }
-            Choice("حبر مؤقت", special == Special.TEMP_INK) { special = toggle(special, Special.TEMP_INK); erasing = false }
-            Choice("ستارة", curtain > 0f) { curtain = if (curtain > 0f) 0f else 0.75f }
+            Choice(L("بقعة ضوء"), special == Special.SPOTLIGHT) { special = toggle(special, Special.SPOTLIGHT); erasing = false }
+            Choice(L("حبر مؤقت"), special == Special.TEMP_INK) { special = toggle(special, Special.TEMP_INK); erasing = false }
+            Choice(L("ستارة"), curtain > 0f) { curtain = if (curtain > 0f) 0f else 0.75f }
             if (curtain > 0f) Slider(curtain, { curtain = it }, valueRange = 0.05f..1f, modifier = Modifier.width(160.dp))
-            TextButton(onClick = { view?.undo() }, enabled = canUndo) { Text("تراجع") }
-            TextButton(onClick = { go(index - 1) }, enabled = index > 0) { Text("السابقة") }
-            TextButton(onClick = { go(index + 1) }, enabled = index < notebook.pages.lastIndex) { Text("التالية") }
-            TextButton(onClick = { presenting = false; special = Special.NONE; curtain = 0f; cameraOn = false }) { Text("خروج") }
+            TextButton(onClick = { view?.undo() }, enabled = canUndo) { Text(L("تراجع")) }
+            TextButton(onClick = { go(index - 1) }, enabled = index > 0) { Text(L("السابقة")) }
+            TextButton(onClick = { go(index + 1) }, enabled = index < notebook.pages.lastIndex) { Text(L("التالية")) }
+            TextButton(onClick = { presenting = false; special = Special.NONE; curtain = 0f; cameraOn = false }) { Text(L("خروج")) }
         }
         }
     }
@@ -1523,18 +1537,18 @@ private fun LaserSettings(
 ) {
     Column(Modifier.width(280.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choice("خط", trail) { setTrail(true) }
-            Choice("نقطة", !trail) { setTrail(false) }
+            Choice(L("خط"), trail) { setTrail(true) }
+            Choice(L("نقطة"), !trail) { setTrail(false) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0xFFFF1744, 0xFF00E676, 0xFF2979FF, 0xFFD500F9, 0xFFFF9100).forEachIndexed { i, v ->
-                Swatch("ليزر ${i + 1}", Color(v), color == v.toInt()) { setColor(v.toInt()) }
+                Swatch(L("ليزر ${i + 1}", "Laser ${i + 1}"), Color(v), color == v.toInt()) { setColor(v.toInt()) }
             }
         }
-        Text("الحجم")
+        Text(L("الحجم"))
         Slider(size, setSize, valueRange = 3f..18f)
         if (trail) {
-            Text("يختفي بعد %.1f ث".format(seconds))
+            Text(L("يختفي بعد %.1f ث").format(seconds))
             Slider(seconds, setSeconds, valueRange = 0.3f..5f)
         }
     }
@@ -1547,13 +1561,13 @@ private fun ArrangeDialog(order: androidx.compose.runtime.snapshots.SnapshotStat
     var first by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("تبديل أماكن الأدوات") },
+        title = { Text(L("تبديل أماكن الأدوات")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                Text("اضغط على أداة، ثم على الأداة التي تريد أن تأخذ مكانها.")
+                Text(L("اضغط على أداة، ثم على الأداة التي تريد أن تأخذ مكانها."))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     order.forEachIndexed { i, id ->
-                        Choice("${i + 1}. ${barDefault.first { it.first == id }.second}", first == id) {
+                        Choice("${i + 1}. ${L(barDefault.first { it.first == id }.second)}", first == id) {
                             val other = first
                             if (other == null) first = id
                             else {
@@ -1567,9 +1581,9 @@ private fun ArrangeDialog(order: androidx.compose.runtime.snapshots.SnapshotStat
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("تم") } },
+        confirmButton = { TextButton(close) { Text(L("تم")) } },
         dismissButton = {
-            TextButton({ order.clear(); order.addAll(barDefault.map { it.first }); first = null }) { Text("الترتيب الأصلي") }
+            TextButton({ order.clear(); order.addAll(barDefault.map { it.first }); first = null }) { Text(L("الترتيب الأصلي")) }
         },
     )
 }
@@ -1589,7 +1603,7 @@ private fun rememberSpeech(said: (String) -> Unit): () -> Unit {
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
         runCatching { ask.launch(intent) }.onFailure {
-            android.widget.Toast.makeText(context, "الجهاز مافيهوش خدمة تحويل الصوت لكتابة", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, L("الجهاز مافيهوش خدمة تحويل الصوت لكتابة"), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 }

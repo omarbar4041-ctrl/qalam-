@@ -62,13 +62,13 @@ fun checkForUpdate(context: Context) {
     val app = context.applicationContext
     fun say(text: String) = Toast.makeText(app, text, Toast.LENGTH_LONG).show()
     if (phase is Phase.Downloading || phase == Phase.Installing) return
-    say("بدوّر على تحديث...")
+    say(L("بدوّر على تحديث..."))
     thread {
         val answer = newer(app)
         app.mainExecutor.execute {
             answer.onSuccess { release ->
-                if (release == null) say("إنت على آخر نسخة (${versionName(app)})") else found = release
-            }.onFailure { say("معرفتش أوصل للتحديثات. اتأكد إن النت شغال وجرّب تاني.") }
+                if (release == null) say(L("إنت على آخر نسخة (${versionName(app)})", "You have the latest version (${versionName(app)})")) else found = release
+            }.onFailure { say(L("معرفتش أوصل للتحديثات. اتأكد إن النت شغال وجرّب تاني.")) }
         }
     }
 }
@@ -127,7 +127,7 @@ class UpdateReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
             PackageInstaller.STATUS_FAILURE_ABORTED -> phase = Phase.Idle
-            else -> phase = Phase.Failed("تعذر تثبيت التحديث. جرّب تاني بعد شوية.")
+            else -> phase = Phase.Failed(L("تعذر تثبيت التحديث. جرّب تاني بعد شوية."))
         }
     }
 }
@@ -169,13 +169,13 @@ fun UpdatePrompt() {
         Phase.Idle -> Unit
         is Phase.Failed -> AlertDialog(
             onDismissRequest = { phase = Phase.Idle },
-            title = { Text("التحديث ما كملش") },
+            title = { Text(L("التحديث ما كملش")) },
             text = { Text(p.text) },
-            confirmButton = { TextButton({ phase = Phase.Idle }) { Text("تمام") } },
+            confirmButton = { TextButton({ phase = Phase.Idle }) { Text(L("تمام")) } },
         )
         else -> AlertDialog(
             onDismissRequest = {},
-            title = { Text(if (p is Phase.Downloading) "جاري تنزيل التحديث" else "جاري التثبيت") },
+            title = { Text(if (p is Phase.Downloading) L("جاري تنزيل التحديث") else L("جاري التثبيت")) },
             text = {
                 Column {
                     if (p is Phase.Downloading && p.percent >= 0) {
@@ -185,10 +185,10 @@ fun UpdatePrompt() {
                     } else {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(10.dp))
-                        Text(if (p is Phase.Downloading) "استنى شوية..." else "التطبيق هيقفل ويفتح تاني. دفاترك محفوظة.")
+                        Text(if (p is Phase.Downloading) L("استنى شوية...") else L("التطبيق هيقفل ويفتح تاني. دفاترك محفوظة."))
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("الشاشة هتفضل منوّرة. متقفلش التطبيق ولا تخرج منه لحد ما يخلص.")
+                    Text(L("الشاشة هتفضل منوّرة. متقفلش التطبيق ولا تخرج منه لحد ما يخلص."))
                 }
             },
             confirmButton = {},
@@ -197,19 +197,19 @@ fun UpdatePrompt() {
     val release = found ?: return
     AlertDialog(
         onDismissRequest = { found = null },
-        title = { Text("فيه تحديث جديد") },
-        text = { Text("دفاترك هتفضل زي ما هي. التطبيق ممكن يقفل بعد التثبيت، افتحه تاني.") },
+        title = { Text(L("فيه تحديث جديد")) },
+        text = { Text(L("دفاترك هتفضل زي ما هي. التطبيق ممكن يقفل بعد التثبيت، افتحه تاني.")) },
         confirmButton = {
             TextButton({
                 found = null
                 phase = Phase.Downloading(0)
                 thread {
                     runCatching { install(context, release.url) }.onFailure {
-                        phase = Phase.Failed("تعذر تنزيل التحديث. اتأكد إن النت شغال وجرّب تاني.")
+                        phase = Phase.Failed(L("تعذر تنزيل التحديث. اتأكد إن النت شغال وجرّب تاني."))
                     }
                 }
-            }) { Text("حدّث") }
+            }) { Text(L("حدّث")) }
         },
-        dismissButton = { TextButton({ found = null }) { Text("بعدين") } },
+        dismissButton = { TextButton({ found = null }) { Text(L("بعدين")) } },
     )
 }

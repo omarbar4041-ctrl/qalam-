@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -60,13 +61,15 @@ fun BoxScope.Bubble(
     penColor: (Tool) -> Color = { color },
     /** The bar's own buttons, shown in the circle too, so both always look and act the same. */
     extras: List<String> = emptyList(), extra: @Composable (String) -> Unit = {},
+    /** A colour was held down: ask whether to delete it. */
+    onForget: (Color) -> Unit = {},
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     // the real size of the screen area, so a thrown circle bounces exactly at its edges
     BoxWithConstraints(Modifier.fillMaxSize()) {
         BubbleBody(
             constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(),
             tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull,
-            mode, openSlot, onOpenSlot, home, penColor, extras, extra,
+            mode, openSlot, onOpenSlot, home, penColor, extras, extra, onForget,
         )
     }
 }
@@ -76,6 +79,7 @@ fun BoxScope.Bubble(
  * turning the device). Tap it: the colours form a ring around it and the pens fan out beyond the ring,
  * towards the middle of the screen. Tap the pen that is already chosen to set its thickness.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun BoxScope.BubbleBody(
     w: Float, h: Float,
@@ -85,7 +89,7 @@ private fun BoxScope.BubbleBody(
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
     full: Boolean, onFull: () -> Unit,
     mode: Int, openSlot: Int, onOpenSlot: (Int) -> Unit, home: Offset, penColor: (Tool) -> Color,
-    extras: List<String>, extra: @Composable (String) -> Unit,
+    extras: List<String>, extra: @Composable (String) -> Unit, onForget: (Color) -> Unit,
 ) {
     val density = LocalDensity.current
     var frac by remember {
@@ -98,6 +102,7 @@ private fun BoxScope.BubbleBody(
     val open = openSlot == slot
     fun setOpen(value: Boolean) = onOpenSlot(if (value) slot else 0)
     var sizing by remember { mutableStateOf(false) }
+    val openNow by rememberUpdatedState(open)
     LaunchedEffect(open) { if (!open) sizing = false }
     val t by animateFloatAsState(if (open) 1f else 0f, label = "bubble")
     val scope = rememberCoroutineScope()
@@ -153,13 +158,13 @@ private fun BoxScope.BubbleBody(
     }
 
     @Composable
-    fun Item(centre: Offset, diameter: Dp, selected: Boolean, fill: Color, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    fun Item(centre: Offset, diameter: Dp, selected: Boolean, fill: Color, onClick: () -> Unit, onHold: (() -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
         Box(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(centre.x.roundToInt() - diameter.roundToPx() / 2, centre.y.roundToInt() - diameter.roundToPx() / 2) }
                 .alpha(t).size(diameter).shadow(2.dp, CircleShape).background(fill, CircleShape)
                 .border(if (selected) 3.dp else if (fill == BarColor) 1.dp else 0.7.dp, if (selected) Accent else if (fill == BarColor) BarContent.copy(alpha = 0.12f) else Color.White, CircleShape)
-                .clickable(onClick = onClick),
+                .combinedClickable(onClick = onClick, onLongClick = onHold),
             Alignment.Center, content = content,
         )
     }
@@ -175,10 +180,10 @@ private fun BoxScope.BubbleBody(
             // with many colours the dots get smaller, so they stay side by side
             val dotSize = minOf(30.dp, around * (2f * Math.PI.toFloat() / (shown.size + 1)) - 2.dp)
             shown.forEachIndexed { i, c ->
-                Item(ring(around, i, shown.size + 1), dotSize, c == color, c, { onColor(c); setOpen(false); sizing = false }) {}
+                Item(ring(around, i, shown.size + 1), dotSize, c == color, c, { onColor(c); setOpen(false); sizing = false }, { onForget(c) }) {}
             }
             Item(ring(around, shown.size, shown.size + 1), dotSize, false, BarColor, { setOpen(false); sizing = false; onMore() }) {
-                Icon(Icons.plus, "ألوان أكثر", Modifier.size(16.dp), tint = BarContent)
+                Icon(Icons.plus, L("ألوان أكثر"), Modifier.size(16.dp), tint = BarContent)
             }
         }
         if (mode != 2) {
@@ -198,7 +203,7 @@ private fun BoxScope.BubbleBody(
                 Item(fan(reach, tools.size + i, pens), 36.dp, false, BarColor, {}) { extra(id) }
             }
             Item(fan(reach, tools.size + extras.size, pens), 36.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
-                Icon(Icons.fullscreen, "ملء الشاشة", Modifier.size(22.dp), tint = if (full) Accent else BarContent)
+                Icon(Icons.fullscreen, L("ملء الشاشة"), Modifier.size(22.dp), tint = if (full) Accent else BarContent)
             }
         }
     }
@@ -260,7 +265,7 @@ private fun BoxScope.BubbleBody(
                         caught = flight?.isActive == true
                         if (caught) { flight?.cancel(); saveAt(frac) }
                     },
-                    onTap = { if (!caught) { setOpen(!open); if (open) sizing = false } },
+                    onTap = { if (!caught) { setOpen(!openNow); sizing = false } },
                 )
             },
         Alignment.Center,

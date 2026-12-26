@@ -77,7 +77,7 @@ fun FlySize(value: Float, range: ClosedFloatingPointRange<Float>, upright: Boole
     Box(
         Modifier.padding(4.dp).size(if (upright) 26.dp else 96.dp, if (upright) 96.dp else 26.dp)
             .background(BarContent.copy(alpha = 0.07f), RoundedCornerShape(10.dp))
-            .semantics { contentDescription = "حجم الممحاة" }
+            .semantics { contentDescription = L("حجم الممحاة") }
             .pointerInput(upright) {
                 awaitEachGesture {
                     fun take(x: Float, y: Float) {

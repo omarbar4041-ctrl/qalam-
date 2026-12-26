@@ -95,7 +95,7 @@ class CameraPreview(context: Context) : TextureView(context), TextureView.Surfac
         }.onFailure { failed() }
     }
 
-    private fun failed() = Toast.makeText(context, "تعذر تشغيل الكاميرا", Toast.LENGTH_SHORT).show()
+    private fun failed() = Toast.makeText(context, L("تعذر تشغيل الكاميرا"), Toast.LENGTH_SHORT).show()
 
     fun close() {
         closed = true

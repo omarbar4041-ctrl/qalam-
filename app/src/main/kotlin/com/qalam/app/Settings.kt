@@ -39,11 +39,11 @@ fun SettingsDialog(close: () -> Unit, content: @Composable ColumnScope.(Int) -> 
     Surface(Modifier.widthIn(max = 280.dp), shape = RoundedCornerShape(16.dp), color = BarColor, contentColor = BarContent, shadowElevation = 6.dp) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("الإعدادات", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(L("الإعدادات"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 Text("✕", Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = close).padding(8.dp))
             }
             Row(Modifier.fillMaxWidth().background(BarContent.copy(alpha = 0.06f), RoundedCornerShape(9.dp)).padding(2.dp)) {
-                listOf("الشاشة", "الكتابة", "الصفحات", "الأدوات").forEachIndexed { i, name ->
+                listOf(L("الشاشة"), L("الكتابة"), L("الصفحات"), L("الأدوات")).forEachIndexed { i, name ->
                     Text(
                         name,
                         Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
@@ -117,9 +117,9 @@ fun ScreenRateSection() {
             kotlinx.coroutines.delay(1000)
         }
     }
-    SectionTitle("الشاشة")
-    Text("المعدل دلوقتي: $now هرتز — أقصى ما يعرضه الجهاز للتطبيق: $most هرتز", Modifier.padding(vertical = 6.dp))
-    ActionRow("فتح إعدادات شاشة الهاتف") {
+    SectionTitle(L("الشاشة"))
+    Text(L("المعدل دلوقتي: $now هرتز — أقصى ما يعرضه الجهاز للتطبيق: $most هرتز", "Current rate: $now Hz — the most the device gives the app: $most Hz"), Modifier.padding(vertical = 6.dp))
+    ActionRow(L("فتح إعدادات شاشة الهاتف")) {
         runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)) }
     }
 }
@@ -159,7 +159,7 @@ fun BoxScope.MarkOverlay(exit: () -> Unit) {
             }
         }
         FilledTonalButton(onClick = exit, Modifier.align(Alignment.TopCenter).padding(top = 14.dp)) {
-            Text("وضع علامة مهم: المس أي مكان · اضغط هنا للخروج")
+            Text(L("وضع علامة مهم: المس أي مكان · اضغط هنا للخروج"))
         }
     }
 }
@@ -171,30 +171,30 @@ fun IndexDialog(notebook: Notebook, current: Int, go: (Int) -> Unit, rename: (In
     AlertDialog(
         onDismissRequest = close,
         shape = RoundedCornerShape(28.dp),
-        title = { Text("فهرس الدفتر") },
+        title = { Text(L("فهرس الدفتر")) },
         text = {
             LazyColumn {
                 itemsIndexed(notebook.pages, key = { _, p -> p.id }) { i, p ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "${i + 1}.  " + p.title.ifBlank { "صفحة ${i + 1}" },
+                            "${i + 1}.  " + p.title.ifBlank { L("صفحة ${i + 1}", "Page ${i + 1}") },
                             Modifier.weight(1f).clickable { go(i); close() }.padding(vertical = 10.dp),
                             color = if (i == current) Accent else MaterialTheme.colorScheme.onSurface,
                         )
-                        TextButton(onClick = { renaming = i; text = p.title }) { Text("تسمية") }
+                        TextButton(onClick = { renaming = i; text = p.title }) { Text(L("تسمية")) }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("إغلاق") } },
+        confirmButton = { TextButton(onClick = close) { Text(L("إغلاق")) } },
     )
     renaming?.let { i ->
         AlertDialog(
             onDismissRequest = { renaming = null },
-            title = { Text("عنوان الصفحة ${i + 1}") },
+            title = { Text(L("عنوان الصفحة ${i + 1}", "Title of page ${i + 1}")) },
             text = { OutlinedTextField(text, { text = it }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { rename(i, text); renaming = null }) { Text("حفظ") } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("إلغاء") } },
+            confirmButton = { TextButton(onClick = { rename(i, text); renaming = null }) { Text(L("حفظ")) } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(L("إلغاء")) } },
         )
     }
 }
@@ -206,19 +206,19 @@ fun CopyDialog(library: Library, notebook: Notebook, index: Int, close: () -> Un
     AlertDialog(
         onDismissRequest = close,
         shape = RoundedCornerShape(28.dp),
-        title = { Text("انسخ الصفحة ${index + 1} إلى دفتر") },
+        title = { Text(L("انسخ الصفحة ${index + 1} إلى دفتر", "Copy page ${index + 1} to a notebook")) },
         text = {
             LazyColumn {
                 itemsIndexed(all, key = { _, n -> n.id }) { _, n ->
                     Text(
-                        n.title + if (n.id == notebook.id) "  (هذا الدفتر)" else "",
+                        n.title + if (n.id == notebook.id) L("  (هذا الدفتر)") else "",
                         Modifier.fillMaxWidth().clickable {
                             close()
                             io.execute {
                                 val result = runCatching { library.copyPageTo(notebook, index, n.id) }
                                 context.mainExecutor.execute {
                                     android.widget.Toast.makeText(
-                                        context, if (result.isSuccess) "تم النسخ إلى «${n.title}»" else "تعذر النسخ",
+                                        context, if (result.isSuccess) L("تم النسخ إلى «${n.title}»", "Copied to «${n.title}»") else L("تعذر النسخ"),
                                         android.widget.Toast.LENGTH_SHORT,
                                     ).show()
                                 }
@@ -228,7 +228,7 @@ fun CopyDialog(library: Library, notebook: Notebook, index: Int, close: () -> Un
                 }
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("إلغاء") } },
+        confirmButton = { TextButton(onClick = close) { Text(L("إلغاء")) } },
     )
 }
 
@@ -242,17 +242,17 @@ fun RangeDialog(pages: Int, close: () -> Unit, ok: (Int, Int) -> Unit) {
     AlertDialog(
         onDismissRequest = close,
         shape = RoundedCornerShape(28.dp),
-        title = { Text("تصدير PDF من صفحة لصفحة") },
+        title = { Text(L("تصدير PDF من صفحة لصفحة")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(from, { from = it }, label = { Text("من صفحة") }, singleLine = true,
+                OutlinedTextField(from, { from = it }, label = { Text(L("من صفحة")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(to, { to = it }, label = { Text("إلى صفحة (الأخيرة $pages)") }, singleLine = true,
+                OutlinedTextField(to, { to = it }, label = { Text(L("إلى صفحة (الأخيرة $pages)", "To page (last is $pages)")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             }
         },
-        confirmButton = { TextButton(enabled = valid, onClick = { close(); ok(a!!, b!!) }) { Text("تصدير") } },
-        dismissButton = { TextButton(onClick = close) { Text("إلغاء") } },
+        confirmButton = { TextButton(enabled = valid, onClick = { close(); ok(a!!, b!!) }) { Text(L("تصدير")) } },
+        dismissButton = { TextButton(onClick = close) { Text(L("إلغاء")) } },
     )
 }
 
@@ -260,18 +260,18 @@ fun RangeDialog(pages: Int, close: () -> Unit, ok: (Int, Int) -> Unit) {
 @Composable
 fun GesturesDialog(on: Map<Gesture, Int>, set: (Gesture, Int) -> Unit, close: () -> Unit) = androidx.compose.material3.AlertDialog(
     onDismissRequest = close,
-    title = { Text("الإيماءات") },
+    title = { Text(L("الإيماءات")) },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("اختار لكل حاجة بكام صباع", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
+            Text(L("اختار لكل حاجة بكام صباع"), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
             Gesture.entries.forEach { g ->
-                Text(g.title, style = MaterialTheme.typography.titleSmall)
-                Text(g.help, style = MaterialTheme.typography.bodySmall)
+                Text(L(g.title), style = MaterialTheme.typography.titleSmall)
+                Text(L(g.help), style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.padding(top = 4.dp, bottom = 12.dp), Arrangement.spacedBy(6.dp)) {
                     (listOf(0) + g.choices).forEach { count ->
                         val chosen = (on[g] ?: 0) == count
                         Text(
-                            if (count == 0) "إيقاف" else "$count",
+                            if (count == 0) L("إيقاف") else "$count",
                             Modifier.clip(RoundedCornerShape(12.dp))
                                 .background(if (chosen) Color(0xFF3B7CF6) else BarContent.copy(alpha = 0.08f))
                                 .clickable { set(g, count) }.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -282,5 +282,5 @@ fun GesturesDialog(on: Map<Gesture, Int>, set: (Gesture, Int) -> Unit, close: ()
             }
         }
     },
-    confirmButton = { androidx.compose.material3.TextButton(close) { Text("تم") } },
+    confirmButton = { androidx.compose.material3.TextButton(close) { Text(L("تم")) } },
 )

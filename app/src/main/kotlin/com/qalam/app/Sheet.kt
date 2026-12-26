@@ -64,13 +64,13 @@ fun WritingSheet(
             @Composable
             fun Word(text: String, click: () -> Unit) =
                 Text(text, Modifier.clickable(onClick = click).padding(horizontal = 12.dp, vertical = 6.dp), color = Color(0xFF232744))
-            Word("✕ اقفل", close)
+            Word(L("✕ اقفل"), close)
             Box(Modifier.weight(1f), Alignment.Center) {
                 Box(Modifier.size(60.dp, 6.dp).background(Color(0xFF9AA0B5), RoundedCornerShape(3.dp)))
             }
-            Word("تراجع", undo)
-            Word("إعادة", redo)
-            Word("امسح الورقة", clear)
+            Word(L("تراجع"), undo)
+            Word(L("إعادة"), redo)
+            Word(L("امسح الورقة"), clear)
         }
         AndroidView(
             modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
@@ -152,7 +152,7 @@ fun TinyButton(press: () -> Unit) = CompositionLocalProvider(LocalLayoutDirectio
             Box(
                 Modifier.size(42.dp).shadow(4.dp, CircleShape).background(BarColor, CircleShape).border(2.dp, Accent, CircleShape),
                 Alignment.Center,
-            ) { Icon(Icons.fullscreen, "إرجاع الشريط", Modifier.size(22.dp), tint = Accent) }
+            ) { Icon(Icons.fullscreen, L("إرجاع الشريط"), Modifier.size(22.dp), tint = Accent) }
         }
     }
 }

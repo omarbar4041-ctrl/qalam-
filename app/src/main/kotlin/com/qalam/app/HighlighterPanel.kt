@@ -45,14 +45,14 @@ fun HighlighterPanel(
     setColor: (Color) -> Unit, setWidth: (Float) -> Unit, setDensity: (Float) -> Unit, setSmoothing: (Float) -> Unit,
     setStraight: (Boolean) -> Unit, setLevel: (Boolean) -> Unit,
     addColor: (Int) -> Unit, forgetColor: (Int) -> Unit, moreColors: () -> Unit, close: () -> Unit,
-) = BarCard(modifier, 300.dp, "الهايلايتر", close) {
+) = BarCard(modifier, 300.dp, L("الهايلايتر"), close) {
     // what it will look like over words
     Box(
         Modifier.fillMaxWidth().height(52.dp).background(Color.White, RoundedCornerShape(12.dp))
             .border(1.dp, BarContent.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
         Alignment.Center,
     ) {
-        Text("قلم للكتابة والتدريس", color = Color(0xFF1A1A1A), fontSize = 17.sp)
+        Text(L("قلم للكتابة والتدريس"), color = Color(0xFF1A1A1A), fontSize = 17.sp)
         Canvas(Modifier.fillMaxSize().padding(horizontal = 44.dp)) {
             val thick = (12f + width * 2.2f).coerceAtMost(40f).dp.toPx()
             val path = Path().apply {
@@ -70,7 +70,7 @@ fun HighlighterPanel(
         Step("+") { setWidth(stepped(width, 1)) }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("الكثافة", fontSize = 15.sp)
+        Text(L("الكثافة"), fontSize = 15.sp)
         Slider(
             density, setDensity, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0.1f..0.85f,
             colors = SliderDefaults.colors(thumbColor = Pick, activeTrackColor = Pick, inactiveTrackColor = BarContent.copy(alpha = 0.12f)),
@@ -80,7 +80,7 @@ fun HighlighterPanel(
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         // free hand or ruler straight: each button shows the line it draws
         listOf(false, true).forEach { ruled ->
-            Choose(Modifier.weight(1f), if (ruled) "خط مستقيم" else "خط حر", straight == ruled, { setStraight(ruled) }) { ink ->
+            Choose(Modifier.weight(1f), if (ruled) L("خط مستقيم") else L("خط حر"), straight == ruled, { setStraight(ruled) }) { ink ->
                 Canvas(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
                     val path = Path().apply {
                         moveTo(0f, center.y)
@@ -92,6 +92,6 @@ fun HighlighterPanel(
             }
         }
     }
-    BarSwitch("عدّل الميل البسيط على السطر", level, setLevel)
-    BarSwitch("تسوية الخطوط", smoothing > 0f) { setSmoothing(if (it) 0.5f else 0f) }
+    BarSwitch(L("عدّل الميل البسيط على السطر"), level, setLevel)
+    BarSwitch(L("تسوية الخطوط"), smoothing > 0f) { setSmoothing(if (it) 0.5f else 0f) }
 }

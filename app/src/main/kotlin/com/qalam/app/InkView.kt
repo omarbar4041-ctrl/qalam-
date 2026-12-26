@@ -583,12 +583,12 @@ class InkView(
     private fun toTyped(around: List<Point>) {
         val current = page ?: return
         val chosen = Selection.lasso(current.strokes(), around).filter { !it.isBox && it.tool != Tool.HIGHLIGHTER }
-        if (chosen.isEmpty()) { toast("حوّط على الكتابة اللي عايز تحوّلها"); return }
-        Handwriting.read(chosen, { toast("بننزّل ملف اللغة أول مرة…") }) { words ->
+        if (chosen.isEmpty()) { toast(L("حوّط على الكتابة اللي عايز تحوّلها")); return }
+        Handwriting.read(chosen, { toast(L("بننزّل ملف اللغة أول مرة…")) }) { words ->
             // the page may have been turned or the writing changed while it was being read
             val still = current.strokes().mapTo(HashSet()) { it.id }
             if (page !== current || chosen.any { it.id !in still }) return@read
-            if (words == null) { toast("ماقدرتش أقرا الكتابة (أول مرة محتاجة إنترنت)"); return@read }
+            if (words == null) { toast(L("ماقدرتش أقرا الكتابة (أول مرة محتاجة إنترنت)")); return@read }
             val box = Selection.bounds(chosen) ?: return@read
             val rows = words.count { it == '\n' } + 1
             val size = ((box.bottom - box.top) / rows / 1.4f).coerceIn(16f, 60f)
@@ -620,7 +620,7 @@ class InkView(
             val picture = TableArt.draw(columns, rows, w, h, style)
             java.io.File(library.dir(notebook), name).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }.isSuccess
-        if (!saved) { toast("تعذر إضافة الجدول"); return }
+        if (!saved) { toast(L("تعذر إضافة الجدول")); return }
         val left = centerX() - w / 2
         val top = centerY() - h / 2
         val id = current.newId()
@@ -723,13 +723,13 @@ class InkView(
     fun saveSnippet(snippets: Snippets, name: String) {
         val strokes = selected.filter { it.tool != Tool.IMAGE } // pictures belong to their notebook
         if (strokes.isEmpty() || name.isBlank()) return
-        io.execute { runCatching { snippets.save(name.trim(), strokes) }.onFailure { post { toast("تعذر الحفظ") } } }
+        io.execute { runCatching { snippets.save(name.trim(), strokes) }.onFailure { post { toast(L("تعذر الحفظ")) } } }
     }
 
     fun insertSnippet(snippets: Snippets, name: String) {
         val current = page ?: return
         runCatching { snippets.insert(name, current, centerX(), centerY()) }
-            .onSuccess(::insert).onFailure { toast("تعذر الإدراج") }
+            .onSuccess(::insert).onFailure { toast(L("تعذر الإدراج")) }
     }
 
     /** A tap on a cover shows or hides what is under it. */
@@ -779,7 +779,7 @@ class InkView(
         val needsPatch = backdrop != null || current.strokes().any { it.tool == Tool.IMAGE && it.reach.intersects(box) }
         val patch = if (!needsPatch) null else hideBackground(current, area, box)
         val change = Change(cut.removed, cut.added + listOfNotNull(patch))
-        if (change.isEmpty) { toast("المنطقة فاضية، مفيش حاجة تتحذف"); return }
+        if (change.isEmpty) { toast(L("المنطقة فاضية، مفيش حاجة تتحذف")); return }
         current.commit(change)
         save(Op.Commit(change))
         clearSelection()
@@ -929,7 +929,7 @@ class InkView(
             val result = if (early != null) Result.success(early) else runCatching { journal.load() }
             post {
                 result.onSuccess { page = it; relink(); refresh(); reportView() }
-                    .onFailure { toast("تعذر فتح الصفحة: ${it.message}") }
+                    .onFailure { toast(L("تعذر فتح الصفحة: ${it.message}", "Could not open the page: ${it.message}")) }
             }
             if (first.pdfPage >= 0) {
                 runCatching { Pdf.background(library, notebook, first, 1100) }.onSuccess { low ->
@@ -937,7 +937,7 @@ class InkView(
                 }
                 runCatching { Pdf.background(library, notebook, first) }
                     .onSuccess { full -> post { if (info === first) { backdrop = full; bgRefresh() } } }
-                    .onFailure { post { toast("تعذر عرض صفحة PDF: ${it.message}") } }
+                    .onFailure { post { toast(L("تعذر عرض صفحة PDF: ${it.message}", "Could not show the PDF page: ${it.message}")) } }
             }
         }
     }
@@ -947,7 +947,7 @@ class InkView(
     private fun save(op: Op) {
         val j = journal
         io.execute {
-            runCatching { j.append(op) }.onFailure { post { toast("تعذر الحفظ: ${it.message}") } }
+            runCatching { j.append(op) }.onFailure { post { toast(L("تعذر الحفظ: ${it.message}", "Could not save: ${it.message}")) } }
         }
     }
 
@@ -1964,7 +1964,7 @@ class InkView(
                     .page(canvas, info, null, strokes, shown, detail = pdf, detailMatrix = matrix)
                 bitmap
             }
-            post { result.onSuccess { onSnip(it) }.onFailure { toast("تعذر القص: ${it.message}") } }
+            post { result.onSuccess { onSnip(it) }.onFailure { toast(L("تعذر القص: ${it.message}", "Could not cut: ${it.message}")) } }
         }
     }
 

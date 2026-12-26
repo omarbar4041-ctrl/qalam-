@@ -83,11 +83,11 @@ private fun colorKey(tool: Tool?) = when (tool) {
 
 /** The name of a tool's colour set, for the colour panel. */
 fun colorSetName(tool: Tool?) = when (colorKey(tool)) {
-    "TEACHER" -> "الحبر السائل"
-    "BALLPOINT" -> "الجاف"
-    "CALLIGRAPHY" -> "الخط العربي"
-    "HIGHLIGHTER" -> "الهايلايتر"
-    "TEXT" -> "النص"
+    "TEACHER" -> L("الحبر السائل")
+    "BALLPOINT" -> L("الجاف")
+    "CALLIGRAPHY" -> L("الخط العربي")
+    "HIGHLIGHTER" -> L("الهايلايتر")
+    "TEXT" -> L("النص")
     else -> ""
 }
 
@@ -248,16 +248,16 @@ fun ColorDialog(colors: MyColors, current: Color, tool: Tool?, close: () -> Unit
         }
     }
     val saved: @Composable () -> Unit = {
-        Text(if (setName.isEmpty()) "ألواني (المس لوناً لاختياره)" else "ألوان $setName (المس لوناً لاختياره)")
+        Text(if (setName.isEmpty()) L("ألواني (المس لوناً لاختياره)") else L("ألوان $setName (المس لوناً لاختياره)", "$setName colours (tap one to choose it)"))
         mine.chunked(6).forEach { row ->
             Row { row.forEach { c -> Dot(Color(c), 44, picked.toArgb() == c) { picked = Color(c) } } }
         }
         if (picked.toArgb() in mine) {
             TextButton(onClick = { colors.remove(tool, picked.toArgb()) }, enabled = mine.size > 1) {
-                Text("حذف هذا اللون من ألواني")
+                Text(L("حذف هذا اللون من ألواني"))
             }
         }
-        TextButton(onClick = { colors.reset(tool) }) { Text("رجّع الألوان الأساسية") }
+        TextButton(onClick = { colors.reset(tool) }) { Text(L("رجّع الألوان الأساسية")) }
     }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -283,14 +283,14 @@ fun ColorDialog(colors: MyColors, current: Color, tool: Tool?, close: () -> Unit
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp)
                         .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(3.dp)))
-                    Text(if (setName.isEmpty()) "الألوان" else "ألوان $setName", style = MaterialTheme.typography.titleLarge)
+                    Text(if (setName.isEmpty()) L("الألوان") else L("ألوان $setName", "$setName colours"), style = MaterialTheme.typography.titleLarge)
                     if (wide) Row(Modifier.weight(1f, fill = false), Arrangement.spacedBy(20.dp)) {
                         Scrolling(Modifier.weight(1f)) { square() }
                         Scrolling(Modifier.weight(1f)) { amounts(); saved() }
                     } else Scrolling(Modifier.weight(1f, fill = false)) { square(); amounts(); saved() }
                     Row(Modifier.align(Alignment.End), Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = close) { Text("إلغاء") }
-                        Button(onClick = { colors.add(tool, picked.toArgb()); choose(picked); close() }) { Text("استخدم واحفظ") }
+                        TextButton(onClick = close) { Text(L("إلغاء")) }
+                        Button(onClick = { colors.add(tool, picked.toArgb()); choose(picked); close() }) { Text(L("استخدم واحفظ")) }
                     }
                 }
             }
