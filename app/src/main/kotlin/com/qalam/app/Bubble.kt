@@ -158,7 +158,7 @@ private fun BoxScope.BubbleBody(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(centre.x.roundToInt() - diameter.roundToPx() / 2, centre.y.roundToInt() - diameter.roundToPx() / 2) }
                 .alpha(t).size(diameter).shadow(2.dp, CircleShape).background(fill, CircleShape)
-                .border(if (selected) 3.dp else if (fill == BarColor) 1.dp else 1.2.dp, if (selected) Accent else if (fill == BarColor) BarContent.copy(alpha = 0.12f) else Color.White, CircleShape)
+                .border(if (selected) 3.dp else if (fill == BarColor) 1.dp else 0.7.dp, if (selected) Accent else if (fill == BarColor) BarContent.copy(alpha = 0.12f) else Color.White, CircleShape)
                 .clickable(onClick = onClick),
             Alignment.Center, content = content,
         )
@@ -169,12 +169,15 @@ private fun BoxScope.BubbleBody(
     if (t > 0.01f) {
         if (mode != 1) {
             // colours: a full circle around the bubble
-            val shown = colors.take(if (mode == 2) 12 else 10)
+            // the newest are at the end, so a colour just added is always among them
+            val shown = colors.takeLast(if (mode == 2) 18 else 15)
             val around = if (mode == 2) 70.dp else 64.dp
+            // with many colours the dots get smaller, so they stay side by side
+            val dotSize = minOf(30.dp, around * (2f * Math.PI.toFloat() / (shown.size + 1)) - 2.dp)
             shown.forEachIndexed { i, c ->
-                Item(ring(around, i, shown.size + 1), 30.dp, c == color, c, { onColor(c); setOpen(false); sizing = false }) {}
+                Item(ring(around, i, shown.size + 1), dotSize, c == color, c, { onColor(c); setOpen(false); sizing = false }) {}
             }
-            Item(ring(around, shown.size, shown.size + 1), 30.dp, false, BarColor, { setOpen(false); sizing = false; onMore() }) {
+            Item(ring(around, shown.size, shown.size + 1), dotSize, false, BarColor, { setOpen(false); sizing = false; onMore() }) {
                 Icon(Icons.plus, "ألوان أكثر", Modifier.size(16.dp), tint = BarContent)
             }
         }
@@ -185,16 +188,16 @@ private fun BoxScope.BubbleBody(
             val reach = if (pens > 6) 126.dp else 112.dp
             tools.forEachIndexed { i, (kind, icon, name) ->
                 val chosen = !erasing && kind == tool
-                Item(fan(reach, i, pens), 40.dp, chosen, BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
+                Item(fan(reach, i, pens), 36.dp, chosen, BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
                     val art = BarArt.of(icon, penColor(kind), BarContent, false)
-                    if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(23.dp))
-                    else InkIcon(icon, name, Modifier.size(23.dp), ink = if (Ui.mono) null else penColor(kind), tint = BarContent)
+                    if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(26.dp))
+                    else InkIcon(icon, name, Modifier.size(25.dp), ink = if (Ui.mono) null else penColor(kind), tint = BarContent)
                 }
             }
             extras.forEachIndexed { i, id ->
-                Item(fan(reach, tools.size + i, pens), 40.dp, false, BarColor, {}) { extra(id) }
+                Item(fan(reach, tools.size + i, pens), 36.dp, false, BarColor, {}) { extra(id) }
             }
-            Item(fan(reach, tools.size + extras.size, pens), 40.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
+            Item(fan(reach, tools.size + extras.size, pens), 36.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
                 Icon(Icons.fullscreen, "ملء الشاشة", Modifier.size(22.dp), tint = if (full) Accent else BarContent)
             }
         }
@@ -265,7 +268,7 @@ private fun BoxScope.BubbleBody(
         // a dot of the pen's own colour, growing with the thickness of its line
         val dot = sizeDot(width, 30f, 44f).dp
         // a thin white rim round the colour
-        Box(Modifier.size(dot).shadow(2.dp, CircleShape).background(color, CircleShape).border(1.5.dp, Color.White, CircleShape))
+        Box(Modifier.size(dot).shadow(2.dp, CircleShape).background(color, CircleShape).border(0.8.dp, Color.White, CircleShape))
         if (mode != 2) {
             val icon = if (erasing) Icons.eraser else tools.firstOrNull { it.first == tool }?.second
             val ink = if (color.luminance() > 0.55f) Color.Black else Color.White

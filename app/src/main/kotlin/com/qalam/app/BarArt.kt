@@ -33,7 +33,7 @@ object BarArt {
     }
 
     private fun Art.pen(rim: Color) {
-        line(rim, "M5.5 22 L7.6 13.5 L9 8.5 L15 8.5 L16.4 13.5 L18.5 22 Z", 2.4f)
+        line(rim, "M5.5 22 L7.6 13.5 L9 8.5 L15 8.5 L16.4 13.5 L18.5 22 Z", 1.2f)
         fill(Sun, "M5.5 22 L7.6 13.5 L16.4 13.5 L18.5 22 Z")
         fill(Orange, "M7.6 13.5 L9 8.5 L15 8.5 L16.4 13.5 Z")
     }
@@ -97,7 +97,7 @@ object BarArt {
             "ruqaa" -> art(key) { pen(edge); fill(tip, "M9.6 8.5 L9.6 5.5 L14.4 1.8 L14.4 8.5 Z") }
             "thuluth" -> art(key) { pen(edge); fill(tip, "M8.8 8.5 L8.8 4.5 L15.2 1.5 L15.2 8.5 Z"); line(Color.White, "M12 3.5 L12 7", 0.8f) }
             "highlighter" -> art(key) {
-                line(edge, "M5.5 22 L5.5 14 L8 11 L8.5 7.5 L9 4.8 L15 2 L15.5 7.5 L16 11 L18.5 14 L18.5 22 Z", 2.4f)
+                line(edge, "M5.5 22 L5.5 14 L8 11 L8.5 7.5 L9 4.8 L15 2 L15.5 7.5 L16 11 L18.5 14 L18.5 22 Z", 1.2f)
                 fill(body, "M5.5 22 L5.5 14 L8 11 L16 11 L18.5 14 L18.5 22 Z"); fill(Orange, "M8 11 L8.5 7.5 L15.5 7.5 L16 11 Z")
                 fill(Color(0xFFF9A825), "M9 7.5 L9 4.8 L15 2 L15 7.5 Z")
             }

@@ -55,7 +55,7 @@ fun PenPanel(
     mine: List<Int>,
     select: (Tool) -> Unit, remove: (Tool) -> Unit, restore: () -> Unit,
     setColor: (Color) -> Unit, setWidth: (Float) -> Unit, setSmoothing: (Float) -> Unit, setStyle: (Int) -> Unit,
-    forgetColor: (Int) -> Unit, moreColors: () -> Unit, close: () -> Unit,
+    addColor: (Int) -> Unit, forgetColor: (Int) -> Unit, moreColors: () -> Unit, close: () -> Unit,
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("qalam", Context.MODE_PRIVATE) }
@@ -73,36 +73,25 @@ fun PenPanel(
     }
     var removing by remember { mutableStateOf<Pair<Tool, String>?>(null) }
 
-    val card = if (Ui.night) Color(0xFF25262E) else Color(0xFFF7F7F8)
-    val line = if (Ui.night) Color(0xFFEDEDF2) else Color(0xFF26262B)
-    Surface(
-        modifier.padding(8.dp).widthIn(max = 380.dp).pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } },
-        shape = RoundedCornerShape(32.dp), color = card, contentColor = line, shadowElevation = 14.dp,
-    ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            // right to left: the star and the close button end up on the left
-            Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).clickable {
-                    if (current != null) favourites.remove(current) else favourites.add(Favourite(tool, color.toArgb(), width))
-                    while (favourites.size > 6) favourites.removeAt(0)
-                    keep()
-                }.semantics { contentDescription = "احفظ القلم في المفضلة" }, Alignment.Center) {
-                    Text(if (current != null) "★" else "☆", fontSize = 26.sp)
-                }
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(36.dp).clip(CircleShape).background(line.copy(alpha = 0.08f)).clickable(onClick = close), Alignment.Center) {
-                    Text("✕", fontSize = 18.sp)
-                }
-            }
+    val line = BarContent
+    BarCard(modifier, 320.dp, "القلم", close, extra = {
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).clickable {
+            if (current != null) favourites.remove(current) else favourites.add(Favourite(tool, color.toArgb(), width))
+            while (favourites.size > 6) favourites.removeAt(0)
+            keep()
+        }.semantics { contentDescription = "احفظ القلم في المفضلة" }, Alignment.Center) {
+            Text(if (current != null) "★" else "☆", fontSize = 22.sp)
+        }
+    }) {
             if (favourites.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
                 favourites.forEach { f ->
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(line.copy(alpha = 0.06f))
+                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(line.copy(alpha = 0.07f))
                         .clickable { select(f.tool); setColor(Color(f.color)); setWidth(f.width) }, Alignment.Center) {
                         InkIcon(penIcon(f.tool), "قلم مفضل", Modifier.size(22.dp), line, Color(f.color))
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().height(150.dp).padding(top = 4.dp), Arrangement.SpaceEvenly, Alignment.Bottom) {
+            Row(Modifier.fillMaxWidth().height(128.dp), Arrangement.SpaceEvenly, Alignment.Bottom) {
                 kinds.forEach { (kind, name) ->
                     val on = kind == tool
                     Column(
@@ -115,82 +104,36 @@ fun PenPanel(
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Canvas(Modifier.width(62.dp).weight(1f)) { pen(kind, if (on) color else restingColor(kind), on) }
+                        Canvas(Modifier.width(62.dp).weight(1f)) { pen(kind, if (on) color else if (Ui.mono) Color(0xFF55585F) else restingColor(kind), on) }
                         Text(name, fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center, color = line.copy(alpha = if (on) 1f else 0.55f))
                     }
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(line.copy(alpha = 0.12f)))
-            if (anyRemoved) TextButton(onClick = restore) { Text("رجّع الأقلام المحذوفة") }
+            if (anyRemoved) TextButton(onClick = restore) { Text("رجّع الأقلام المحذوفة", color = Pick) }
 
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Step("−") { setWidth(stepped(width, -1)) }
-                SizeTrack(width, setWidth, line, card, Modifier.weight(1f).padding(horizontal = 6.dp))
+                SizeTrack(width, setWidth, line, BarColor, Modifier.weight(1f).padding(horizontal = 4.dp))
                 Step("+") { setWidth(stepped(width, 1)) }
             }
-            Text("نوع الخط", Modifier.fillMaxWidth().padding(bottom = 6.dp), fontSize = 17.sp)
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 // solid, dashed, dotted: each button shows the line it draws
                 listOf("خط متصل", "خط متقطع", "خط منقط").forEachIndexed { i, name ->
-                    val on = style == i
-                    Box(
-                        Modifier.weight(1f).height(54.dp).panel(RoundedCornerShape(18.dp), card)
-                            .border(if (on) 2.dp else 0.dp, if (on) Accent else Color.Transparent, RoundedCornerShape(18.dp))
-                            .clip(RoundedCornerShape(18.dp)).clickable { setStyle(i) }.semantics { contentDescription = name },
-                    ) {
-                        Canvas(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                    Choose(Modifier.weight(1f), name, style == i, { setStyle(i) }) { ink ->
+                        Canvas(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
                             val dash = when (i) {
                                 1 -> PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 10.dp.toPx()))
                                 2 -> PathEffect.dashPathEffect(floatArrayOf(0.1f, 9.dp.toPx()))
                                 else -> null
                             }
-                            drawLine(line, Offset(0f, center.y), Offset(size.width, center.y), 4.dp.toPx(), StrokeCap.Round, dash)
+                            drawLine(ink, Offset(0f, center.y), Offset(size.width, center.y), 4.dp.toPx(), StrokeCap.Round, dash)
                         }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("تسوية الخطوط", Modifier.weight(1f), fontSize = 17.sp)
-                Switch(smoothing > 0f, { setSmoothing(if (it) 0.5f else 0f) })
-            }
-
-            val pages = mine.chunked(8).ifEmpty { listOf(emptyList()) }
-            val all = pages + listOf(softSet, deepSet) + listOf(recent)
-            val pager = rememberPagerState { all.size }
-            HorizontalPager(pager, Modifier.fillMaxWidth().padding(top = 12.dp)) { at ->
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                    all.getOrElse(at) { emptyList() }.forEach { value ->
-                        Box(
-                            Modifier.size(32.dp).clip(CircleShape).background(Color(value))
-                                .border(1.dp, line.copy(alpha = 0.18f), CircleShape)
-                                .combinedClickable(onClick = { setColor(Color(value)) }, onLongClick = { if (at < pages.size) forgetColor(value) }),
-                            Alignment.Center,
-                        ) {
-                            if (color.toArgb() == value) Text("✓", fontSize = 18.sp,
-                                color = if (Color(value).red + Color(value).green > 1.4f) Color.Black else Color.White)
-                        }
-                    }
-                    Box(
-                        Modifier.size(32.dp).clip(CircleShape)
-                            .background(Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)))
-                            .clickable(onClick = moreColors).semantics { contentDescription = "ألوان أكثر" },
-                    )
-                }
-            }
-            Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                all.indices.forEach { i ->
-                    val shade = line.copy(alpha = if (pager.currentPage == i) 0.85f else 0.3f)
-                    Canvas(Modifier.size(if (i == all.lastIndex) 14.dp else 9.dp)) {
-                        drawCircle(shade)
-                        // the last page is the recent colours, marked with a clock
-                        if (i == all.lastIndex) {
-                            drawLine(card, center, Offset(center.x, size.height * 0.2f), 2.dp.toPx())
-                            drawLine(card, center, Offset(size.width * 0.75f, center.y), 2.dp.toPx())
-                        }
-                    }
-                }
-            }
-        }
+            ColorShelf(mine, color.toArgb(), (recent + softSet + deepSet).distinct(), { setColor(Color(it)) }, addColor, forgetColor, moreColors)
+            BarSwitch("تسوية الخطوط", smoothing > 0f) { setSmoothing(if (it) 0.5f else 0f) }
     }
     removing?.let { (kind, name) ->
         AlertDialog(

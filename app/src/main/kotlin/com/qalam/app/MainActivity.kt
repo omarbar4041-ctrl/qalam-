@@ -1170,7 +1170,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     },
                     restore = { hidden.removeAll { it.startsWith("kind_") } },
                     setColor = { color = it }, setWidth = { width = it }, setSmoothing = { smoothing = it }, setStyle = { toolStyles[tool] = it.toFloat() },
-                    forgetColor = { deletingColor = it }, moreColors = { picking = true }, close = { options = false },
+                    addColor = { myColors.add(tool, it) }, forgetColor = { deletingColor = it }, moreColors = { picking = true }, close = { options = false },
                 )
                 }
             }
@@ -1189,7 +1189,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         setColor = { color = it }, setWidth = { width = it }, setDensity = { density = it }, setSmoothing = { smoothing = it },
                         setStraight = { straight = it },
                         setLevel = { levelHighlight = it; resumePrefs.edit().putBoolean("levelHighlight", it).apply() },
-                        forgetColor = { deletingColor = it }, moreColors = { picking = true }, close = { options = false },
+                        addColor = { myColors.add(tool, it) }, forgetColor = { deletingColor = it }, moreColors = { picking = true }, close = { options = false },
                     )
                 }
             }
