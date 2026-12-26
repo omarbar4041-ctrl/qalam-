@@ -447,7 +447,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     // the bar as a straight strip along the whole edge, and the page keys inside it
     var barEdge by remember { mutableStateOf(prefs.getBoolean("barEdge", false)) }
     var navInBar by remember { mutableStateOf(prefs.getBoolean("navInBar", false)) }
-    LaunchedEffect(barEdge, navInBar) { prefs.edit().putBoolean("barEdge", barEdge).putBoolean("navInBar", navInBar).apply() }
+    // which side the tools of a lying bar start from
+    var toolsLtr by remember { mutableStateOf(prefs.getBoolean("toolsLtr", false)) }
+    LaunchedEffect(barEdge, navInBar, toolsLtr) {
+        prefs.edit().putBoolean("barEdge", barEdge).putBoolean("navInBar", navInBar).putBoolean("toolsLtr", toolsLtr).apply()
+    }
     LaunchedEffect(navOn, knobOn) { prefs.edit().putBoolean("pageNav", navOn).putBoolean("knob", knobOn).apply() }
     // read only by the knob, so a moving page rebuilds nothing else
     val scrollAt = remember { mutableStateOf<Float?>(null) }
@@ -791,13 +795,16 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             val first = barOrder.filter { it in main && it !in hidden }
                             val order = first + barOrder.filter { it in history && it !in hidden } +
                                 barOrder.filter { it !in main && it !in history && (it !in hidden || it == "MORE") }
+                            // only the order is turned round: each tool keeps its own layout, so its menus read as before
+                            val usual = LocalLayoutDirection.current
+                            val along = if (upright) usual else if (toolsLtr) LayoutDirection.Ltr else LayoutDirection.Rtl
                             val shownItems: @Composable () -> Unit = {
                                 // a faint line sets the selection and finger tools apart from the rest
                                 val split = order.firstOrNull { it != "LASSO" && it != "FINGER" }
                                 order.forEach { id ->
                                     key(id) {
                                         if (id == "SHEET" || (id == split && id != order.first())) Rule(upright)
-                                        item(id, "bar")
+                                        CompositionLocalProvider(LocalLayoutDirection provides usual) { item(id, "bar") }
                                     }
                                 }
                                 if (navOn && navInBar) {
@@ -819,9 +826,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         if (upright) Column(horizontalAlignment = Alignment.CenterHorizontally) { keys() }
                                         else Row(verticalAlignment = Alignment.CenterVertically) { keys() }
                                     }
-                                    Rule(upright)
                                 }
-                                ToolIcon(Icons.back, L("دفاتري"), onClick = leave)
                             }
                             // from the main tools alone up to as many buttons as the screen holds
                             val setup = androidx.compose.ui.platform.LocalConfiguration.current
@@ -830,8 +835,19 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             val longest = minOf((order.size + 1) * 38f + wide, (if (upright) setup.screenHeightDp else setup.screenWidthDp).toFloat()).coerceAtLeast(shortest)
                             val room = if (edged) (if (upright) setup.screenHeightDp else setup.screenWidthDp).dp + 100.dp
                             else (shortest + (longest - shortest) * barLength).dp
-                            if (upright) Column(Modifier.width(36.dp).heightIn(max = room).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
-                            else Row(Modifier.widthIn(max = room).horizontalScroll(barScrollState), verticalAlignment = Alignment.CenterVertically) { shownItems() }
+                            // the way out stays put at the end of the bar; only the tools before it scroll
+                            CompositionLocalProvider(LocalLayoutDirection provides along) {
+                                if (upright) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Column(Modifier.weight(1f, fill = false).width(36.dp).heightIn(max = room).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
+                                    Rule(true)
+                                    ToolIcon(Icons.back, L("دفاتري"), onClick = leave)
+                                }
+                                else Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.weight(1f, fill = false).widthIn(max = room).horizontalScroll(barScrollState), verticalAlignment = Alignment.CenterVertically) { shownItems() }
+                                    Rule(false)
+                                    ToolIcon(Icons.back, L("دفاتري"), onClick = leave)
+                                }
+                            }
                     }
                   }
                 }
@@ -896,6 +912,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         resumePrefs.edit().putBoolean("bubbleOnePen", it).apply()
                     }
                     SwitchRow(L("شريط بطول الطرف بدون حواف دائرية"), barEdge) { barEdge = it }
+                    SwitchRow(L("أدوات الشريط من الشمال لليمين"), toolsLtr) { toolsLtr = it }
                     SwitchRow(L("شريط الصفحات"), navOn) { navOn = it }
                     if (navOn) SwitchRow(L("أزرار الصفحات داخل الشريط الأساسي"), navInBar) { navInBar = it }
                     SwitchRow(L("مقبض السكرول"), knobOn) { knobOn = it }

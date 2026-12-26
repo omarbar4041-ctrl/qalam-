@@ -384,6 +384,7 @@ private val english: Map<String, String> by lazy {
         put("دائرتان (أقلام وألوان)", "Two circles (pens and colours)")
         put("الأقلام بأيقونة واحدة في الدائرة", "One icon for the pens in the circle")
         put("شريط الصفحات", "Page bar")
+        put("أدوات الشريط من الشمال لليمين", "Bar tools from left to right")
         put("شريط بطول الطرف بدون حواف دائرية", "Straight bar along the whole edge")
         put("أزرار الصفحات داخل الشريط الأساسي", "Page buttons inside the main bar")
         put("مقبض السكرول", "Scroll handle")
