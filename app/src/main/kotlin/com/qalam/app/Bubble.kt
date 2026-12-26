@@ -163,7 +163,7 @@ private fun BoxScope.BubbleBody(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(centre.x.roundToInt() - diameter.roundToPx() / 2, centre.y.roundToInt() - diameter.roundToPx() / 2) }
                 .alpha(t).size(diameter).shadow(2.dp, CircleShape).background(fill, CircleShape)
-                .border(if (selected) 3.dp else if (fill == BarColor) 1.dp else 0.7.dp, if (selected) Accent else if (fill == BarColor) BarContent.copy(alpha = 0.12f) else Color.White, CircleShape)
+                .border(if (selected) 3.dp else if (fill == BarColor) 1.dp else 1.5.dp, if (selected) Accent else if (fill == BarColor) BarContent.copy(alpha = 0.12f) else Color.White, CircleShape)
                 .combinedClickable(onClick = onClick, onLongClick = onHold),
             Alignment.Center, content = content,
         )
@@ -176,9 +176,9 @@ private fun BoxScope.BubbleBody(
             // colours: a full circle around the bubble
             // the newest are at the end, so a colour just added is always among them
             val shown = colors.takeLast(if (mode == 2) 18 else 15)
-            val around = if (mode == 2) 70.dp else 64.dp
+            val around = if (mode == 2) 62.dp else 56.dp
             // with many colours the dots get smaller, so they stay side by side
-            val dotSize = minOf(30.dp, around * (2f * Math.PI.toFloat() / (shown.size + 1)) - 2.dp)
+            val dotSize = minOf(30.dp, around * (2f * Math.PI.toFloat() / (shown.size + 1)) - 1.dp)
             shown.forEachIndexed { i, c ->
                 Item(ring(around, i, shown.size + 1), dotSize, c == color, c, { onColor(c); setOpen(false); sizing = false }, { onForget(c) }) {}
             }
@@ -190,19 +190,20 @@ private fun BoxScope.BubbleBody(
             // pens: an arc beyond the colours (or close to the circle, when the colours have a circle of their own)
             val pens = tools.size + extras.size + 1
             // wide enough that the buttons do not sit on each other
-            val reach = if (pens > 6) 126.dp else 112.dp
+            // (half a circle holds them, a hair apart; never closer in than the ring of colours)
+            val reach = maxOf(if (mode == 1) 62.dp else 88.dp, (pens * 35f / Math.PI.toFloat()).dp)
             tools.forEachIndexed { i, (kind, icon, name) ->
                 val chosen = !erasing && kind == tool
-                Item(fan(reach, i, pens), 36.dp, chosen, BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
+                Item(fan(reach, i, pens), 34.dp, chosen, BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
                     val art = BarArt.of(icon, penColor(kind), BarContent, false)
                     if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(26.dp))
                     else InkIcon(icon, name, Modifier.size(25.dp), ink = if (Ui.mono) null else penColor(kind), tint = BarContent)
                 }
             }
             extras.forEachIndexed { i, id ->
-                Item(fan(reach, tools.size + i, pens), 36.dp, false, BarColor, {}) { extra(id) }
+                Item(fan(reach, tools.size + i, pens), 34.dp, false, BarColor, {}) { extra(id) }
             }
-            Item(fan(reach, tools.size + extras.size, pens), 36.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
+            Item(fan(reach, tools.size + extras.size, pens), 34.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
                 Icon(Icons.fullscreen, L("ملء الشاشة"), Modifier.size(22.dp), tint = if (full) Accent else BarContent)
             }
         }
@@ -214,7 +215,7 @@ private fun BoxScope.BubbleBody(
         Surface(
             Modifier.align(Alignment.TopStart).absoluteOffset {
                 val x = (pos.x - panelW.toPx() / 2).coerceIn(8.dp.toPx(), (w - panelW.toPx() - 8.dp.toPx()).coerceAtLeast(8.dp.toPx()))
-                val gap = 160.dp.toPx()
+                val gap = 135.dp.toPx()
                 val y = if (below) pos.y + gap else pos.y - gap - 56.dp.toPx()
                 IntOffset(x.roundToInt(), y.coerceIn(8.dp.toPx(), (h - 64.dp.toPx()).coerceAtLeast(8.dp.toPx())).roundToInt())
             }.width(panelW),
@@ -273,7 +274,7 @@ private fun BoxScope.BubbleBody(
         // a dot of the pen's own colour, growing with the thickness of its line
         val dot = sizeDot(width, 30f, 44f).dp
         // a thin white rim round the colour
-        Box(Modifier.size(dot).shadow(2.dp, CircleShape).background(color, CircleShape).border(0.8.dp, Color.White, CircleShape))
+        Box(Modifier.size(dot).shadow(2.dp, CircleShape).background(color, CircleShape).border(1.7.dp, Color.White, CircleShape))
         if (mode != 2) {
             val icon = if (erasing) Icons.eraser else tools.firstOrNull { it.first == tool }?.second
             val ink = if (color.luminance() > 0.55f) Color.Black else Color.White

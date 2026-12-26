@@ -20,6 +20,33 @@ class SelectShapeTest {
         assertEquals(listOf(a), Selection.lasso(page.strokes(), square))
     }
 
+    private fun line(page: Page, x1: Float, x2: Float): Stroke {
+        val id = page.newId()
+        val s = Stroke(id, id, Tool.INK, 0, 2f, listOf(Point(x1, 5f), Point(x2, 5f)))
+        page.commit(Change(emptyList(), listOf(s)))
+        return s
+    }
+
+    @Test fun pickTakesAPartOfALongLine() {
+        val page = Page()
+        val long = line(page, -100f, 100f)
+        assertEquals(listOf(long), Selection.pick(page.strokes(), square, 1f))
+    }
+
+    @Test fun pickPrefersWhatIsMostlyInside() {
+        val page = Page()
+        line(page, -100f, 100f)
+        val small = add(page, 2f)
+        assertEquals(listOf(small), Selection.pick(page.strokes(), square, 1f))
+    }
+
+    @Test fun pickTakesTheWritingUnderATap() {
+        val page = Page()
+        val long = line(page, 0f, 100f)
+        assertEquals(listOf(long), Selection.pick(page.strokes(), listOf(Point(50f, 6f)), 8f))
+        assertTrue(Selection.pick(page.strokes(), listOf(Point(50f, 60f)), 8f).isEmpty())
+    }
+
     @Test fun moveScaleCopyAreUndoable() {
         val page = Page()
         val a = add(page, 2f)

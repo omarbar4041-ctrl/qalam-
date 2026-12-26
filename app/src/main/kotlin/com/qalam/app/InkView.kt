@@ -1983,7 +1983,7 @@ class InkView(
                     val l = minOf(a.x, b.x); val r = maxOf(a.x, b.x); val t = minOf(a.y, b.y); val d = maxOf(a.y, b.y)
                     listOf(a.copy(x = l, y = t), a.copy(x = r, y = t), a.copy(x = r, y = d), a.copy(x = l, y = d))
                 } else points
-                selected = Selection.lasso(current.strokes(), region)
+                selected = Selection.pick(current.strokes(), region, 12f * resources.displayMetrics.density / scale)
                 onSelection(selected.isNotEmpty())
                 val wide = region.isNotEmpty() && region.maxOf { it.x } - region.minOf { it.x } > 12f &&
                     region.maxOf { it.y } - region.minOf { it.y } > 12f

@@ -26,6 +26,51 @@ object Selection {
         if (polygon.size < 3) emptyList()
         else strokes.filter { s -> s.tool != Tool.PATCH && !s.isFill && s.points.count { inside(it.x, it.y, polygon) } * 2 >= s.points.size }
 
+    /**
+     * What the selection tool takes. Writing is measured along its length, not by its stored points (a ruled
+     * line has only two), and is taken when a good part of it is inside. When nothing is, whatever the
+     * outline reaches is taken, so marking a part of a long word or line still picks it; a tap picks the
+     * writing under it. [reach] is how near a tap has to be.
+     */
+    fun pick(strokes: List<Stroke>, polygon: List<Point>, reach: Float = 12f): List<Stroke> {
+        if (polygon.isEmpty()) return emptyList()
+        val own = strokes.filter { it.tool != Tool.PATCH && !it.isFill }
+        val left = polygon.minOf { it.x }; val right = polygon.maxOf { it.x }
+        val top = polygon.minOf { it.y }; val bottom = polygon.maxOf { it.y }
+        val middle = Point((left + right) / 2, (top + bottom) / 2)
+        fun holds(s: Stroke, p: Point) = s.isBox && s.bounds.contains(p.x, p.y)
+        if (right - left <= reach && bottom - top <= reach) {
+            // the one on top: written last
+            val hit = own.lastOrNull { if (it.isBox) holds(it, middle) else near(it, middle, reach) }
+            return listOfNotNull(hit)
+        }
+        if (polygon.size < 3) return emptyList()
+        val area = Box(left, top, right, bottom)
+        val shares = own.filter { it.reach.intersects(area) }.map { it to share(it, polygon) }
+        val good = shares.filter { it.second >= 0.4f }.map { it.first }
+        if (good.isNotEmpty()) return good
+        // typed text circled in its middle counts too
+        return shares.filter { (s, part) -> part > 0.02f || (s.tool == Tool.TEXT && holds(s, middle)) }.map { it.first }
+    }
+
+    /** How much of a stroke is inside, from 0 to 1. A box (text, picture, cover) is measured over its face. */
+    private fun share(s: Stroke, polygon: List<Point>): Float {
+        var all = 0
+        var within = 0
+        fun count(x: Float, y: Float) { all++; if (inside(x, y, polygon)) within++ }
+        if (s.isBox) {
+            val b = s.bounds
+            for (i in 0..4) for (j in 0..4) count(b.left + (b.right - b.left) * (i + 0.5f) / 5.001f, b.top + (b.bottom - b.top) * (j + 0.5f) / 5.001f)
+        } else if (s.points.size == 1) count(s.points[0].x, s.points[0].y)
+        else for (i in 1 until s.points.size) {
+            val a = s.points[i - 1]
+            val b = s.points[i]
+            val n = maxOf(1, kotlin.math.ceil(kotlin.math.hypot(b.x - a.x, b.y - a.y) / 3f).toInt())
+            for (k in 0 until n) count(a.x + (b.x - a.x) * (k + 0.5f) / n, a.y + (b.y - a.y) * (k + 0.5f) / n)
+        }
+        return if (all == 0) 0f else within.toFloat() / all
+    }
+
     fun bounds(strokes: List<Stroke>): Box? {
         val p = strokes.flatMap { it.points }
         if (p.isEmpty()) return null

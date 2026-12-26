@@ -444,6 +444,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var backgrounds by remember { mutableStateOf(false) }
     var navOn by remember { mutableStateOf(prefs.getBoolean("pageNav", true)) }
     var knobOn by remember { mutableStateOf(prefs.getBoolean("knob", true)) }
+    // the bar as a straight strip along the whole edge, and the page keys inside it
+    var barEdge by remember { mutableStateOf(prefs.getBoolean("barEdge", false)) }
+    var navInBar by remember { mutableStateOf(prefs.getBoolean("navInBar", false)) }
+    LaunchedEffect(barEdge, navInBar) { prefs.edit().putBoolean("barEdge", barEdge).putBoolean("navInBar", navInBar).apply() }
     LaunchedEffect(navOn, knobOn) { prefs.edit().putBoolean("pageNav", navOn).putBoolean("knob", knobOn).apply() }
     // read only by the knob, so a moving page rebuilds nothing else
     val scrollAt = remember { mutableStateOf<Float?>(null) }
@@ -776,7 +780,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 dotItem = { item(it, "dot") }
                 val toolBar: @Composable (Boolean) -> Unit = { upright ->
                   CompositionLocalProvider(LocalContentColor provides BarContent) {
-                    Box(Modifier.padding(8.dp).panel(RoundedCornerShape(16.dp), BarColor, 4).padding(horizontal = 3.dp, vertical = 3.dp)) {
+                    val edged = barEdge && barSide < 4
+                    // along the whole edge: square corners, no gap, and the colour runs behind the camera too
+                    val holder = if (!edged) Modifier.padding(8.dp).panel(RoundedCornerShape(16.dp), BarColor, 4).padding(horizontal = 3.dp, vertical = 3.dp)
+                    else (if (upright) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
+                        .panel(androidx.compose.ui.graphics.RectangleShape, BarColor, 4)
+                        .windowInsetsPadding(cutoutSides).padding(3.dp)
+                    Box(holder, Alignment.Center) {
                             // one row that is pulled as a whole: the main tools first, then undo and the rest
                             val first = barOrder.filter { it in main && it !in hidden }
                             val order = first + barOrder.filter { it in history && it !in hidden } +
@@ -790,6 +800,27 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         item(id, "bar")
                                     }
                                 }
+                                if (navOn && navInBar) {
+                                    Rule(upright)
+                                    // previous on the left and next on the right, as on the page bar itself
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        val keys: @Composable () -> Unit = {
+                                            ToolIcon(Icons.previous, L("السابقة"), enabled = index > 0) { go(index - 1) }
+                                            Box(
+                                                Modifier.padding(1.dp).height(33.dp).widthIn(min = 33.dp)
+                                                    .clip(RoundedCornerShape(9.dp)).clickable { showPages = true },
+                                                Alignment.Center,
+                                            ) { Text("${index + 1}/${notebook.pages.size}", color = BarContent, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                            ToolIcon(Icons.next, L("التالية"), enabled = index < notebook.pages.lastIndex) { go(index + 1) }
+                                            ToolIcon(Icons.plus, L("صفحة جديدة")) {
+                                                addAndOpen(if (info.pdfPage < 0) info.paper else Paper.WHITE, if (info.pdfPage < 0) info.tint else library.newTint, info.takeIf { it.pdfPage < 0 })
+                                            }
+                                        }
+                                        if (upright) Column(horizontalAlignment = Alignment.CenterHorizontally) { keys() }
+                                        else Row(verticalAlignment = Alignment.CenterVertically) { keys() }
+                                    }
+                                    Rule(upright)
+                                }
                                 ToolIcon(Icons.back, L("دفاتري"), onClick = leave)
                             }
                             // from the main tools alone up to as many buttons as the screen holds
@@ -797,7 +828,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             val shortest = first.size.coerceAtLeast(2) * 35f
                             val wide = if ("COLORS" in order) myColors.listFor(tool).size * 30f else 0f
                             val longest = minOf((order.size + 1) * 38f + wide, (if (upright) setup.screenHeightDp else setup.screenWidthDp).toFloat()).coerceAtLeast(shortest)
-                            val room = (shortest + (longest - shortest) * barLength).dp
+                            val room = if (edged) (if (upright) setup.screenHeightDp else setup.screenWidthDp).dp + 100.dp
+                            else (shortest + (longest - shortest) * barLength).dp
                             if (upright) Column(Modifier.width(36.dp).heightIn(max = room).verticalScroll(barScrollState), horizontalAlignment = Alignment.CenterHorizontally) { shownItems() }
                             else Row(Modifier.widthIn(max = room).horizontalScroll(barScrollState), verticalAlignment = Alignment.CenterVertically) { shownItems() }
                     }
@@ -863,7 +895,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         bubbleOnePen = it
                         resumePrefs.edit().putBoolean("bubbleOnePen", it).apply()
                     }
+                    SwitchRow(L("شريط بطول الطرف بدون حواف دائرية"), barEdge) { barEdge = it }
                     SwitchRow(L("شريط الصفحات"), navOn) { navOn = it }
+                    if (navOn) SwitchRow(L("أزرار الصفحات داخل الشريط الأساسي"), navInBar) { navInBar = it }
                     SwitchRow(L("مقبض السكرول"), knobOn) { knobOn = it }
                     SwitchRow(L("أشرطة التحريك الجانبية"), flipOn) { flipOn = it }
                     if (flipOn) {
@@ -1162,7 +1196,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             if ((flipOn || full) && !quiet) Box(Modifier.fillMaxSize()) {
                 // right to left in the layout means start is the right side, so the sides are given by screen position
                 PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() },
-                    left = !flipOn || flipLeft, right = !flipOn || flipRight)
+                    // a side taken by the straight bar has no strip under it
+                    left = (!flipOn || flipLeft) && !(barEdge && barSide == 2 && !full), right = (!flipOn || flipRight) && !(barEdge && barSide == 3 && !full))
             }
             if (options && !erasing && special == Special.NONE && tool != Tool.HIGHLIGHTER && !presenting && !quiet) {
                 Box(Modifier.fillMaxSize().onTouchOutside { options = false })
@@ -1225,14 +1260,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 scrollAt, scrolled, left = barSide == 3,
                 start = { view?.scrubStart() }, to = { view?.scrubTo(it) }, end = { view?.scrubEnd() },
             )
-            if (navOn && !presenting && !quiet && !full && !sheetOn && !showPages) PageNav(
+            if (navOn && !(navInBar && barSide <= 4) && !presenting && !quiet && !full && !sheetOn && !showPages) PageNav(
                 index, notebook.pages.size,
                 add = { addAndOpen(if (info.pdfPage < 0) info.paper else Paper.WHITE, if (info.pdfPage < 0) info.tint else library.newTint, info.takeIf { it.pdfPage < 0 }) },
                 previous = { go(index - 1) }, next = { go(index + 1) },
                 pages = { showPages = true }, hide = { askHide = "NAV" to L("شريط الصفحات") },
             )
             if (barSide < 4 && showBar) Box(
-                Modifier.fillMaxSize().windowInsetsPadding(cutoutSides),
+                // a strip along the whole edge keeps clear of the camera by itself, inside its own colour
+                Modifier.fillMaxSize().then(if (barEdge) Modifier else Modifier.windowInsetsPadding(cutoutSides)),
                 when (barSide) {
                     1 -> Alignment.BottomCenter
                     2 -> AbsoluteAlignment.CenterLeft
