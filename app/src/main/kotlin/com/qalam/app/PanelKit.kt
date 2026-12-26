@@ -31,7 +31,7 @@ val Pick: Color get() = if (Ui.mono) Color(0xFF111111) else Color(0xFF3B7CF6)
 
 @Composable
 fun BarCard(modifier: Modifier, width: Dp, title: String, close: () -> Unit, extra: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = Surface(
-    modifier.padding(8.dp).width(width).pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } },
+    modifier.padding(8.dp).widthIn(max = width).fillMaxWidth().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } },
     shape = RoundedCornerShape(16.dp), color = BarColor, contentColor = BarContent, shadowElevation = 8.dp,
     border = BorderStroke(1.dp, BarContent.copy(alpha = 0.10f)),
 ) {

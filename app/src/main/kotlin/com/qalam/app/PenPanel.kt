@@ -95,7 +95,7 @@ fun PenPanel(
                 kinds.forEach { (kind, name) ->
                     val on = kind == tool
                     Column(
-                        Modifier.width(62.dp).fillMaxHeight()
+                        Modifier.weight(1f, fill = false).width(62.dp).fillMaxHeight()
                             .combinedClickable(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                 indication = null,

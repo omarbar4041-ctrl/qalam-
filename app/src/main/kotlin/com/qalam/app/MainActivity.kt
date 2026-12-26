@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -1224,6 +1225,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     3 -> AbsoluteAlignment.CenterRight
                     else -> Alignment.TopCenter
                 }
+                BesideBar(barSide, cutoutSides) {
                 Smaller(0.74f) {
                 PenPanel(
                     Modifier.align(panelAt),
@@ -1239,6 +1241,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     addColor = { myColors.add(tool, it) }, forgetColor = { deletingColor = it }, moreColors = { picking = true }, close = { options = false },
                 )
                 }
+                }
             }
             if (options && !erasing && special == Special.NONE && tool == Tool.HIGHLIGHTER && !presenting && !quiet) {
                 Box(Modifier.fillMaxSize().onTouchOutside { options = false })
@@ -1248,6 +1251,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     3 -> AbsoluteAlignment.CenterRight
                     else -> Alignment.TopCenter
                 }
+                BesideBar(barSide, cutoutSides) {
                 Smaller(0.74f) {
                     HighlighterPanel(
                         Modifier.align(panelAt),
@@ -1257,6 +1261,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         setLevel = { levelHighlight = it; resumePrefs.edit().putBoolean("levelHighlight", it).apply() },
                         addColor = { myColors.add(tool, it) }, forgetColor = { deletingColor = it }, moreColors = { picking = true }, close = { options = false },
                     )
+                }
                 }
             }
             if (styleOpen && special == Special.STYLE && !presenting && !quiet) StylePanel(
@@ -1501,6 +1506,19 @@ private fun BarShadow(at: Offset, side: Int) = CompositionLocalProvider(LocalLay
         ) { GripDots(upright = !upright) }
     }
 }
+
+/**
+ * Room for a settings card next to the bar, never under it: the side the bar stands on is left free, and
+ * the card lies over the circle and the page bar.
+ */
+@Composable
+private fun BoxScope.BesideBar(side: Int, cutout: WindowInsets, content: @Composable BoxScope.() -> Unit) = Box(
+    Modifier.matchParentSize().zIndex(1f).windowInsetsPadding(cutout).absolutePadding(
+        left = if (side == 2) 60.dp else 0.dp, right = if (side == 3) 60.dp else 0.dp,
+        top = if (side == 0) 58.dp else 0.dp, bottom = if (side == 1) 58.dp else 0.dp,
+    ),
+    content = content,
+)
 
 /** A floating strip of options. */
 @Composable
