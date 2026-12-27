@@ -1,6 +1,8 @@
 package com.qalam.app
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +25,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -34,7 +40,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.qalam.app.core.Tool
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.hypot
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -76,8 +81,9 @@ fun BoxScope.Bubble(
 
 /**
  * A small circle you can drag anywhere (its place is kept as a fraction of the screen, so it survives
- * turning the device). Tap it: the colours form a ring around it and the pens fan out beyond the ring,
- * towards the middle of the screen. Tap the pen that is already chosen to set its thickness.
+ * turning the device). It shows the pen in hand, in its colour. Tap it: the same pen appears around it
+ * in each of its colours, with a star to add more (tap the chosen colour to set the thickness). Tap the
+ * circle again: the colours give way to the other tools. A third tap closes it.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -103,7 +109,13 @@ private fun BoxScope.BubbleBody(
     fun setOpen(value: Boolean) = onOpenSlot(if (value) slot else 0)
     var sizing by remember { mutableStateOf(false) }
     val openNow by rememberUpdatedState(open)
-    LaunchedEffect(open) { if (!open) sizing = false }
+    // 1: the pen in its colours, 2: the other tools
+    var stage by remember { mutableIntStateOf(1) }
+    val stageNow by rememberUpdatedState(stage)
+    LaunchedEffect(open) { if (!open) { sizing = false } }
+    // the little circles spring out again whenever the ring changes
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(stage) { pop.snapTo(0.6f); pop.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 500f)) }
     val t by animateFloatAsState(if (open) 1f else 0f, label = "bubble")
     val scope = rememberCoroutineScope()
     var flight by remember { mutableStateOf<Job?>(null) }
@@ -143,18 +155,26 @@ private fun BoxScope.BubbleBody(
         }
     }
 
-    val toCentre = atan2(h / 2 - pos.y, w / 2 - pos.x)
-
-    fun ring(radius: Dp, i: Int, n: Int): Offset {
-        val angle = i * 2 * Math.PI / n - Math.PI / 2
-        val r = with(density) { radius.toPx() } * t
-        return Offset(pos.x + cos(angle).toFloat() * r, pos.y + sin(angle).toFloat() * r)
-    }
-
-    fun fan(radius: Dp, i: Int, n: Int): Offset {
-        val angle = toCentre + Math.toRadians(-90.0 + 180.0 * (i + 0.5) / n)
-        val r = with(density) { radius.toPx() } * t
-        return Offset(pos.x + cos(angle).toFloat() * r, pos.y + sin(angle).toFloat() * r)
+    /**
+     * Places [n] circles of [diameter] round the bubble: all the way round when there is room, and along
+     * the open side when it sits near an edge, moving further out until they no longer touch each other.
+     */
+    fun place(n: Int, diameter: Dp, base: Dp): Pair<List<Offset>, Float> = with(density) {
+        val edge = diameter.toPx() / 2 + 3.dp.toPx()
+        val apart = diameter.toPx() + 5.dp.toPx()
+        var r = base.toPx()
+        var from = -90.0
+        var step = 360.0 / n
+        for (attempt in 0 until 40) {
+            val spot = ringSpot(n, r, apart, pos.x - edge, w - edge - pos.x, pos.y - edge, h - edge - pos.y)
+            if (spot != null) { from = spot.first; step = spot.second; break }
+            r += 8.dp.toPx()
+        }
+        val reach = r * t * pop.value
+        List(n) { i ->
+            val a = Math.toRadians(from + step * i)
+            Offset(pos.x + cos(a).toFloat() * reach, pos.y + sin(a).toFloat() * reach)
+        } to r
     }
 
     @Composable
@@ -162,8 +182,10 @@ private fun BoxScope.BubbleBody(
         Box(
             Modifier.align(Alignment.TopStart)
                 .absoluteOffset { IntOffset(centre.x.roundToInt() - diameter.roundToPx() / 2, centre.y.roundToInt() - diameter.roundToPx() / 2) }
-                .alpha(t).size(diameter).shadow(2.dp, CircleShape).background(fill, CircleShape)
-                .border(if (selected) 3.dp else if (fill == BarColor) 1.dp else 1.5.dp, if (selected) Accent else if (fill == BarColor) BarContent.copy(alpha = 0.12f) else Color.White, CircleShape)
+                .alpha(t).size(diameter)
+                .then(if (fill == Glass) Modifier else Modifier.shadow(2.dp, CircleShape))
+                .background(fill, CircleShape)
+                .border(if (selected) 2.5.dp else 1.dp, if (selected) Accent else if (fill == Glass) Color.Black.copy(alpha = 0.14f) else BarContent.copy(alpha = 0.12f), CircleShape)
                 .combinedClickable(onClick = onClick, onLongClick = onHold),
             Alignment.Center, content = content,
         )
@@ -171,51 +193,63 @@ private fun BoxScope.BubbleBody(
 
     if (open) Box(Modifier.fillMaxSize().onTouchOutside { setOpen(false); sizing = false })
 
+    // how far out the ring ended up, so the thickness slider can stand clear of it
+    var ringRadius = with(density) { 70.dp.toPx() }
+
     if (t > 0.01f) {
-        if (mode != 1) {
-            // colours: a full circle around the bubble
-            // the newest are at the end, so a colour just added is always among them
-            val shown = colors.takeLast(if (mode == 2) 18 else 15)
-            val around = if (mode == 2) 62.dp else 56.dp
-            // with many colours the dots get smaller, so they stay side by side
-            val dotSize = minOf(30.dp, around * (2f * Math.PI.toFloat() / (shown.size + 1)) - 1.dp)
+        if (mode == 2 || (mode == 0 && stage == 1)) {
+            // the pen in hand, once in each colour; the newest are at the end, so a colour just added is always among them
+            val shown = colors.takeLast(12)
+            val (spots, r) = place(shown.size + 1, 40.dp, 62.dp)
+            ringRadius = r
+            Item(spots[0], 40.dp, false, Glass, { setOpen(false); sizing = false; onMore() }) {
+                Icon(Icons.star, L("ألوان أكثر"), Modifier.size(23.dp), tint = Color(0xFF3D4460))
+            }
             shown.forEachIndexed { i, c ->
-                Item(ring(around, i, shown.size + 1), dotSize, c == color, c, { onColor(c); setOpen(false); sizing = false }, { onForget(c) }) {}
+                val chosen = !erasing && c == color
+                Item(spots[i + 1], 40.dp, chosen, Glass, {
+                    if (chosen) sizing = !sizing else { onColor(c); setOpen(false); sizing = false }
+                }, { onForget(c) }) {
+                    PenGlyph(tool, c, width, Modifier.size(29.dp))
+                }
             }
-            Item(ring(around, shown.size, shown.size + 1), dotSize, false, BarColor, { setOpen(false); sizing = false; onMore() }) {
-                Icon(Icons.plus, L("ألوان أكثر"), Modifier.size(16.dp), tint = BarContent)
-            }
-        }
-        if (mode != 2) {
-            // pens: an arc beyond the colours (or close to the circle, when the colours have a circle of their own)
-            val pens = tools.size + extras.size + 1
-            // wide enough that the buttons do not sit on each other
-            // (half a circle holds them, a hair apart; never closer in than the ring of colours)
-            val reach = maxOf(if (mode == 1) 62.dp else 88.dp, (pens * 35f / Math.PI.toFloat()).dp)
+        } else {
+            // the usual tools, without the colours
+            val n = tools.size + extras.size + 1
+            val (spots, r) = place(n, 40.dp, 64.dp)
+            ringRadius = r
             tools.forEachIndexed { i, (kind, icon, name) ->
                 val chosen = !erasing && kind == tool
-                Item(fan(reach, i, pens), 34.dp, chosen, BarColor, { if (chosen) sizing = !sizing else { onTool(kind); sizing = false } }) {
+                Item(spots[i], 40.dp, chosen, BarColor, {
+                    if (mode == 1) {
+                        if (chosen) sizing = !sizing else { onTool(kind); sizing = false }
+                    } else {
+                        // choosing a pen goes straight to that pen's colours
+                        if (!chosen) onTool(kind)
+                        stage = 1
+                    }
+                }) {
                     val art = BarArt.of(icon, penColor(kind), BarContent, false)
-                    if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(26.dp))
-                    else InkIcon(icon, name, Modifier.size(25.dp), ink = if (Ui.mono) null else penColor(kind), tint = BarContent)
+                    if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(29.dp))
+                    else InkIcon(icon, name, Modifier.size(27.dp), ink = if (Ui.mono) null else penColor(kind), tint = BarContent)
                 }
             }
             extras.forEachIndexed { i, id ->
-                Item(fan(reach, tools.size + i, pens), 34.dp, false, BarColor, {}) { extra(id) }
+                Item(spots[tools.size + i], 40.dp, false, BarColor, {}) { extra(id) }
             }
-            Item(fan(reach, tools.size + extras.size, pens), 34.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
-                Icon(Icons.fullscreen, L("ملء الشاشة"), Modifier.size(22.dp), tint = if (full) Accent else BarContent)
+            Item(spots[n - 1], 40.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
+                Icon(Icons.fullscreen, L("ملء الشاشة"), Modifier.size(24.dp), tint = if (full) Accent else BarContent)
             }
         }
     }
 
-    if (open && sizing && !erasing && mode != 2) {
+    if (open && sizing && !erasing) {
         val panelW = 220.dp
         val below = pos.y < h / 2
         Surface(
             Modifier.align(Alignment.TopStart).absoluteOffset {
                 val x = (pos.x - panelW.toPx() / 2).coerceIn(8.dp.toPx(), (w - panelW.toPx() - 8.dp.toPx()).coerceAtLeast(8.dp.toPx()))
-                val gap = 135.dp.toPx()
+                val gap = ringRadius + 30.dp.toPx()
                 val y = if (below) pos.y + gap else pos.y - gap - 56.dp.toPx()
                 IntOffset(x.roundToInt(), y.coerceIn(8.dp.toPx(), (h - 64.dp.toPx()).coerceAtLeast(8.dp.toPx())).roundToInt())
             }.width(panelW),
@@ -230,7 +264,7 @@ private fun BoxScope.BubbleBody(
         }
     }
 
-    val half = 23.dp
+    val half = 29.dp
     Box(
         Modifier.align(Alignment.TopStart)
             .absoluteOffset { IntOffset(pos.x.roundToInt() - half.roundToPx(), pos.y.roundToInt() - half.roundToPx()) }
@@ -266,21 +300,101 @@ private fun BoxScope.BubbleBody(
                         caught = flight?.isActive == true
                         if (caught) { flight?.cancel(); saveAt(frac) }
                     },
-                    onTap = { if (!caught) { setOpen(!openNow); sizing = false } },
+                    onTap = {
+                        if (!caught) {
+                            sizing = false
+                            when {
+                                !openNow -> { stage = 1; setOpen(true) }
+                                // a second tap: from the colours to the other tools
+                                mode == 0 && stageNow == 1 -> stage = 2
+                                else -> setOpen(false)
+                            }
+                        }
+                    },
                 )
             },
         Alignment.Center,
     ) {
-        // a dot of the pen's own colour, growing with the thickness of its line
-        val dot = sizeDot(width, 30f, 44f).dp
-        // a thin white rim round the colour
-        Box(Modifier.size(dot).shadow(2.dp, CircleShape).background(color, CircleShape).border(1.7.dp, Color.White, CircleShape))
-        if (mode != 2) {
-            val icon = if (erasing) Icons.eraser else tools.firstOrNull { it.first == tool }?.second
-            val ink = if (color.luminance() > 0.55f) Color.Black else Color.White
-            if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = ink)
+        // a white disc in a clear halo, holding the pen in hand and a stroke of its line
+        Box(
+            Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.55f), CircleShape)
+                .border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape).padding(4.dp)
+                .shadow(3.dp, CircleShape).background(Color.White, CircleShape),
+            Alignment.Center,
+        ) {
+            when {
+                mode == 1 && !erasing -> PenGlyph(tool, color, width, Modifier.size(38.dp))
+                erasing && mode != 2 -> Icon(Icons.eraser, null, Modifier.size(30.dp), tint = Color(0xFF3D4460))
+                else -> PenGlyph(tool, color, width, Modifier.size(38.dp))
+            }
         }
     }
+}
+
+/** The white of the little circles, a touch see-through so the page shows behind them. */
+private val Glass = Color.White.copy(alpha = 0.94f)
+
+/**
+ * Where [n] circles go on a ring of radius [r]: the angle of the first and the step between them (degrees),
+ * or null when they do not fit there. [left], [right], [up] and [down] are the room on each side.
+ */
+private fun ringSpot(n: Int, r: Float, apart: Float, left: Float, right: Float, up: Float, down: Float): Pair<Double, Double>? {
+    val free = BooleanArray(360) { a ->
+        val x = cos(Math.toRadians(a.toDouble())) * r
+        val y = sin(Math.toRadians(a.toDouble())) * r
+        x >= -left && x <= right && y >= -up && y <= down
+    }
+    // the angle two neighbours need so that they do not overlap
+    val need = Math.toDegrees(2 * kotlin.math.asin((apart / (2 * r)).coerceAtMost(1f).toDouble()))
+    if (free.all { it }) return if (need * n <= 360.0) -90.0 to 360.0 / n else null
+    var best = 0
+    var length = 0
+    var run = 0
+    for (i in 0 until 720) {
+        run = if (free[i % 360]) run + 1 else 0
+        if (run > length && run <= 360) { length = run; best = (i - run + 1) % 360 }
+    }
+    val span = (length - 1).coerceAtLeast(0).toDouble()
+    if (n == 1) return (best + span / 2) to 0.0
+    if (need * (n - 1) > span) return null
+    val step = minOf(span / (n - 1), maxOf(need, 360.0 / n))
+    return (best + (span - step * (n - 1)) / 2) to step
+}
+
+/** A slanted pen in [color] with the tip of its kind, over a wavy line as thick as it writes. */
+@Composable
+fun PenGlyph(tool: Tool, color: Color, width: Float, modifier: Modifier = Modifier) {
+    val thick = sizeDot(width, 1.2f, 3.4f)
+    val art = remember(tool, color, thick) { penGlyph(tool, color.copy(alpha = 1f), thick) }
+    androidx.compose.foundation.Image(art, null, modifier)
+}
+
+private fun penGlyph(tool: Tool, color: Color, thick: Float): ImageVector {
+    val marker = tool == Tool.HIGHLIGHTER
+    // a pale colour gets a darker edge, so it can be seen on the white circle
+    val edge = if (color.luminance() > 0.6f) Color.Black.copy(alpha = 0.45f) else color
+    val b = ImageVector.Builder("glyph", 24.dp, 24.dp, 24f, 24f)
+    fun shape(path: String, fill: Color) = b.addPath(
+        addPathNodes(path), fill = SolidColor(fill), stroke = SolidColor(edge), strokeLineWidth = 0.7f, strokeLineJoin = StrokeJoin.Round,
+    )
+    // the barrel, wider for the highlighter, with a white band
+    shape(if (marker) "M16.6 1.2 L22.3 6.9 L13.6 15.6 L7.9 9.9 Z" else "M17.4 1.8 C18.2 1 19.4 1 20.2 1.8 L21.7 3.3 C22.5 4.1 22.5 5.3 21.7 6.1 L13 14.8 L8.7 10.5 Z", color)
+    b.addPath(addPathNodes(if (marker) "M10.2 7.6 L15.9 13.3" else "M10.9 8.3 L15.2 12.6"), stroke = SolidColor(Color.White), strokeLineWidth = 1.1f)
+    shape(
+        when (tool) {
+            Tool.HIGHLIGHTER -> "M7.9 9.9 L13.6 15.6 L9.4 17.4 L6.1 14.1 Z"
+            Tool.BALLPOINT -> "M8.7 10.5 L13 14.8 L8 16.6 L6.9 15.5 Z"
+            Tool.TEACHER, Tool.INK, Tool.PENCIL -> "M8.7 10.5 L13 14.8 C11.6 16.6 9 17.4 5.6 17.9 C6.1 14.5 6.9 11.9 8.7 10.5 Z"
+            else -> "M8.7 10.5 L13 14.8 L9.6 18.2 L5.3 13.9 Z"
+        },
+        if (tool == Tool.BALLPOINT) Color(0xFF3D4460) else color,
+    )
+    b.addPath(
+        addPathNodes("M3 21.6 C5.5 18.4 8.5 18.8 10.5 20.6 C12.8 22.6 15.5 22.4 17.3 20.4 C18.4 19.2 19.8 19 21 19.6"),
+        stroke = SolidColor(if (marker) color.copy(alpha = 0.55f) else edge),
+        strokeLineWidth = if (marker) thick + 1.4f else thick, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+    )
+    return b.build()
 }
 
 /** How wide to show a pen of [width]: from [small] for the finest to [large] for the thickest. */

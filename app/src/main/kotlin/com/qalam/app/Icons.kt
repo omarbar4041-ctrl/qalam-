@@ -81,6 +81,7 @@ object Icons {
     val lockOpen = icon("lockOpen", "M5 11 L19 11 L19 21 L5 21 Z M8 11 L8 7 C8 2 16 2 16 6")
     val lockPan = icon("lockPan", "M5 11 L19 11 L19 21 L5 21 Z M8 11 L8 7 C8 2 16 2 16 7")
     val lockFull = icon("lockFull", "M5 11 L19 11 L19 21 L5 21 Z M8 11 L8 7 C8 2 16 2 16 7 L16 11")
+    val star = icon("star", "M12 3.5 L14.6 9 L20.5 9.7 L16.1 13.8 L17.3 19.7 L12 16.7 L6.7 19.7 L7.9 13.8 L3.5 9.7 L9.4 9 Z")
     val plus = icon("plus", "M12 5 L12 19 M5 12 L19 12")
 }
 
