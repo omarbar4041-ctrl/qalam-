@@ -32,6 +32,9 @@ object Icons {
 
     val rotate = icon("rotate", "M19.5 12 C19.5 16.1 16.1 19.5 12 19.5 C7.9 19.5 4.5 16.1 4.5 12 C4.5 7.9 7.9 4.5 12 4.5 C14.8 4.5 17.2 6 18.5 8.2 M19.2 3.8 L18.7 8.5 L14 8")
 
+    val camera = icon("camera", "M3 8 L7 8 L9 5 L15 5 L17 8 L21 8 L21 19 L3 19 Z M12 10 C16 10 16 16.5 12 16.5 C8 16.5 8 10 12 10 Z")
+    val web = icon("web", "M12 3 C24 3 24 21 12 21 C0 21 0 3 12 3 Z M3 12 L21 12 M12 3 C7 8 7 16 12 21 C17 16 17 8 12 3")
+    val float = icon("float", "M11 4 C1 4 1 20 11 20 C16 20 19 17 19 14 M14 3 L21 3 L21 10 M21 3 L12 12")
     val move = icon("move", "M12 3 L12 21 M3 12 L21 12 M9 6 L12 3 L15 6 M9 18 L12 21 L15 18 M6 9 L3 12 L6 15 M18 9 L21 12 L18 15")
     val backdrop = icon("backdrop", "M3 5 L21 5 L21 19 L3 19 Z M3 16 L9 10 L14 15 L17 12 L21 16 M15.5 8 C16.9 8 16.9 10 15.5 10 C14.1 10 14.1 8 15.5 8 Z")
     val sheet = icon("sheet", "M4 3 L20 3 L20 21 L4 21 Z M7 8 L17 8 M7 12 L17 12 M7 16 L17 16")

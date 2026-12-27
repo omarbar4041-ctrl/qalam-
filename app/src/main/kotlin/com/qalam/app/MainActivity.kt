@@ -84,6 +84,8 @@ class MainActivity : ComponentActivity() {
         Ui.night = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("night", false)
         Ui.mono = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("mono", false)
         getSharedPreferences("qalam", MODE_PRIVATE).let {
+            // 1.14: every mark stays on the page; scratching out is now a choice the person turns on
+            if (!it.getBoolean("allStrokes114", false)) it.edit().putBoolean("allStrokes114", true).putBoolean("scribble", false).apply()
             if (!it.getBoolean("look95", false)) it.edit().putBoolean("look95", true).putInt("barSide", 3).remove("barOrder").remove("classic").apply()
             if (!it.getBoolean("look97", false)) it.edit().putBoolean("look97", true).remove("barOrder").apply()
             // version 0.98 cut the colours down to three; bring back the old row, with the added colours it still remembers
@@ -213,6 +215,11 @@ object Incoming {
 
     @Suppress("DEPRECATION")
     fun take(intent: Intent) {
+        // a picture shared to قلم (from CamScanner, the gallery...) goes onto the open page
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
+            Pictures.pending = intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri ?: return
+            return
+        }
         pdf = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
@@ -271,7 +278,7 @@ internal fun penIcon(t: Tool) = when (t) {
 /** Everything on the bar that can change places, in order; the exit button stays where it is. */
 private val barDefault = listOf(
     "LASSO" to "التحديد", "FINGER" to "الإصبع", "PEN" to "القلم", "HIGHLIGHTER" to "هايلايتر",
-    "ERASER" to "ممحاة", "SHAPE" to "الأشكال", "KEYBOARD" to "النص", "STYLE" to "تغيير شكل الكتابة", "COLORS" to "الألوان",
+    "ERASER" to "ممحاة", "PICTURE" to "تصوير", "WEB" to "موقع أو تطبيق", "FLOAT" to "الدائرة برا التطبيق", "SHAPE" to "الأشكال", "KEYBOARD" to "النص", "STYLE" to "تغيير شكل الكتابة", "COLORS" to "الألوان",
     "SHEET" to "ستارة الكتابة", "BG" to "خلفية الصفحة", "SNIP" to "القص", "NAME" to "اسم الملف", "TIDY" to "PDF مرتّب", "LASER" to "ليزر",
     "LOCK" to "قفل الزوم", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "MORE" to "المزيد",
     "SETTINGS" to "الإعدادات", "MOVE" to "تحريك الشريط", "REDO" to "إعادة", "UNDO" to "تراجع",
@@ -352,7 +359,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         erasing = false
     }
     // these settings are remembered between launches
-    var scribble by remember { mutableStateOf(prefs.getBoolean("scribble", true)) }
+    var scribble by remember { mutableStateOf(prefs.getBoolean("scribble", false)) }
     var hand by remember { mutableStateOf(prefs.getBoolean("hand", true)) }
     val tipsContext = LocalContext.current
     val tips = remember { TipSettings(tipsContext) }
@@ -389,6 +396,28 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     }
 
     var special by remember { mutableStateOf(Special.NONE) }
+    var choosingApp by remember { mutableStateOf(false) }
+    // a photo from the scanner or shared from CamScanner lands on the open page, marked for resizing
+    val arrived = Pictures.pending
+    val pictureContext = LocalContext.current.applicationContext
+    LaunchedEffect(arrived, view) {
+        val uri = arrived ?: return@LaunchedEffect
+        val picture = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Pictures.read(pictureContext, uri) }
+        if (picture == null) {
+            android.widget.Toast.makeText(pictureContext, L("تعذر قراءة الصورة", "Could not read the picture"), android.widget.Toast.LENGTH_LONG).show()
+            Pictures.pending = null
+            return@LaunchedEffect
+        }
+        repeat(50) {
+            val target = view
+            if (target != null && target.insertPicture(picture)) {
+                special = Special.LASSO; erasing = false
+                Pictures.pending = null
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(100)
+        }
+    }
     /** Which button's strip is open, as "place:tool"; the bar and the circle each have their own. */
     var fly by remember { mutableStateOf<String?>(null) }
     var eraserMore by remember { mutableStateOf(false) }
@@ -655,6 +684,22 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         if (!eraseArea) FlySize(eraserSize, ERASER_SIZES, standing) { eraserSize = it }
                                         FlyKey("dots", L("خيارات الممحاة")) { eraserMore = true }
                                     }
+                                }
+                                "PICTURE" -> if (id !in off) Box {
+                                    var open by remember { mutableStateOf(false) }
+                                    ToolIcon(Icons.camera, L("تصوير", "Photo"), onLongClick = { askPlace = place; askHide = id to L("تصوير", "Photo") }) { open = true }
+                                    PictureMenu(open) { open = false }
+                                }
+                                "WEB" -> if (id !in off) Box {
+                                    var open by remember { mutableStateOf(false) }
+                                    ToolIcon(Icons.web, L("موقع أو تطبيق", "Website or app"), onLongClick = { askPlace = place; askHide = id to L("موقع أو تطبيق", "Website or app") }) { open = true }
+                                    DropdownMenu(open, { open = false }) {
+                                        DropdownMenuItem({ Text(L("افتح موقع جوه قلم", "Open a website inside Qalam")) }, { open = false; WebWindows.add() })
+                                        DropdownMenuItem({ Text(L("افتح تطبيق", "Open an app")) }, { open = false; choosingApp = true })
+                                    }
+                                }
+                                "FLOAT" -> if (id !in off) ToolIcon(Icons.float, L("الدائرة برا التطبيق", "Circle outside the app"), onLongClick = { askPlace = place; askHide = id to L("الدائرة برا التطبيق", "Circle outside the app") }) {
+                                    activity?.let { FloatService.open(it) }
                                 }
                                 "MOVE" -> BarHandle(upright, { p -> barPull = p?.let { it - rootAt } }, { p ->
                                     val at = p - rootAt
@@ -1001,7 +1046,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         "PEN" to L("القلم"), "STYLE" to L("زر A"), "LASER" to L("ليزر"),
                         "HIGHLIGHTER" to L("هايلايتر"), "ERASER" to L("ممحاة"), "FINGER" to L("الكتابة بالإصبع"), "SNIP" to L("قص لصفحة جديدة"), "TIDY" to L("PDF مرتّب"), "KEYBOARD" to L("الكتابة بالكيبورد"), "NAME" to L("اسم الملف على الشريط"),
                         "LASSO" to L("تحديد"), "SHAPE" to L("أشكال"), "UNDO" to L("تراجع"), "REDO" to L("إعادة"),
-                        "BG" to L("خلفية الصفحة"), "SHEET" to L("ستارة الكتابة"), "MOVE" to L("تحريك الشريط"), "COLORS" to L("الألوان"),
+                        "BG" to L("خلفية الصفحة"), "PICTURE" to L("تصوير", "Photo"), "WEB" to L("موقع أو تطبيق", "Website or app"), "FLOAT" to L("الدائرة برا التطبيق", "Circle outside"), "SHEET" to L("ستارة الكتابة"), "MOVE" to L("تحريك الشريط"), "COLORS" to L("الألوان"),
                         "LOCK" to L("قفل الزوم"), "ROTATE" to L("تدوير الشاشة"), "AI" to L("الذكاء الاصطناعي"), "SETTINGS" to L("زر الإعدادات"),), { it !in hidden }) { id -> if (id in hidden) hidden.remove(id) else hidden.add(id) }
                     if (!linked) {
                         SectionTitle(L("أدوات الدائرة (اضغط للإخفاء)"))
@@ -1442,6 +1487,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             index = to
         }, delete = { confirm = true }) { showPages = false }
         if (cameraOn) CameraWindow()
+        if (!presenting) WebWindows.Show(selecting = special == Special.LASSO)
+        if (choosingApp) AppsDialog { choosingApp = false }
         ZoomBadge(zoomPct, zoomStamp, Modifier.align(Alignment.Center))
         if (presenting) FloatingBar {
             RecordButtons()

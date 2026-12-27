@@ -519,7 +519,7 @@ class InkView(
     private fun shown(): List<Point> =
         if (straightHighlighter && liveTool == Tool.HIGHLIGHTER && livePoints.size > 1) listOf(livePoints.first(), livePoints.last()) else livePoints
     var fingerDraws = false
-    var scribbleErases = true
+    var scribbleErases = false
     var handErases = true
     /** The two ends of a passive pen, told apart by how wide they touch. */
     var tipsOn = false
@@ -712,6 +712,33 @@ class InkView(
         ))))
     }
 
+    /**
+     * Puts a photo in the middle of what is seen and leaves it marked, ready to be moved and resized.
+     * False while the page is not ready yet, so the caller can try again.
+     */
+    fun insertPicture(picture: Bitmap): Boolean {
+        val current = page ?: return false
+        if (busy || width <= 0 || (placeholder != null && current === placeholder)) return false
+        val name = "img-${System.currentTimeMillis()}.png"
+        val saved = runCatching {
+            java.io.File(library.dir(notebook), name).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }.isSuccess
+        if (!saved) { toast(L("تعذر إضافة الصورة", "Could not add the picture")); return true }
+        val ratio = picture.height.toFloat() / picture.width
+        var w = width / scale * 0.6f
+        if (w * ratio > height / scale * 0.6f) w = height / scale * 0.6f / ratio
+        val left = if (infinite) centerX() - w / 2 else (centerX() - w / 2).coerceIn(0f, (PAGE_W - w).coerceAtLeast(0f))
+        val top = centerY() - w * ratio / 2
+        val id = current.newId()
+        val image = Stroke(id, id, Tool.IMAGE, 0, 1f, listOf(Point(left, top), Point(left + w, top + w * ratio)), name)
+        special = Special.LASSO
+        insert(Change(emptyList(), listOf(image)))
+        selected = listOf(image)
+        onSelection(true)
+        invalidate()
+        return true
+    }
+
     fun insertLegend() = Arabic.functions.forEachIndexed { i, g ->
         insertText("● " + g.name, g.color, 28f, (i - Arabic.functions.size / 2) * 42f)
     }
@@ -895,6 +922,7 @@ class InkView(
     private var smoother = Smoother(0f)
     private var predicted: Point? = null
     private var lastRaw: Point? = null
+    private var rawBefore: Point? = null
     private var lastTime = 0L
     private var eraseSession: EraseSession? = null
     private var styleSession: StyleSession? = null
@@ -1702,6 +1730,8 @@ class InkView(
             if (special == Special.LASSO && !moving && !resizing) clearSelection()
         } else {
             liveTool = tool
+            rawBefore = null
+            lastRaw = null
             // the lag allowed is the same on the screen at any zoom, so zoomed-out small writing keeps its shape
             smoother = Smoother(if (sensitive) 0f else smoothing, maxLag = 1.5f / zoom.coerceAtLeast(1f))
         }
@@ -1731,6 +1761,15 @@ class InkView(
                 resizeK = (kotlin.math.hypot(p.x - b.centerX, p.y - b.centerY) / start).coerceIn(0.1f, 10f)
             }
         } else {
+            // where the pen turns back, the tip it reached is kept as it is: smoothing would shorten
+            // small strokes written against each other until they are lost
+            val tip = lastRaw
+            val before = rawBefore
+            if (tip != null && before != null && livePoints.isNotEmpty() &&
+                (tip.x - before.x) * (p.x - tip.x) + (tip.y - before.y) * (p.y - tip.y) < 0f &&
+                hypot(tip.x - before.x, tip.y - before.y) * scale > 3f && hypot(p.x - tip.x, p.y - tip.y) * scale > 3f
+            ) livePoints.add(tip)
+            rawBefore = lastRaw
             val smooth = smoother.add(p)
             livePoints.add(smooth)
             val anchor = holdAnchor
@@ -2099,8 +2138,8 @@ class InkView(
     private fun travelled(e: MotionEvent): Boolean {
         val first = livePoints.firstOrNull() ?: return false
         val last = livePoints.last()
-        return e.eventTime - holdStart > 250 ||
-            hypot(last.x - first.x, last.y - first.y) * scale > 24f * resources.displayMetrics.density
+        return e.eventTime - holdStart > 180 ||
+            hypot(last.x - first.x, last.y - first.y) * scale > 16f * resources.displayMetrics.density
     }
 
     /** No hand moves a pen this far in a couple of frames. */

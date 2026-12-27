@@ -147,6 +147,11 @@ private fun AppBody() {
         Incoming.pdf = null
     }
     val current = open
+    // a shared picture waits for a notebook to be opened
+    val waiting = Pictures.pending
+    LaunchedEffect(waiting) {
+        if (waiting != null && open == null) Toast.makeText(context, L("افتح الدفتر اللي عايز الصورة تتحط فيه", "Open the notebook for the picture"), Toast.LENGTH_LONG).show()
+    }
     if (current == null) {
         LibraryScreen(library) { if (loading == null) loading = it }
         if (loading != null) Box(
