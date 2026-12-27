@@ -134,6 +134,12 @@ fun FloatCircle(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         LaunchedEffect(state.panel) { keyboard(state.panel == "type") }
         var forget by remember { mutableStateOf<Color?>(null) }
+        // the circle asks to close before it says why (more colours, say), so the answer waits a moment
+        var closing by remember { mutableIntStateOf(0) }
+        var stay by remember { mutableStateOf(false) }
+        LaunchedEffect(closing) {
+            if (closing > 0) { if (!stay && forget == null) close(); stay = false }
+        }
         fun toggle(name: String) { state.panel = if (state.panel == name) "" else name }
         val extras = listOf("FINGER", "ERASER", "SHAPE", "KEYBOARD", "STYLE").filter { it !in state.hidden } + listOf("UNDO", "REDO", "CLOSE")
 
@@ -167,9 +173,9 @@ fun FloatCircle(
                 state.tool, state.erasing, state.color, bubbleColors, state.tools(),
                 state.width, { state.width = it }, start, moved,
                 { state.select(it) }, { state.erasing = true },
-                { state.color = it; state.erasing = false }, { state.panel = "colors" },
+                { state.color = it; state.erasing = false }, { state.panel = "colors"; stay = true },
                 false, {},
-                mode = mode, openSlot = if (mode == 0) 3 else mode, onOpenSlot = { if (it == 0 && state.panel == "") close() },
+                mode = mode, openSlot = if (mode == 0) 3 else mode, onOpenSlot = { if (it == 0) closing++ },
                 penColor = state::colorOf, onForget = { forget = it },
                 extras = if (mode == 2) emptyList() else extras, extra = { key(it) }, screen = false,
             )
@@ -185,6 +191,7 @@ fun FloatCircle(
                     if (gone != null) {
                         Text(L("حذف هذا اللون؟"), color = BarContent)
                         TextButton({ state.colors.remove(state.tool, gone.toArgb()); forget = null }) { Text(L("حذف")) }
+                        // touching the empty screen again closes the circle
                         TextButton({ forget = null }) { Text(L("إلغاء")) }
                     } else when (state.panel) {
                         "eraser" -> {
