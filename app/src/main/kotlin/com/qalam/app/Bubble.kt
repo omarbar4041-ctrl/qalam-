@@ -69,6 +69,11 @@ fun BoxScope.Bubble(
     /** A colour was held down: ask whether to delete it. */
     onForget: (Color) -> Unit = {},
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    CircleLook.load(androidx.compose.ui.platform.LocalContext.current)
+    if (CircleLook.classic) ClassicBubble(
+        tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull,
+        mode, openSlot, onOpenSlot, home, penColor, extras, extra, onForget,
+    ) else
     // the real size of the screen area, so a thrown circle bounces exactly at its edges
     BoxWithConstraints(Modifier.fillMaxSize()) {
         BubbleBody(
@@ -264,7 +269,7 @@ private fun BoxScope.BubbleBody(
         }
     }
 
-    val half = 24.dp
+    val half = 20.dp
     Box(
         Modifier.align(Alignment.TopStart)
             .absoluteOffset { IntOffset(pos.x.roundToInt() - half.roundToPx(), pos.y.roundToInt() - half.roundToPx()) }
@@ -323,9 +328,9 @@ private fun BoxScope.BubbleBody(
             Alignment.Center,
         ) {
             when {
-                mode == 1 && !erasing -> PenGlyph(tool, color, width, Modifier.size(31.dp))
-                erasing && mode != 2 -> Icon(Icons.eraser, null, Modifier.size(24.dp), tint = Color(0xFF3D4460))
-                else -> PenGlyph(tool, color, width, Modifier.size(31.dp))
+                mode == 1 && !erasing -> PenGlyph(tool, color, width, Modifier.size(26.dp))
+                erasing && mode != 2 -> Icon(Icons.eraser, null, Modifier.size(20.dp), tint = Color(0xFF3D4460))
+                else -> PenGlyph(tool, color, width, Modifier.size(26.dp))
             }
         }
     }

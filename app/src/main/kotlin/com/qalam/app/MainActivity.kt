@@ -903,6 +903,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SwitchRow(L("الوضع الليلي"), Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
                     SwitchRow(L("شريط أبيض بأيقونات سوداء"), Ui.mono) { Ui.mono = it; prefs.edit().putBoolean("mono", it).apply() }
                     SwitchRow(L("دائرة الأقلام والألوان"), bubbleOn) { bubbleOn = it }
+                    val circleContext = LocalContext.current
+                    CircleLook.load(circleContext)
+                    SwitchRow(L("التصميم القديم للدائرة"), CircleLook.classic) { CircleLook.choose(circleContext, it) }
                     SwitchRow(L("دائرتان (أقلام وألوان)"), twoBubbles) {
                         twoBubbles = it
                         bubbleSlot = 0

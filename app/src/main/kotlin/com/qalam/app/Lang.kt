@@ -380,6 +380,7 @@ private val english: Map<String, String> by lazy {
         put("60 هرتز أثناء مشاركة الشاشة", "60 Hz while sharing the screen")
         put("تدوير تلقائي", "Auto rotate")
         put("شريط أبيض بأيقونات سوداء", "White bar with black icons")
+        put("التصميم القديم للدائرة", "Old circle design")
         put("دائرة الأقلام والألوان", "Pens and colours circle")
         put("دائرتان (أقلام وألوان)", "Two circles (pens and colours)")
         put("الأقلام بأيقونة واحدة في الدائرة", "One icon for the pens in the circle")
