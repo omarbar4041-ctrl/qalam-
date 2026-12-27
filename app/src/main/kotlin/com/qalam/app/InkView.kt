@@ -18,6 +18,8 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.qalam.app.core.*
 import java.util.concurrent.Executors
 import kotlin.math.PI
@@ -27,6 +29,12 @@ import kotlin.math.sin
 
 // one writer thread for the whole process, so appends never overlap
 enum class Special { NONE, LASSO, SHAPE, LASER, SPOTLIGHT, TEMP_INK, SNIP, ERASE_AREA, TYPE, STYLE, TO_TEXT }
+
+/** What was copied with the selection tool, kept while the app is open. */
+internal object Clip {
+    var strokes by androidx.compose.runtime.mutableStateOf<List<Stroke>>(emptyList())
+    var pictures: Map<String, java.io.File> = emptyMap()
+}
 
 private class Fading(val points: List<Point>, val color: Int, val width: Float, val laser: Boolean, val born: Long, val life: Long)
 
@@ -178,6 +186,8 @@ class InkView(
     /** 0 = off, 1 = snap a drawing when the pen rests at its end, 2 = snap every large drawing. */
     var shapeFix = 0
     var lassoBox = false
+    var pickTouched = true
+    var pickKind = PickKind.ALL
     private var holdAnchor: Point? = null
     private var holdAt = 0L
     private var holdStart = 0L
@@ -582,7 +592,12 @@ class InkView(
     /** The circled pen writing becomes typed words in the same place and colour; one undo brings the writing back. */
     private fun toTyped(around: List<Point>) {
         val current = page ?: return
-        val chosen = Selection.lasso(current.strokes(), around).filter { !it.isBox && it.tool != Tool.HIGHLIGHTER }
+        write(Selection.lasso(current.strokes(), around))
+    }
+
+    private fun write(picked: List<Stroke>) {
+        val current = page ?: return
+        val chosen = picked.filter { !it.isBox && it.tool != Tool.HIGHLIGHTER }
         if (chosen.isEmpty()) { toast(L("حوّط على الكتابة اللي عايز تحوّلها")); return }
         Handwriting.read(chosen, { toast(L("بننزّل ملف اللغة أول مرة…")) }) { words ->
             // the page may have been turned or the writing changed while it was being read
@@ -874,6 +889,100 @@ class InkView(
     fun recolorSelection(value: Int) { page?.let { applySelection(Selection.recolor(it, selected, value), true) } }
     fun duplicateSelection() { page?.let { applySelection(Selection.duplicate(it, selected), true) } }
     fun deleteSelection() = applySelection(Change(selected, emptyList()), false)
+
+    fun selectAll() {
+        val current = page ?: return
+        clearSelection()
+        selected = current.strokes().filter { it.tool != Tool.PATCH && !it.isFill && pickKind.allows(it) }
+        onSelection(selected.isNotEmpty())
+        if (selected.isEmpty()) toast(L("مفيش حاجة تتحدد", "Nothing to select"))
+        invalidate()
+    }
+
+    fun deselect() = clearSelection()
+
+    /** Keeps the chosen things to paste on this page, another page or another notebook. */
+    fun copySelection(cut: Boolean) {
+        if (selected.isEmpty()) return
+        Clip.strokes = selected.toList()
+        Clip.pictures = selected.filter { it.tool == Tool.IMAGE }.associate { it.text to java.io.File(library.dir(notebook), it.text) }
+        if (cut) deleteSelection()
+        toast(if (cut) L("اتقص، افتح الصفحة اللي عايزها ودوس لصق", "Cut: open a page and press Paste") else L("اتنسخ، افتح الصفحة اللي عايزها ودوس لصق", "Copied: open a page and press Paste"))
+    }
+
+    fun paste() {
+        val current = page ?: return
+        if (busy || Clip.strokes.isEmpty()) return
+        val box = Selection.bounds(Clip.strokes) ?: return
+        val names = HashMap<String, String>()
+        // the pictures come along into this notebook
+        for ((name, file) in Clip.pictures) runCatching {
+            val to = "img-${System.currentTimeMillis()}-${names.size}.png"
+            file.copyTo(java.io.File(library.dir(notebook), to))
+            names[name] = to
+        }
+        val strokes = Clip.strokes.mapNotNull { if (it.tool != Tool.IMAGE) it else names[it.text]?.let { n -> it.copy(text = n) } }
+        val change = Selection.paste(current, strokes, centerX() - box.centerX, centerY() - box.centerY)
+        clearSelection()
+        insert(change)
+        selected = change.added
+        onSelection(selected.isNotEmpty())
+        invalidate()
+    }
+
+    /** A turned or mirrored copy of a picture's file; the old one stays for undo. */
+    private fun turned(s: Stroke, matrix: Matrix): String = runCatching {
+        val from = android.graphics.BitmapFactory.decodeFile(java.io.File(library.dir(notebook), s.text).path)
+        val made = Bitmap.createBitmap(from, 0, 0, from.width, from.height, matrix, true)
+        val name = "img-${System.currentTimeMillis()}-${s.id}.png"
+        java.io.File(library.dir(notebook), name).outputStream().use { made.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        name
+    }.getOrDefault(s.text)
+
+    fun rotateSelection() {
+        page?.let { p -> applySelection(Selection.rotate(p, selected) { turned(it, Matrix().apply { setRotate(90f) }) }, true) }
+    }
+
+    fun flipSelection(sideways: Boolean) {
+        page?.let { p ->
+            applySelection(Selection.flip(p, selected, sideways) {
+                turned(it, Matrix().apply { if (sideways) setScale(-1f, 1f) else setScale(1f, -1f) })
+            }, true)
+        }
+    }
+
+    fun thickenSelection(factor: Float) { page?.let { applySelection(Selection.thicken(it, selected, factor), true) } }
+    fun reorderSelection(front: Boolean) { page?.let { applySelection(Selection.reorder(it, selected, front), true) } }
+    fun selectionToText() = write(selected)
+
+    /** The chosen things as a picture on the colour of the paper, saved to the gallery and offered for sharing. */
+    fun shareSelection() {
+        val box = Selection.bounds(selected) ?: return
+        val strokes = selected.toList()
+        val margin = 24f
+        val wide = box.right - box.left + margin * 2
+        val tall = box.bottom - box.top + margin * 2
+        val k = minOf(3f, 2400f / maxOf(wide, tall))
+        runCatching {
+            val bitmap = Bitmap.createBitmap((wide * k).toInt().coerceAtLeast(1), (tall * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(paperColorOf(info))
+            canvas.scale(k, k)
+            canvas.translate(margin - box.left, margin - box.top)
+            Renderer().apply { images = Pdf.images(library, notebook); view = RectF(box.left - margin, box.top - margin, box.right + margin, box.bottom + margin) }
+                .page(canvas, info, null, strokes, sheet = false)
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "qalam-${System.currentTimeMillis()}.png")
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Qalam")
+            }
+            val uri = context.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+            context.contentResolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/png")
+                .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(android.content.Intent.createChooser(send, L("مشاركة", "Share")))
+        }.onFailure { toast(L("تعذر حفظ الصورة", "Could not save the picture")) }
+    }
 
     private var journal = Journal(library.journalFile(notebook, info.id))
     private var page: Page? = null
@@ -2022,7 +2131,7 @@ class InkView(
                     val l = minOf(a.x, b.x); val r = maxOf(a.x, b.x); val t = minOf(a.y, b.y); val d = maxOf(a.y, b.y)
                     listOf(a.copy(x = l, y = t), a.copy(x = r, y = t), a.copy(x = r, y = d), a.copy(x = l, y = d))
                 } else points
-                selected = Selection.pick(current.strokes(), region, 12f * resources.displayMetrics.density / scale)
+                selected = Selection.pick(current.strokes(), region, 12f * resources.displayMetrics.density / scale, pickTouched, pickKind)
                 onSelection(selected.isNotEmpty())
                 val wide = region.isNotEmpty() && region.maxOf { it.x } - region.minOf { it.x } > 12f &&
                     region.maxOf { it.y } - region.minOf { it.y } > 12f

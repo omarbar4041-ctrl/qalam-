@@ -567,6 +567,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var quiet by remember { mutableStateOf(false) }
     var pdfInf by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
     var lassoBox by remember { mutableStateOf(resumePrefs.getBoolean("lassoBox", false)) }
+    var pickTouched by remember { mutableStateOf(resumePrefs.getBoolean("pickTouched", true)) }
+    var pickKind by remember { mutableStateOf(PickKind.ALL) }
     var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
     val zoomPct = remember { mutableIntStateOf(100) }
     val zoomStamp = remember { mutableIntStateOf(0) }
@@ -746,6 +748,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                         Column(Modifier.width(220.dp).padding(horizontal = 16.dp)) {
                                             Choice(L("تحديد حر"), !lassoBox) { lassoBox = false; resumePrefs.edit().putBoolean("lassoBox", false).apply() }
                                             Choice(L("تحديد مربع"), lassoBox) { lassoBox = true; resumePrefs.edit().putBoolean("lassoBox", true).apply() }
+                                            Choice(L("شامل: أي حاجة يلمسها", "Take anything it touches"), pickTouched) { pickTouched = !pickTouched; resumePrefs.edit().putBoolean("pickTouched", pickTouched).apply() }
+                                            Text(L("يحدد إيه", "What to take"), Modifier.padding(top = 6.dp))
+                                            listOf(
+                                                PickKind.ALL to L("كل حاجة", "Everything"), PickKind.PEN to L("القلم بس", "Pen only"),
+                                                PickKind.HIGHLIGHT to L("الهايلايتر بس", "Highlighter only"), PickKind.PICTURE to L("الصور بس", "Pictures only"),
+                                                PickKind.TEXT to L("النص بس", "Text only"),
+                                            ).forEach { (kind, name) -> Choice(name, pickKind == kind) { pickKind = kind } }
                                         }
                                     }
                                 }
@@ -1151,6 +1160,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 it.scribbleErases = scribble
                 it.shapeFix = shapeFix
                 it.lassoBox = lassoBox
+                it.pickTouched = pickTouched
+                it.pickKind = pickKind
                 it.handErases = hand
                 it.tipsOn = tips.on
                 it.tipThin = tips.thin
@@ -1369,15 +1380,34 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     TextButton(onClick = { laserOpts = false }) { Text(L("تم")) }
                 }
                 if (!presenting) {
-                if (hasSelection || hasRegion) Dock {
+                if (hasSelection || hasRegion || special == Special.LASSO) Dock {
+                    @Composable
+                    fun act(name: String, run: (InkView) -> Unit) = TextButton(onClick = { view?.let(run) }) { Text(name) }
                     if (hasSelection) {
-                        Text(L("اسحب الدائرة في ركن المحدد لتكبيره أو تصغيره"), Modifier.padding(horizontal = 8.dp))
-                        TextButton(onClick = { view?.recolorSelection(color.toArgb()) }) { Text(L("تطبيق اللون")) }
-                        TextButton(onClick = { view?.duplicateSelection() }) { Text(L("نسخ")) }
-                        TextButton(onClick = { view?.deleteSelection() }) { Text(L("حذف المحدد")) }
+                        act(L("قص", "Cut")) { it.copySelection(true) }
+                        act(L("نسخ", "Copy")) { it.copySelection(false) }
+                    }
+                    if (Clip.strokes.isNotEmpty()) act(L("لصق", "Paste")) { it.paste() }
+                    if (hasSelection) {
+                        act(L("تكرار", "Duplicate")) { it.duplicateSelection() }
+                        act(L("حذف", "Delete")) { it.deleteSelection() }
+                        act(L("تدوير ⟳", "Rotate ⟳")) { it.rotateSelection() }
+                        act(L("قلب ⇋", "Flip ⇋")) { it.flipSelection(true) }
+                        act(L("قلب ⇵", "Flip ⇵")) { it.flipSelection(false) }
+                        act(L("أكبر", "Bigger")) { it.scaleSelection(1.2f) }
+                        act(L("أصغر", "Smaller")) { it.scaleSelection(1f / 1.2f) }
+                        act(L("أتخن", "Thicker")) { it.thickenSelection(1.3f) }
+                        act(L("أرفع", "Thinner")) { it.thickenSelection(1f / 1.3f) }
+                        act(L("تطبيق اللون", "Apply colour")) { it.recolorSelection(color.toArgb()) }
+                        act(L("للأمام", "To front")) { it.reorderSelection(true) }
+                        act(L("للخلف", "To back")) { it.reorderSelection(false) }
+                        act(L("حوّل لنص", "To text")) { it.selectionToText() }
+                        act(L("مشاركة كصورة", "Share as picture")) { it.shareSelection() }
+                        act(L("إلغاء التحديد", "Deselect")) { it.deselect() }
                     }
                     // takes the marked area out of the page itself: writing, PDF print and pictures, leaving clean paper
-                    if (hasRegion) TextButton(onClick = { view?.cutRegion() }) { Text(L("✂ احذف المنطقة وامسح مكانها")) }
+                    if (hasRegion) act(L("✂ احذف المنطقة وامسح مكانها", "✂ Erase the area")) { it.cutRegion() }
+                    act(L("تحديد الكل", "Select all")) { it.selectAll() }
                 }
                 if (arabic) Dock { ArabicBar(library, notebook, color.toArgb(), hasSelection) { view } }
                 }

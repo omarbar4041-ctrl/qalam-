@@ -47,6 +47,35 @@ class SelectShapeTest {
         assertTrue(Selection.pick(page.strokes(), listOf(Point(50f, 60f)), 8f).isEmpty())
     }
 
+    @Test fun pickTouchedTakesEverythingReached() {
+        val page = Page()
+        val long = line(page, -100f, 100f)
+        val small = add(page, 2f)
+        assertEquals(listOf(long, small), Selection.pick(page.strokes(), square, 1f, touched = true))
+        assertTrue(Selection.pick(page.strokes(), square, 1f, touched = true, kind = PickKind.HIGHLIGHT).isEmpty())
+    }
+
+    @Test fun rotateFlipReorderPaste() {
+        val page = Page()
+        val a = line(page, 0f, 10f)
+        val b = add(page, 2f)
+        page.commit(Selection.rotate(page, listOf(a)))
+        assertEquals(5f, page.strokes().first().points[0].x, 0.001f)
+        assertEquals(0f, page.strokes().first().points[0].y, 0.001f)
+        page.undo()
+        page.commit(Selection.flip(page, listOf(a), sideways = true))
+        assertEquals(10f, page.strokes().first().points[0].x, 0.001f)
+        page.undo()
+        page.commit(Selection.reorder(page, listOf(a), front = true))
+        assertEquals(b, page.strokes().first())
+        page.undo()
+        page.commit(Selection.reorder(page, listOf(b), front = false))
+        assertEquals(a, page.strokes().last())
+        page.undo()
+        page.commit(Selection.paste(page, listOf(a), 0f, 20f))
+        assertEquals(25f, page.strokes().last().points[0].y, 0.001f)
+    }
+
     @Test fun moveScaleCopyAreUndoable() {
         val page = Page()
         val a = add(page, 2f)

@@ -8,6 +8,19 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
     fun union(o: Box) = Box(minOf(left, o.left), minOf(top, o.top), maxOf(right, o.right), maxOf(bottom, o.bottom))
 }
 
+/** Which kinds of things the selection tool takes. */
+enum class PickKind {
+    ALL, PEN, HIGHLIGHT, PICTURE, TEXT;
+
+    fun allows(s: Stroke) = when (this) {
+        ALL -> true
+        PEN -> !s.isBox && s.tool != Tool.HIGHLIGHTER
+        HIGHLIGHT -> s.tool == Tool.HIGHLIGHTER
+        PICTURE -> s.tool == Tool.IMAGE
+        TEXT -> s.tool == Tool.TEXT
+    }
+}
+
 object Selection {
     fun inside(x: Float, y: Float, polygon: List<Point>): Boolean {
         var result = false
@@ -32,9 +45,13 @@ object Selection {
      * outline reaches is taken, so marking a part of a long word or line still picks it; a tap picks the
      * writing under it. [reach] is how near a tap has to be.
      */
-    fun pick(strokes: List<Stroke>, polygon: List<Point>, reach: Float = 12f): List<Stroke> {
+    fun pick(
+        strokes: List<Stroke>, polygon: List<Point>, reach: Float = 12f,
+        /** Take everything the outline reaches, however small the part inside it. */
+        touched: Boolean = false, kind: PickKind = PickKind.ALL,
+    ): List<Stroke> {
         if (polygon.isEmpty()) return emptyList()
-        val own = strokes.filter { it.tool != Tool.PATCH && !it.isFill }
+        val own = strokes.filter { it.tool != Tool.PATCH && !it.isFill && kind.allows(it) }
         val left = polygon.minOf { it.x }; val right = polygon.maxOf { it.x }
         val top = polygon.minOf { it.y }; val bottom = polygon.maxOf { it.y }
         val middle = Point((left + right) / 2, (top + bottom) / 2)
@@ -47,6 +64,7 @@ object Selection {
         if (polygon.size < 3) return emptyList()
         val area = Box(left, top, right, bottom)
         val shares = own.filter { it.reach.intersects(area) }.map { it to share(it, polygon) }
+        if (touched) return shares.filter { (s, part) -> part > 0f || holds(s, middle) }.map { it.first }
         val good = shares.filter { it.second >= 0.4f }.map { it.first }
         if (good.isNotEmpty()) return good
         // typed text circled in its middle counts too
@@ -187,6 +205,70 @@ object Selection {
         val changing = strokes.filter { it.color != color || it.width != width }
         return replace(page, changing) { it.copy(color = color, width = width) }
     }
+
+    /**
+     * A quarter turn to the right about the middle of what is chosen. Typed words stay upright and only move;
+     * pictures and covers trade width for height ([picture] gives the name of the turned picture).
+     */
+    fun rotate(page: Page, strokes: List<Stroke>, picture: (Stroke) -> String = { it.text }): Change {
+        val box = bounds(strokes) ?: return Change(emptyList(), emptyList())
+        fun x(p: Point) = box.centerX - (p.y - box.centerY)
+        fun y(p: Point) = box.centerY + (p.x - box.centerX)
+        return replace(page, strokes) { s ->
+            if (!s.isBox) s.copy(points = s.points.map { it.copy(x = x(it), y = y(it)) })
+            else {
+                val b = s.bounds
+                val middle = Point(b.centerX, b.centerY)
+                val turns = s.tool != Tool.TEXT
+                val w = if (turns) b.bottom - b.top else b.right - b.left
+                val h = if (turns) b.right - b.left else b.bottom - b.top
+                s.copy(
+                    points = listOf(Point(x(middle) - w / 2, y(middle) - h / 2), Point(x(middle) + w / 2, y(middle) + h / 2)),
+                    text = if (s.tool == Tool.IMAGE) picture(s) else s.text,
+                )
+            }
+        }
+    }
+
+    /** Mirrors what is chosen, left to right or top to bottom. Typed words only move to the other side. */
+    fun flip(page: Page, strokes: List<Stroke>, sideways: Boolean, picture: (Stroke) -> String = { it.text }): Change {
+        val box = bounds(strokes) ?: return Change(emptyList(), emptyList())
+        fun turned(p: Point) = if (sideways) p.copy(x = 2 * box.centerX - p.x) else p.copy(y = 2 * box.centerY - p.y)
+        return replace(page, strokes) { s ->
+            if (!s.isBox) s.copy(points = s.points.map(::turned))
+            else {
+                val a = turned(Point(s.bounds.left, s.bounds.top))
+                val b = turned(Point(s.bounds.right, s.bounds.bottom))
+                s.copy(
+                    points = listOf(Point(minOf(a.x, b.x), minOf(a.y, b.y)), Point(maxOf(a.x, b.x), maxOf(a.y, b.y))),
+                    text = if (s.tool == Tool.IMAGE) picture(s) else s.text,
+                )
+            }
+        }
+    }
+
+    /** Thicker or thinner writing; boxes are resized by their corner instead. */
+    fun thicken(page: Page, strokes: List<Stroke>, factor: Float) =
+        replace(page, strokes) { s -> if (s.isBox) s else s.copy(width = (s.width * factor).coerceIn(0.1f, 150f)) }
+
+    /** Puts what is chosen above everything else, or below it, keeping its own order. */
+    fun reorder(page: Page, strokes: List<Stroke>, front: Boolean): Change {
+        val own = strokes.sortedWith(compareBy<Stroke>({ it.order }, { it.id }))
+        val lowest = page.strokes().minOfOrNull { it.order } ?: 0L
+        return Change(own, own.mapIndexed { i, s ->
+            val id = page.newId()
+            s.copy(id = id, order = if (front) id else lowest - own.size + i)
+        })
+    }
+
+    /** Copied writing put on a page, moved by [dx] and [dy]. */
+    fun paste(page: Page, strokes: List<Stroke>, dx: Float, dy: Float) = Change(
+        emptyList(),
+        strokes.sortedWith(compareBy<Stroke>({ it.order }, { it.id })).map { s ->
+            val id = page.newId()
+            s.copy(id = id, order = id, points = s.points.map { it.copy(x = it.x + dx, y = it.y + dy) })
+        },
+    )
 
     fun duplicate(page: Page, strokes: List<Stroke>, offset: Float = 30f) = Change(
         emptyList(),
