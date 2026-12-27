@@ -10,12 +10,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.hardware.input.InputManager
 import android.net.Uri
 import android.os.Build
@@ -25,8 +20,18 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.FrameLayout
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import android.widget.Toast
 import kotlin.math.abs
 
@@ -34,17 +39,29 @@ import kotlin.math.abs
  * The pen circle over other apps. With the finger on, the screen is a sheet of glass to write on;
  * with it off, touches go straight through to whatever is underneath and only the small circle is left.
  */
-class FloatService : Service() {
+class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
+    private val life = LifecycleRegistry(this)
+    private val saved = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = life
+    override val savedStateRegistry: SavedStateRegistry get() = saved.savedStateRegistry
+
     private lateinit var windows: WindowManager
-    private lateinit var sheet: Ink
-    private lateinit var circle: LinearLayout
-    private lateinit var menu: LinearLayout
+    private lateinit var state: FloatState
+    private val pen = FloatPen()
+    private lateinit var sheet: FloatInk
     private lateinit var sheetAt: WindowManager.LayoutParams
-    private lateinit var circleAt: WindowManager.LayoutParams
-    private var writing = false
+    private var open: ComposeView? = null
+    private var openAt: WindowManager.LayoutParams? = null
+    private val dots = ArrayList<View>()
     private var added = false
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        saved.performRestore(null)
+        life.currentState = Lifecycle.State.RESUMED
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP || !Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
@@ -75,73 +92,124 @@ class FloatService : Service() {
         PixelFormat.TRANSLUCENT,
     ).apply { gravity = Gravity.TOP or Gravity.LEFT }
 
-    private fun round(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(26).toFloat() }
-
-    private fun key(text: String, color: Int = Color.WHITE, press: (TextView) -> Unit) = TextView(this).apply {
-        this.text = text
-        setTextColor(color)
-        textSize = 20f
-        gravity = Gravity.CENTER
-        layoutParams = LinearLayout.LayoutParams(dp(48), dp(42))
-        setOnClickListener { press(this) }
+    private fun compose(content: @Composable () -> Unit) = ComposeView(this).apply {
+        setViewTreeLifecycleOwner(this@FloatService)
+        setViewTreeSavedStateRegistryOwner(this@FloatService)
+        setContent(content)
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun build() {
+        // the service may be running without the app's screen ever having been opened
+        val prefs = getSharedPreferences("qalam", MODE_PRIVATE)
+        TextFonts.load(this)
+        Lang.english = prefs.getBoolean("english", false)
+        Ui.night = prefs.getBoolean("night", false)
+        Ui.mono = prefs.getBoolean("mono", false)
+        Ui.classic = true
+        CircleLook.load(this)
         windows = getSystemService(WindowManager::class.java)
-        sheet = Ink(this)
+        state = FloatState(this)
+        sheet = FloatInk(this, pen)
         sheetAt = params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-        circleAt = params(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT).apply { x = dp(12); y = dp(140) }
-
-        menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        val finger = key("☝") { setWriting(!writing, it) }
-        menu.addView(finger)
-        listOf(Color.BLACK, 0xFFE50914.toInt(), 0xFF0057FF.toInt(), 0xFF00A152.toInt(), 0xFFFFD600.toInt()).forEach { color ->
-            menu.addView(key("●", if (color == Color.BLACK) Color.LTGRAY else color) { sheet.color = color })
-        }
-        menu.addView(key("〰") {
-            sheet.thick = when (sheet.thick) { 3 -> 6; 6 -> 12; else -> 3 }
-            Toast.makeText(this, L("السمك ${sheet.thick}", "Size ${sheet.thick}"), Toast.LENGTH_SHORT).show()
-        })
-        menu.addView(key("↶") { sheet.undo() })
-        menu.addView(key("🗑") { sheet.clear() })
-        menu.addView(key("✕") { stopSelf() })
-
-        val head = TextView(this).apply {
-            text = "✎"
-            setTextColor(Color.WHITE)
-            textSize = 24f
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
-        }
-        // pulled to move, pressed to open and close
-        var fromX = 0f; var fromY = 0f; var atX = 0; var atY = 0; var moved = false
-        head.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { fromX = e.rawX; fromY = e.rawY; atX = circleAt.x; atY = circleAt.y; moved = false }
-                MotionEvent.ACTION_MOVE -> {
-                    if (abs(e.rawX - fromX) > dp(8) || abs(e.rawY - fromY) > dp(8)) moved = true
-                    if (moved) {
-                        circleAt.x = atX + (e.rawX - fromX).toInt()
-                        circleAt.y = atY + (e.rawY - fromY).toInt()
-                        windows.updateViewLayout(circle, circleAt)
-                    }
-                }
-                MotionEvent.ACTION_UP -> if (!moved) menu.visibility = if (menu.visibility == View.GONE) View.VISIBLE else View.GONE
-            }
-            true
-        }
-        circle = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = round(0xE6262833.toInt())
-            addView(head)
-            addView(menu)
-        }
         passThrough()
         windows.addView(sheet, sheetAt)
-        windows.addView(circle, circleAt)
         added = true
-        circle.alpha = 0.6f
+        // one circle, or one for pens and one for colours, as inside the app
+        if (prefs.getBoolean("twoBubbles", false)) { dot(1, "bfx", "bfy", 0.94f, 0.5f); dot(2, "bcx", "bcy", 0.94f, 0.76f) }
+        else dot(0, "bfx", "bfy", 0.94f, 0.5f)
+    }
+
+    /** A closed circle in its own small window: pulled to move it, pressed to open it. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun dot(mode: Int, keyX: String, keyY: String, homeX: Float, homeY: Float) {
+        val screen = resources.displayMetrics
+        fun place(value: Float, home: Float) = if (value in 0f..1f) value else home
+        val at = params(dp(44), dp(44))
+        fun put(f: Offset) {
+            at.x = (f.x * screen.widthPixels - dp(22)).toInt()
+            at.y = (f.y * screen.heightPixels - dp(22)).toInt()
+        }
+        var frac = Offset(place(state.prefs.getFloat(keyX, -1f), homeX), place(state.prefs.getFloat(keyY, -1f), homeY))
+        put(frac)
+        val holder = object : FrameLayout(this) {
+            var fromX = 0f
+            var fromY = 0f
+            var startX = 0
+            var startY = 0
+            var moved = false
+            override fun onInterceptTouchEvent(e: MotionEvent) = true
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { fromX = e.rawX; fromY = e.rawY; startX = at.x; startY = at.y; moved = false }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (abs(e.rawX - fromX) > dp(8) || abs(e.rawY - fromY) > dp(8)) moved = true
+                        if (moved) {
+                            at.x = startX + (e.rawX - fromX).toInt()
+                            at.y = startY + (e.rawY - fromY).toInt()
+                            windows.updateViewLayout(this, at)
+                        }
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        frac = Offset(
+                            ((at.x + dp(22)) / screen.widthPixels.toFloat()).coerceIn(0f, 1f),
+                            ((at.y + dp(22)) / screen.heightPixels.toFloat()).coerceIn(0f, 1f),
+                        )
+                        if (moved) state.prefs.edit().putFloat(keyX, frac.x).putFloat(keyY, frac.y).apply()
+                        else openCircle(mode, frac) { f ->
+                            frac = f
+                            state.prefs.edit().putFloat(keyX, f.x).putFloat(keyY, f.y).apply()
+                            put(f)
+                            windows.updateViewLayout(this, at)
+                        }
+                    }
+                }
+                return true
+            }
+        }
+        holder.setViewTreeLifecycleOwner(this)
+        holder.setViewTreeSavedStateRegistryOwner(this)
+        holder.addView(compose { FloatDot(state, mode) })
+        windows.addView(holder, at)
+        dots.add(holder)
+    }
+
+    private fun openCircle(mode: Int, start: Offset, moved: (Offset) -> Unit) {
+        if (open != null) return
+        val at = params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        val view = compose {
+            FloatCircle(
+                state, mode, start, moved,
+                setFinger = { setWriting(it) },
+                undo = { sheet.undo() }, redo = { sheet.redo() }, clear = { sheet.clear() },
+                type = { state.apply(pen); sheet.type(it) },
+                keyboard = { on -> focus(on) },
+                close = { closeCircle() },
+                quit = { stopSelf() },
+            )
+        }
+        windows.addView(view, at)
+        open = view
+        openAt = at
+        dots.forEach { it.visibility = View.GONE }
+    }
+
+    private fun focus(on: Boolean) {
+        val view = open ?: return
+        val at = openAt ?: return
+        at.flags = if (on) at.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        else at.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        windows.updateViewLayout(view, at)
+    }
+
+    private fun closeCircle() {
+        val view = open ?: return
+        open = null
+        openAt = null
+        state.panel = ""
+        state.apply(pen)
+        // after the touch that closed it is over
+        view.post { runCatching { windows.removeView(view) } }
+        dots.forEach { it.visibility = View.VISIBLE }
     }
 
     /** Android lets touches through a window of another app only while it is a little see-through. */
@@ -150,66 +218,25 @@ class FloatService : Service() {
         sheetAt.alpha = if (Build.VERSION.SDK_INT >= 31) getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch else 1f
     }
 
-    private fun setWriting(on: Boolean, button: TextView) {
-        writing = on
+    private fun setWriting(on: Boolean) {
+        state.finger = on
+        state.apply(pen)
         if (on) {
             sheetAt.flags = sheetAt.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             sheetAt.alpha = 1f
         } else passThrough()
         windows.updateViewLayout(sheet, sheetAt)
-        button.background = if (on) round(0xFF0066FF.toInt()) else null
-        circle.alpha = if (on) 1f else 0.6f
     }
 
     override fun onDestroy() {
+        life.currentState = Lifecycle.State.DESTROYED
         if (added) {
             runCatching { windows.removeView(sheet) }
-            runCatching { windows.removeView(circle) }
+            dots.forEach { runCatching { windows.removeView(it) } }
+            open?.let { runCatching { windows.removeView(it) } }
             added = false
         }
         super.onDestroy()
-    }
-
-    /** What is written over the other apps. Every touch leaves its mark, a dot included. */
-    private class Ink(context: Context) : View(context) {
-        private class Line(val path: Path, val color: Int, val width: Float)
-
-        private val lines = ArrayList<Line>()
-        private var live: Line? = null
-        var color = 0xFFE50914.toInt()
-        var thick = 6
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-        }
-
-        fun undo() { lines.removeLastOrNull(); invalidate() }
-        fun clear() { lines.clear(); invalidate() }
-
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onTouchEvent(e: MotionEvent): Boolean {
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    requestUnbufferedDispatch(e)
-                    val path = Path().apply { moveTo(e.x, e.y); lineTo(e.x + 0.1f, e.y) }
-                    live = Line(path, color, thick * resources.displayMetrics.density).also { lines.add(it) }
-                }
-                MotionEvent.ACTION_MOVE -> live?.path?.let { path ->
-                    for (i in 0 until e.historySize) path.lineTo(e.getHistoricalX(i), e.getHistoricalY(i))
-                    path.lineTo(e.x, e.y)
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> live = null
-            }
-            invalidate()
-            return true
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            for (line in lines) {
-                paint.color = line.color
-                paint.strokeWidth = line.width
-                canvas.drawPath(line.path, paint)
-            }
-        }
     }
 
     companion object {

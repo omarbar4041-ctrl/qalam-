@@ -68,18 +68,20 @@ fun BoxScope.Bubble(
     extras: List<String> = emptyList(), extra: @Composable (String) -> Unit = {},
     /** A colour was held down: ask whether to delete it. */
     onForget: (Color) -> Unit = {},
+    /** False outside the app, where there is no full screen to switch to. */
+    screen: Boolean = true,
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     CircleLook.load(androidx.compose.ui.platform.LocalContext.current)
     if (CircleLook.classic) ClassicBubble(
         tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull,
-        mode, openSlot, onOpenSlot, home, penColor, extras, extra, onForget,
+        mode, openSlot, onOpenSlot, home, penColor, extras, extra, onForget, screen,
     ) else
     // the real size of the screen area, so a thrown circle bounces exactly at its edges
     BoxWithConstraints(Modifier.fillMaxSize()) {
         BubbleBody(
             constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(),
             tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull,
-            mode, openSlot, onOpenSlot, home, penColor, extras, extra, onForget,
+            mode, openSlot, onOpenSlot, home, penColor, extras, extra, onForget, screen,
         )
     }
 }
@@ -100,7 +102,7 @@ private fun BoxScope.BubbleBody(
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
     full: Boolean, onFull: () -> Unit,
     mode: Int, openSlot: Int, onOpenSlot: (Int) -> Unit, home: Offset, penColor: (Tool) -> Color,
-    extras: List<String>, extra: @Composable (String) -> Unit, onForget: (Color) -> Unit,
+    extras: List<String>, extra: @Composable (String) -> Unit, onForget: (Color) -> Unit, screen: Boolean,
 ) {
     val density = LocalDensity.current
     var frac by remember {
@@ -220,7 +222,7 @@ private fun BoxScope.BubbleBody(
             }
         } else {
             // the usual tools, without the colours
-            val n = tools.size + extras.size + 1
+            val n = tools.size + extras.size + if (screen) 1 else 0
             val (spots, r) = place(n, 32.dp, 48.dp)
             ringRadius = r
             tools.forEachIndexed { i, (kind, icon, name) ->
@@ -242,7 +244,7 @@ private fun BoxScope.BubbleBody(
             extras.forEachIndexed { i, id ->
                 Item(spots[tools.size + i], 32.dp, false, BarColor, {}) { extra(id) }
             }
-            Item(spots[n - 1], 32.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
+            if (screen) Item(spots[n - 1], 32.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
                 Icon(Icons.fullscreen, L("ملء الشاشة"), Modifier.size(19.dp), tint = if (full) Accent else BarContent)
             }
         }

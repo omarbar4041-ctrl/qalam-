@@ -84,13 +84,15 @@ fun BoxScope.ClassicBubble(
     extras: List<String> = emptyList(), extra: @Composable (String) -> Unit = {},
     /** A colour was held down: ask whether to delete it. */
     onForget: (Color) -> Unit = {},
+    /** False outside the app, where there is no full screen to switch to. */
+    screen: Boolean = true,
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     // the real size of the screen area, so a thrown circle bounces exactly at its edges
     BoxWithConstraints(Modifier.fillMaxSize()) {
         ClassicBody(
             constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(),
             tool, erasing, color, colors, tools, width, onWidth, start, moved, onTool, onEraser, onColor, onMore, full, onFull,
-            mode, openSlot, onOpenSlot, home, penColor, extras, extra, onForget,
+            mode, openSlot, onOpenSlot, home, penColor, extras, extra, onForget, screen,
         )
     }
 }
@@ -110,7 +112,7 @@ private fun BoxScope.ClassicBody(
     onTool: (Tool) -> Unit, onEraser: () -> Unit, onColor: (Color) -> Unit, onMore: () -> Unit,
     full: Boolean, onFull: () -> Unit,
     mode: Int, openSlot: Int, onOpenSlot: (Int) -> Unit, home: Offset, penColor: (Tool) -> Color,
-    extras: List<String>, extra: @Composable (String) -> Unit, onForget: (Color) -> Unit,
+    extras: List<String>, extra: @Composable (String) -> Unit, onForget: (Color) -> Unit, screen: Boolean,
 ) {
     val density = LocalDensity.current
     var frac by remember {
@@ -209,7 +211,7 @@ private fun BoxScope.ClassicBody(
         }
         if (mode != 2) {
             // pens: an arc beyond the colours (or close to the circle, when the colours have a circle of their own)
-            val pens = tools.size + extras.size + 1
+            val pens = tools.size + extras.size + if (screen) 1 else 0
             // wide enough that the buttons do not sit on each other
             // (half a circle holds them, a hair apart; never closer in than the ring of colours)
             val reach = maxOf(if (mode == 1) 62.dp else 88.dp, (pens * 35f / Math.PI.toFloat()).dp)
@@ -224,7 +226,7 @@ private fun BoxScope.ClassicBody(
             extras.forEachIndexed { i, id ->
                 Item(fan(reach, tools.size + i, pens), 34.dp, false, BarColor, {}) { extra(id) }
             }
-            Item(fan(reach, tools.size + extras.size, pens), 34.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
+            if (screen) Item(fan(reach, tools.size + extras.size, pens), 34.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
                 Icon(Icons.fullscreen, L("ملء الشاشة"), Modifier.size(22.dp), tint = if (full) Accent else BarContent)
             }
         }

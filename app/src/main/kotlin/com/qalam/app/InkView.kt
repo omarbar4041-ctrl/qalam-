@@ -519,7 +519,7 @@ class InkView(
     private fun shown(): List<Point> =
         if (straightHighlighter && liveTool == Tool.HIGHLIGHTER && livePoints.size > 1) listOf(livePoints.first(), livePoints.last()) else livePoints
     var fingerDraws = false
-    var scribbleErases = false
+    var scribbleErases = true
     var handErases = true
     /** The two ends of a passive pen, told apart by how wide they touch. */
     var tipsOn = false

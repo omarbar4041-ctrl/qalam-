@@ -86,6 +86,8 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("qalam", MODE_PRIVATE).let {
             // 1.14: every mark stays on the page; scratching out is now a choice the person turns on
             if (!it.getBoolean("allStrokes114", false)) it.edit().putBoolean("allStrokes114", true).putBoolean("scribble", false).apply()
+            // 1.15: scratching out is back on, as asked
+            if (!it.getBoolean("scribbleBack115", false)) it.edit().putBoolean("scribbleBack115", true).putBoolean("scribble", true).apply()
             if (!it.getBoolean("look95", false)) it.edit().putBoolean("look95", true).putInt("barSide", 3).remove("barOrder").remove("classic").apply()
             if (!it.getBoolean("look97", false)) it.edit().putBoolean("look97", true).remove("barOrder").apply()
             // version 0.98 cut the colours down to three; bring back the old row, with the added colours it still remembers
@@ -359,7 +361,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         erasing = false
     }
     // these settings are remembered between launches
-    var scribble by remember { mutableStateOf(prefs.getBoolean("scribble", false)) }
+    var scribble by remember { mutableStateOf(prefs.getBoolean("scribble", true)) }
     var hand by remember { mutableStateOf(prefs.getBoolean("hand", true)) }
     val tipsContext = LocalContext.current
     val tips = remember { TipSettings(tipsContext) }
@@ -1597,7 +1599,7 @@ private fun Pill(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ToolIcon(
+internal fun ToolIcon(
     icon: ImageVector, name: String, selected: Boolean = false, enabled: Boolean = true, ink: Color? = null,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) = Box(
