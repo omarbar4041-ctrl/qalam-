@@ -161,7 +161,7 @@ private fun BoxScope.BubbleBody(
      */
     fun place(n: Int, diameter: Dp, base: Dp): Pair<List<Offset>, Float> = with(density) {
         val edge = diameter.toPx() / 2 + 3.dp.toPx()
-        val apart = diameter.toPx() + 5.dp.toPx()
+        val apart = diameter.toPx() + 2.dp.toPx()
         var r = base.toPx()
         var from = -90.0
         var step = 360.0 / n
@@ -194,33 +194,33 @@ private fun BoxScope.BubbleBody(
     if (open) Box(Modifier.fillMaxSize().onTouchOutside { setOpen(false); sizing = false })
 
     // how far out the ring ended up, so the thickness slider can stand clear of it
-    var ringRadius = with(density) { 70.dp.toPx() }
+    var ringRadius = with(density) { 56.dp.toPx() }
 
     if (t > 0.01f) {
         if (mode == 2 || (mode == 0 && stage == 1)) {
             // the pen in hand, once in each colour; the newest are at the end, so a colour just added is always among them
             val shown = colors.takeLast(12)
-            val (spots, r) = place(shown.size + 1, 40.dp, 62.dp)
+            val (spots, r) = place(shown.size + 1, 32.dp, 46.dp)
             ringRadius = r
-            Item(spots[0], 40.dp, false, Glass, { setOpen(false); sizing = false; onMore() }) {
-                Icon(Icons.star, L("ألوان أكثر"), Modifier.size(23.dp), tint = Color(0xFF3D4460))
+            Item(spots[0], 32.dp, false, Glass, { setOpen(false); sizing = false; onMore() }) {
+                Icon(Icons.star, L("ألوان أكثر"), Modifier.size(18.dp), tint = Color(0xFF3D4460))
             }
             shown.forEachIndexed { i, c ->
                 val chosen = !erasing && c == color
-                Item(spots[i + 1], 40.dp, chosen, Glass, {
+                Item(spots[i + 1], 32.dp, chosen, Glass, {
                     if (chosen) sizing = !sizing else { onColor(c); setOpen(false); sizing = false }
                 }, { onForget(c) }) {
-                    PenGlyph(tool, c, width, Modifier.size(29.dp))
+                    PenGlyph(tool, c, width, Modifier.size(23.dp))
                 }
             }
         } else {
             // the usual tools, without the colours
             val n = tools.size + extras.size + 1
-            val (spots, r) = place(n, 40.dp, 64.dp)
+            val (spots, r) = place(n, 32.dp, 48.dp)
             ringRadius = r
             tools.forEachIndexed { i, (kind, icon, name) ->
                 val chosen = !erasing && kind == tool
-                Item(spots[i], 40.dp, chosen, BarColor, {
+                Item(spots[i], 32.dp, chosen, BarColor, {
                     if (mode == 1) {
                         if (chosen) sizing = !sizing else { onTool(kind); sizing = false }
                     } else {
@@ -230,15 +230,15 @@ private fun BoxScope.BubbleBody(
                     }
                 }) {
                     val art = BarArt.of(icon, penColor(kind), BarContent, false)
-                    if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(29.dp))
-                    else InkIcon(icon, name, Modifier.size(27.dp), ink = if (Ui.mono) null else penColor(kind), tint = BarContent)
+                    if (art != null) androidx.compose.foundation.Image(art, name, Modifier.size(23.dp))
+                    else InkIcon(icon, name, Modifier.size(21.dp), ink = if (Ui.mono) null else penColor(kind), tint = BarContent)
                 }
             }
             extras.forEachIndexed { i, id ->
-                Item(spots[tools.size + i], 40.dp, false, BarColor, {}) { extra(id) }
+                Item(spots[tools.size + i], 32.dp, false, BarColor, {}) { extra(id) }
             }
-            Item(spots[n - 1], 40.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
-                Icon(Icons.fullscreen, L("ملء الشاشة"), Modifier.size(24.dp), tint = if (full) Accent else BarContent)
+            Item(spots[n - 1], 32.dp, full, BarColor, { onFull(); setOpen(false); sizing = false }) {
+                Icon(Icons.fullscreen, L("ملء الشاشة"), Modifier.size(19.dp), tint = if (full) Accent else BarContent)
             }
         }
     }
@@ -249,7 +249,7 @@ private fun BoxScope.BubbleBody(
         Surface(
             Modifier.align(Alignment.TopStart).absoluteOffset {
                 val x = (pos.x - panelW.toPx() / 2).coerceIn(8.dp.toPx(), (w - panelW.toPx() - 8.dp.toPx()).coerceAtLeast(8.dp.toPx()))
-                val gap = ringRadius + 30.dp.toPx()
+                val gap = ringRadius + 24.dp.toPx()
                 val y = if (below) pos.y + gap else pos.y - gap - 56.dp.toPx()
                 IntOffset(x.roundToInt(), y.coerceIn(8.dp.toPx(), (h - 64.dp.toPx()).coerceAtLeast(8.dp.toPx())).roundToInt())
             }.width(panelW),
@@ -264,7 +264,7 @@ private fun BoxScope.BubbleBody(
         }
     }
 
-    val half = 29.dp
+    val half = 24.dp
     Box(
         Modifier.align(Alignment.TopStart)
             .absoluteOffset { IntOffset(pos.x.roundToInt() - half.roundToPx(), pos.y.roundToInt() - half.roundToPx()) }
@@ -318,14 +318,14 @@ private fun BoxScope.BubbleBody(
         // a white disc in a clear halo, holding the pen in hand and a stroke of its line
         Box(
             Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.55f), CircleShape)
-                .border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape).padding(4.dp)
+                .border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape).padding(3.dp)
                 .shadow(3.dp, CircleShape).background(Color.White, CircleShape),
             Alignment.Center,
         ) {
             when {
-                mode == 1 && !erasing -> PenGlyph(tool, color, width, Modifier.size(38.dp))
-                erasing && mode != 2 -> Icon(Icons.eraser, null, Modifier.size(30.dp), tint = Color(0xFF3D4460))
-                else -> PenGlyph(tool, color, width, Modifier.size(38.dp))
+                mode == 1 && !erasing -> PenGlyph(tool, color, width, Modifier.size(31.dp))
+                erasing && mode != 2 -> Icon(Icons.eraser, null, Modifier.size(24.dp), tint = Color(0xFF3D4460))
+                else -> PenGlyph(tool, color, width, Modifier.size(31.dp))
             }
         }
     }
