@@ -2,12 +2,9 @@ package com.qalam.app.core
 
 import java.io.File
 import java.nio.file.Files
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
 
 class EditSessionTest {
     private val root = Files.createTempDirectory("session").toFile()
@@ -20,7 +17,7 @@ class EditSessionTest {
         notebook = library.addPage(notebook, 0, Paper.WHITE)
     }
 
-    @AfterTest fun clean() { root.deleteRecursively() }
+    @After fun clean() { root.deleteRecursively() }
 
     private fun session() = EditSession(library.dir(notebook.id), File(root, "session")).apply { begin() }
     private fun journal(page: Int) = Journal(library.journalFile(notebook.id, notebook.pages[page].id))
@@ -63,7 +60,7 @@ class EditSessionTest {
         assertTrue(s.changed())
         s.discard()
         assertEquals(listOf(1L), written(0))
-        assertEquals(emptyList(), written(1))
+        assertEquals(emptyList<Long>(), written(1))
         assertEquals(2, library.list().single().pages.size)
     }
 
@@ -80,11 +77,11 @@ class EditSessionTest {
         val s = session()
         write(0, 1)
         s.discard()
-        assertContentEquals(pdf, library.pdfFile(notebook.id).readBytes())
+        assertArrayEquals(pdf, library.pdfFile(notebook.id).readBytes())
         val kept = session()
         write(0, 1)
         kept.keep()
-        assertContentEquals(pdf, library.pdfFile(notebook.id).readBytes())
+        assertArrayEquals(pdf, library.pdfFile(notebook.id).readBytes())
     }
 
     @Test fun nothingIsWrittenInsideAZone() {
