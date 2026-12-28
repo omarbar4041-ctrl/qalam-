@@ -116,6 +116,14 @@ private class InkWeb(context: Context, private val journal: Journal, private val
         if (session != null) session.erase(p.x, p.y, 14f) else live.add(p)
     }
 
+    private val placeAt = IntArray(2)
+
+    /** Nothing is written around the floating circle. */
+    private fun underCircle(x: Float, y: Float): Boolean {
+        getLocationInWindow(placeAt)
+        return Guard.zones.covers(x + placeAt[0], y + placeAt[1])
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
@@ -123,7 +131,8 @@ private class InkWeb(context: Context, private val journal: Journal, private val
         if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) && penId == -1 && mode != WebMode.BROWSE) {
             val type = event.getToolType(i)
             val pen = type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER
-            if (pen || (fingerDraws && action == MotionEvent.ACTION_DOWN)) {
+            val writes = mode != WebMode.ERASE && type != MotionEvent.TOOL_TYPE_ERASER
+            if ((pen || (fingerDraws && action == MotionEvent.ACTION_DOWN)) && !(writes && underCircle(event.getX(i), event.getY(i)))) {
                 // a resting palm may already be scrolling the page: take that away first
                 if (action == MotionEvent.ACTION_POINTER_DOWN && !mine) {
                     val cancel = MotionEvent.obtain(event).apply { this.action = MotionEvent.ACTION_CANCEL }
@@ -147,8 +156,16 @@ private class InkWeb(context: Context, private val journal: Journal, private val
         if (!mine) return super.onTouchEvent(event)
         val at = event.findPointerIndex(penId)
         if (at >= 0 && action == MotionEvent.ACTION_MOVE) {
-            for (h in 0 until event.historySize) add(event.getHistoricalX(at, h), event.getHistoricalY(at, h))
-            add(event.getX(at), event.getY(at))
+            Guard.wrote()
+            var reached = false
+            for (h in 0 until event.historySize) {
+                reached = erasing == null && underCircle(event.getHistoricalX(at, h), event.getHistoricalY(at, h))
+                if (reached) break
+                add(event.getHistoricalX(at, h), event.getHistoricalY(at, h))
+            }
+            // the line ends at the edge of the circle's place
+            if (reached || erasing == null && underCircle(event.getX(at), event.getY(at))) finish(cancelled = false)
+            else add(event.getX(at), event.getY(at))
             invalidate()
         }
         val lifted = (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) && event.getPointerId(i) == penId
