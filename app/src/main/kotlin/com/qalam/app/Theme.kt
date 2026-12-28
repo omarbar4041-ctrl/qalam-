@@ -16,6 +16,8 @@ object Ui {
 
     /** A white bar with plain black pictures, and the same in the strips beside it. */
     var mono by mutableStateOf(false)
+    /** The screen does not dim or lock while the app is open. */
+    var awake by mutableStateOf(false)
 
     /** The first design: a full-width indigo bar. The newer one floats. */
     var classic by mutableStateOf(true)

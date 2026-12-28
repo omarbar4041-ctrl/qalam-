@@ -387,6 +387,7 @@ private val english: Map<String, String> by lazy {
         put("شريط الصفحات", "Page bar")
         put("أدوات الشريط من الشمال لليمين", "Bar tools from left to right")
         put("شريط بطول الطرف بدون حواف دائرية", "Straight bar along the whole edge")
+        put("الشاشة متتقفلش", "Keep screen on")
         put("أزرار الصفحات داخل الشريط الأساسي", "Page buttons inside the main bar")
         put("مقبض السكرول", "Scroll handle")
         put("أشرطة التحريك الجانبية", "Side scroll strips")

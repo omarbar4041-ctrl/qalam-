@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
         Lang.english = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("english", false)
         Ui.night = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("night", false)
         Ui.mono = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("mono", false)
+        Ui.awake = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("awake", false)
         getSharedPreferences("qalam", MODE_PRIVATE).let {
             // 1.14: every mark stays on the page; scratching out is now a choice the person turns on
             if (!it.getBoolean("allStrokes114", false)) it.edit().putBoolean("allStrokes114", true).putBoolean("scribble", false).apply()
@@ -108,6 +109,10 @@ class MainActivity : ComponentActivity() {
         // not again after the screen is rebuilt, or when reopened from the recent apps list
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Incoming.take(intent)
         setContent {
+            SideEffect {
+                val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                if (Ui.awake) window.addFlags(flag) else window.clearFlags(flag)
+            }
             QalamTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     App()
@@ -951,6 +956,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     fun close(action: () -> Unit): () -> Unit = { showSettings = false; action() }
                     when (tab) {
                     0 -> {
+                    SwitchRow(L("الشاشة متتقفلش"), Ui.awake) { Ui.awake = it; prefs.edit().putBoolean("awake", it).apply() }
                     SwitchRow(L("60 هرتز أثناء مشاركة الشاشة"), hold60) {
                         hold60 = it
                         prefs.edit().putBoolean("hold60", it).apply()

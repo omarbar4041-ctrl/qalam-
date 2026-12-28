@@ -640,6 +640,7 @@ private fun LibrarySettings(
             }
         }
         SwitchRow(L("الوضع الليلي"), Ui.night) { Ui.night = it; keep("night", it) }
+        SwitchRow(L("الشاشة متتقفلش"), Ui.awake) { Ui.awake = it; keep("awake", it) }
         SectionTitle(L("طريقة العرض"))
         Pick(listOf(L("شبكة"), L("قائمة")), if (asList) 1 else 0) { setList(it == 1) }
         if (!asList) {
