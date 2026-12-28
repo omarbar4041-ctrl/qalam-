@@ -81,6 +81,12 @@ internal fun preloadNotebook(library: Library, n: Notebook, pageId: Long): List<
     return out
 }
 
+/** Forgets every page held in memory, after a notebook was put back to how it was. */
+internal fun forgetPages() {
+    nbCache.clear()
+    Preload.ready.clear()
+}
+
 internal fun applyPreload(list: List<Loaded>) {
     for (l in list) if (l.current) Preload.ready[l.key] = l.page to l.backdrop else nbCache[l.key] = Nb(l.page, l.backdrop)
 }
@@ -470,6 +476,24 @@ class InkView(
         val (at, lo, hi) = scrollState() ?: return null
         if (hi - lo < 20f) return null
         return ((at - lo) / (hi - lo)).coerceIn(0f, 1f)
+    }
+
+    /** The number (from 1) of the page in the middle of the view. */
+    fun pageInView(): Int {
+        var id = info.id
+        val state = scrollState()
+        if (state != null && !infinite) {
+            val (top, _, last) = state
+            val list = joined()
+            val y = top + height / scale / 2
+            var i = 0
+            var start = 0f
+            while (i < list.lastIndex && y >= start + PAGE_W * list[i].aspect + gap) { start += PAGE_W * list[i].aspect + gap; i++ }
+            // at the very end the last page is meant, however short it is
+            if (top >= last - 1f) i = list.lastIndex
+            id = list[i].id
+        }
+        return pages.indexOfFirst { it.id == id }.coerceAtLeast(0) + 1
     }
 
     fun scrubStart() {
@@ -1803,7 +1827,19 @@ class InkView(
         )
     }
 
+    private val onScreenAt = IntArray(2)
+
+    private fun underCircle(x: Float, y: Float): Boolean {
+        getLocationInWindow(onScreenAt)
+        return Guard.zones.covers(x + onScreenAt[0], y + onScreenAt[1])
+    }
+
     private fun startPen(e: MotionEvent, index: Int) {
+        // rubbing out and choosing still work beside the circle; only writing is shut out
+        val rubs = erasing || e.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
+            e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
+        val writes = special == Special.NONE || special == Special.SHAPE || special == Special.TEMP_INK
+        if (!rubs && writes && underCircle(e.getX(index), e.getY(index))) return
         enterNeighbor(e, index)
         holdAnchor = null
         holdAt = SystemClock.uptimeMillis()
@@ -2278,7 +2314,9 @@ class InkView(
                 return true
             }
         }
-        return touched(e)
+        val used = touched(e)
+        if (busy) Guard.wrote()
+        return used
     }
 
     /** When set, a short tap calls this instead of writing. */
@@ -2366,12 +2404,16 @@ class InkView(
                     }
                     if (i >= 0 && handRadius == 0f && tipNow >= 0 && tipLooks < TIP_LOOKS) lookAgain(e, i)
                     if (i >= 0 && (handRadius == 0f || handMoved)) {
+                        val line = eraseSession == null && gestureSpecial == Special.NONE
+                        var reached = false
                         for (h in 0 until e.historySize) {
-                            if (jumped(point(e, i, h), e.getHistoricalEventTime(h))) break
+                            reached = line && underCircle(e.getHistoricalX(i, h), e.getHistoricalY(i, h))
+                            if (reached || jumped(point(e, i, h), e.getHistoricalEventTime(h))) break
                             addSample(point(e, i, h), e.getHistoricalEventTime(h))
                         }
-                        // a touch that leaps across the screen is another contact: end the line where it was
-                        if (jumped(point(e, i), e.eventTime)) finishPen(cancelled = false)
+                        // a line ends at the edge of the circle's place; a touch that leaps across
+                        // the screen is another contact, so the line ends where it was
+                        if (reached || line && underCircle(e.getX(i), e.getY(i)) || jumped(point(e, i), e.eventTime)) finishPen(cancelled = false)
                         else addSample(point(e, i), e.eventTime)
                         invalidate()
                     }

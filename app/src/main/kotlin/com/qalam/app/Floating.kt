@@ -1,5 +1,9 @@
 package com.qalam.app
 
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -143,7 +147,11 @@ private fun NavKey(icon: androidx.compose.ui.graphics.vector.ImageVector, name: 
  * its travel from top to bottom stands for the whole length, so a short pull is a short way.
  */
 @Composable
-fun ScrollKnob(at: State<Float?>, stamp: IntState, left: Boolean = false, start: () -> Unit, to: (Float) -> Unit, end: () -> Unit) =
+fun ScrollKnob(
+    at: State<Float?>, stamp: IntState, left: Boolean = false, start: () -> Unit, to: (Float) -> Unit, end: () -> Unit,
+    /** What to show beside the handle while it is held. */
+    label: () -> String,
+) =
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         val position = at.value
         val moved = stamp.intValue
@@ -169,14 +177,21 @@ fun ScrollKnob(at: State<Float?>, stamp: IntState, left: Boolean = false, start:
                     .size(28.dp, tall)
                     .panel(RoundedCornerShape(14.dp), if (held) Accent else BarColor, 3)
                     .pointerInput(room) {
-                        detectDragGestures(
-                            onDragStart = { mine = now ?: 0f; held = true; begin() },
-                            onDragEnd = { held = false; finish() },
-                            onDragCancel = { held = false; finish() },
-                        ) { c, d ->
-                            c.consume()
-                            mine = (mine + d.y / (room - tall.toPx()).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            go(mine)
+                        // held from the first touch, so a press alone already shows the page number
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            down.consume()
+                            mine = now ?: 0f; held = true; begin()
+                            try {
+                                drag(down.id) { c ->
+                                    val d = c.positionChange()
+                                    c.consume()
+                                    mine = (mine + d.y / (room - tall.toPx()).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                    go(mine)
+                                }
+                            } finally {
+                                held = false; finish()
+                            }
                         }
                     }
                     .semantics { contentDescription = L("اسحب للتنقل في الملف") },
@@ -188,6 +203,16 @@ fun ScrollKnob(at: State<Float?>, stamp: IntState, left: Boolean = false, start:
                     Box(Modifier.size(11.dp, 2.dp).background(tint.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
                     InkIcon(Icons.chevDown, null, Modifier.size(16.dp), tint, null)
                 }
+            }
+            if (held) Box(
+                Modifier.align(if (left) Alignment.TopStart else Alignment.TopEnd).padding(horizontal = 44.dp)
+                    .offset { IntOffset(0, (here * (room - tall.toPx()).coerceAtLeast(0f)).roundToInt()) }
+                    .height(tall).panel(RoundedCornerShape(14.dp), Accent, 6).padding(horizontal = 16.dp),
+                Alignment.Center,
+            ) {
+                // read again as the page moves under the handle
+                val text = remember(moved, here) { label() }
+                androidx.compose.material3.Text(text, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
             }
         }
     }

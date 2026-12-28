@@ -10,8 +10,8 @@ android {
         applicationId = "com.qalam.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 117
-        versionName = "1.17"
+        versionCode = 118
+        versionName = "1.18"
     }
     // one permanent key, kept in a GitHub secret, so every build installs over the last one
     System.getenv("QALAM_KEYSTORE")?.let { path ->

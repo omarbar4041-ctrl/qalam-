@@ -60,6 +60,13 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
     private var mostFingers = 0
     private var downAt = 0L
 
+    /** True where the circle is, in this view's coordinates: nothing is written there. */
+    var blocked: (Float, Float) -> Boolean = { _, _ -> false }
+    private var wroteAt = -10_000L
+
+    /** A line is being written, or was a moment ago. */
+    val writing get() = penId != -1 || android.os.SystemClock.uptimeMillis() - wroteAt < 500
+
     fun undo() { if (penId == -1 && page.undo()) redraw() }
     fun redo() { if (penId == -1 && page.redo()) redraw() }
     fun clear() { if (penId == -1) { page.commit(Change(page.strokes(), emptyList())); redraw() } }
@@ -91,6 +98,8 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
     }
 
     private fun start(e: MotionEvent, i: Int) {
+        val rubs = pen.erasing || e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
+        if (!rubs && blocked(e.getX(i), e.getY(i))) return
         penId = e.getPointerId(i)
         requestUnbufferedDispatch(e)
         points.clear()
@@ -171,6 +180,7 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
             if (result != null) page.commit(result)
         }
         penId = -1
+        wroteAt = android.os.SystemClock.uptimeMillis()
         erase = null
         restyle = null
         points.clear()
@@ -192,8 +202,16 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 val at = if (penId == -1) -1 else e.findPointerIndex(penId)
                 if (at >= 0) {
-                    for (h in 0 until e.historySize) add(point(e, at, h), e.getHistoricalEventTime(h))
-                    add(point(e, at), e.eventTime)
+                    val line = erase == null && restyle == null && !pen.erasing
+                    var reached = false
+                    for (h in 0 until e.historySize) {
+                        reached = line && blocked(e.getHistoricalX(at, h), e.getHistoricalY(at, h))
+                        if (reached) break
+                        add(point(e, at, h), e.getHistoricalEventTime(h))
+                    }
+                    // the line ends at the edge of the circle's place
+                    if (reached || line && blocked(e.getX(at), e.getY(at))) finish(cancelled = false)
+                    else add(point(e, at), e.eventTime)
                     invalidate()
                 }
             }

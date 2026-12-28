@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.hardware.input.InputManager
 import android.net.Uri
 import android.os.Build
@@ -112,6 +113,9 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         sheet = FloatInk(this, pen)
         sheetAt = params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
         passThrough()
+        // the same choice as in the app: the screen does not lock while the circle is there
+        if (prefs.getBoolean("awake", false)) sheetAt.flags = sheetAt.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        sheet.blocked = ::underDot
         windows.addView(sheet, sheetAt)
         added = true
         // one circle, or one for pens and one for colours, as inside the app
@@ -125,9 +129,11 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         val screen = resources.displayMetrics
         fun place(value: Float, home: Float) = if (value in 0f..1f) value else home
         val at = params(dp(44), dp(44))
+        // it stays exactly where it was put, also when its guard reaches past the edge
+        at.flags = at.flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         fun put(f: Offset) {
-            at.x = (f.x * screen.widthPixels - dp(22)).toInt()
-            at.y = (f.y * screen.heightPixels - dp(22)).toInt()
+            at.x = (f.x * screen.widthPixels - at.width / 2).toInt()
+            at.y = (f.y * screen.heightPixels - at.height / 2).toInt()
         }
         var frac = Offset(place(state.prefs.getFloat(keyX, -1f), homeX), place(state.prefs.getFloat(keyY, -1f), homeY))
         put(frac)
@@ -137,22 +143,30 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             var startX = 0
             var startY = 0
             var moved = false
+            var ignored = false
             override fun onInterceptTouchEvent(e: MotionEvent) = true
             override fun onTouchEvent(e: MotionEvent): Boolean {
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { fromX = e.rawX; fromY = e.rawY; startX = at.x; startY = at.y; moved = false }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (abs(e.rawX - fromX) > dp(8) || abs(e.rawY - fromY) > dp(8)) moved = true
+                    MotionEvent.ACTION_DOWN -> {
+                        fromX = e.rawX; fromY = e.rawY; startX = at.x; startY = at.y; moved = false
+                        // the guard around the circle only swallows touches, and so does the hand while writing
+                        ignored = sheet.writing || abs(e.x - width / 2) > dp(22) || abs(e.y - height / 2) > dp(22)
+                    }
+                    MotionEvent.ACTION_MOVE -> if (!ignored) {
+                        // while writing is on, the circle moves only after being held still for a moment
+                        if (!moved && state.finger && e.eventTime - e.downTime < 450) {
+                            if (abs(e.rawX - fromX) > dp(8) || abs(e.rawY - fromY) > dp(8)) ignored = true
+                        } else if (abs(e.rawX - fromX) > dp(8) || abs(e.rawY - fromY) > dp(8)) moved = true
                         if (moved) {
                             at.x = startX + (e.rawX - fromX).toInt()
                             at.y = startY + (e.rawY - fromY).toInt()
                             windows.updateViewLayout(this, at)
                         }
                     }
-                    MotionEvent.ACTION_UP -> {
+                    MotionEvent.ACTION_UP -> if (!ignored) {
                         frac = Offset(
-                            ((at.x + dp(22)) / screen.widthPixels.toFloat()).coerceIn(0f, 1f),
-                            ((at.y + dp(22)) / screen.heightPixels.toFloat()).coerceIn(0f, 1f),
+                            ((at.x + at.width / 2) / screen.widthPixels.toFloat()).coerceIn(0f, 1f),
+                            ((at.y + at.height / 2) / screen.heightPixels.toFloat()).coerceIn(0f, 1f),
                         )
                         if (moved) state.prefs.edit().putFloat(keyX, frac.x).putFloat(keyY, frac.y).apply()
                         else openCircle(mode, frac) { f ->
@@ -168,9 +182,33 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }
         holder.setViewTreeLifecycleOwner(this)
         holder.setViewTreeSavedStateRegistryOwner(this)
-        holder.addView(compose { FloatDot(state, mode) })
+        holder.addView(compose { FloatDot(state, mode) }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
         windows.addView(holder, at)
         dots.add(holder)
+    }
+
+    private fun underDot(x: Float, y: Float): Boolean {
+        val here = IntArray(2)
+        val there = IntArray(2)
+        sheet.getLocationOnScreen(here)
+        return dots.any {
+            it.getLocationOnScreen(there)
+            val dx = x + here[0] - (there[0] + it.width / 2)
+            val dy = y + here[1] - (there[1] + it.height / 2)
+            it.visibility == View.VISIBLE && dx * dx + dy * dy <= dp(44) * dp(44)
+        }
+    }
+
+    /** While writing is on, each circle's window grows into a guard that swallows the touches around it. */
+    private fun guard(on: Boolean) = dots.forEach { dot ->
+        val at = dot.layoutParams as WindowManager.LayoutParams
+        val size = dp(if (on) 88 else 44)
+        at.x += (at.width - size) / 2
+        at.y += (at.height - size) / 2
+        at.width = size
+        at.height = size
+        dot.background = if (on) GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x1F000000) } else null
+        windows.updateViewLayout(dot, at)
     }
 
     private fun openCircle(mode: Int, start: Offset, moved: (Offset) -> Unit) {
@@ -226,6 +264,7 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             sheetAt.alpha = 1f
         } else passThrough()
         windows.updateViewLayout(sheet, sheetAt)
+        guard(on)
     }
 
     override fun onDestroy() {

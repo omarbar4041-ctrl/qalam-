@@ -109,9 +109,10 @@ class MainActivity : ComponentActivity() {
         // not again after the screen is rebuilt, or when reopened from the recent apps list
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Incoming.take(intent)
         setContent {
+            val awake = Ui.awake
             SideEffect {
                 val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                if (Ui.awake) window.addFlags(flag) else window.clearFlags(flag)
+                if (awake) window.addFlags(flag) else window.clearFlags(flag)
             }
             QalamTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -1348,6 +1349,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             if (knobOn && !presenting && !quiet && !sheetOn) ScrollKnob(
                 scrollAt, scrolled, left = barSide == 3,
                 start = { view?.scrubStart() }, to = { view?.scrubTo(it) }, end = { view?.scrubEnd() },
+                label = {
+                    val page = view?.pageInView() ?: (index + 1)
+                    L("صفحة $page من ${notebook.pages.size}", "Page $page of ${notebook.pages.size}")
+                },
             )
             if (navOn && !(navInBar && barSide <= 4) && !presenting && !quiet && !full && !sheetOn && !showPages) PageNav(
                 index, notebook.pages.size,

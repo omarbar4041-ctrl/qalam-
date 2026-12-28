@@ -258,12 +258,16 @@ private fun BoxScope.ClassicBody(
         Modifier.align(Alignment.TopStart)
             .absoluteOffset { IntOffset(pos.x.roundToInt() - half.roundToPx(), pos.y.roundToInt() - half.roundToPx()) }
             .size(half * 2)
+            // inside the app only: outside it the circle has its own window
+            .then(if (screen) Modifier.noWriting() else Modifier)
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
                 var total = Offset.Zero
+                var still = false
                 detectDragGestures(
-                    onDragStart = { flight?.cancel(); tracker.resetTracking(); total = Offset.Zero },
-                    onDragEnd = {
+                    onDragStart = { still = Guard.writing; flight?.cancel(); tracker.resetTracking(); total = Offset.Zero },
+                    onDragEnd = onDragEnd@{
+                        if (still) return@onDragEnd
                         val v = tracker.calculateVelocity()
                         val most = 5000.dp.toPx()
                         throwIt(v.x.coerceIn(-most, most), v.y.coerceIn(-most, most))
@@ -271,6 +275,7 @@ private fun BoxScope.ClassicBody(
                     onDragCancel = { saveAt(frac) },
                 ) { c, d ->
                     c.consume()
+                    if (still) return@detectDragGestures
                     // measured from the finger's own path, because the circle moves under it
                     total += d
                     tracker.addPosition(c.uptimeMillis, total)
@@ -289,7 +294,7 @@ private fun BoxScope.ClassicBody(
                         caught = flight?.isActive == true
                         if (caught) { flight?.cancel(); saveAt(frac) }
                     },
-                    onTap = { if (!caught) { setOpen(!openNow); sizing = false } },
+                    onTap = { if (!caught && !Guard.writing) { setOpen(!openNow); sizing = false } },
                 )
             },
         Alignment.Center,

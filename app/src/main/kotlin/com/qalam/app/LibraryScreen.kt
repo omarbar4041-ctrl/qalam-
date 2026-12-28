@@ -121,6 +121,27 @@ private fun AppBody() {
         }
     }
     var open by remember { mutableStateOf<Notebook?>(null) }
+    // how the open notebook was on the way in, for leaving without keeping the changes
+    var session by remember { mutableStateOf<EditSession?>(null) }
+    var asking by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    fun close() {
+        asking = false; leaving = false
+        open = null; session = null
+        Preload.ready.clear()
+    }
+    /** Leaves at once when nothing changed, and asks otherwise. Runs after every write already waiting. */
+    fun leave() {
+        if (leaving) return
+        leaving = true
+        val visit = session
+        io.execute {
+            val changed = runCatching { visit?.changed() == true }.getOrDefault(true)
+            context.mainExecutor.execute {
+                if (changed) asking = true else { runCatching { visit?.keep() }; close() }
+            }
+        }
+    }
     var loading by remember { mutableStateOf<Notebook?>(null) }
     // everything the notebook needs is read first, so it opens with the page already there
     LaunchedEffect(loading) {
@@ -131,6 +152,11 @@ private fun AppBody() {
             runCatching { preloadNotebook(library, n, saved ?: n.pages.first().id) }.getOrNull()
         }
         if (loaded != null) applyPreload(loaded)
+        // taken on the writing thread, before the page can be touched
+        session = onWriter {
+            EditSession(library.dir(n.id), File(context.filesDir, "session")).apply { begin() }
+        }.getOrNull()
+        asking = false; leaving = false
         open = n
         loading = null
     }
@@ -159,9 +185,30 @@ private fun AppBody() {
             Alignment.Center,
         ) { CircularProgressIndicator() }
     } else key(current.id) {
-        if (library.isHtml(current.id)) HtmlReader(library, current) { open = null }
-        else Editor(library, current) { open = null; Preload.ready.clear() }
+        if (library.isHtml(current.id)) HtmlReader(library, current) { leave() }
+        else Editor(library, current) { leave() }
     }
+    if (asking) AlertDialog(
+        // touching outside, or back, stays in the file
+        onDismissRequest = { asking = false; leaving = false },
+        title = { Text(L("حفظ التعديلات؟", "Save the changes?")) },
+        text = { Text(L("الملف الأصلي على جهازك مش بيتغير. «إلغاء» بيرجّع الملف زي ما كان لما فتحته.", "The original file on your device is not changed. “Discard” returns the file to how it was when you opened it.")) },
+        confirmButton = { Button({ val visit = session; io.execute { visit?.keep() }; close() }) { Text(L("حفظ التعديلات", "Save changes")) } },
+        dismissButton = {
+            TextButton({
+                asking = false
+                val visit = session
+                io.execute {
+                    val result = runCatching { visit?.discard() }
+                    context.mainExecutor.execute {
+                        forgetPages()
+                        result.onFailure { Toast.makeText(context, L("تعذر إلغاء التعديلات: ${it.message}", "Could not discard the changes: ${it.message}"), Toast.LENGTH_LONG).show() }
+                        close()
+                    }
+                }
+            }) { Text(L("إلغاء", "Discard")) }
+        },
+    )
 }
 
 /** Which files the app can take in. */
