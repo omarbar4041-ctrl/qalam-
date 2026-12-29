@@ -1847,6 +1847,8 @@ class InkView(
         moveStart = 0L
         val current = page ?: return
         penId = e.getPointerId(index)
+        // a finger too: batched touches are re-timed to the screen and overshoot the turns of small letters
+        requestUnbufferedDispatch(e)
         val type = e.getToolType(index)
         penIsFinger = type == MotionEvent.TOOL_TYPE_FINGER
         gesture = false
@@ -1926,8 +1928,12 @@ class InkView(
             }
             // at touch-down the direction is only noise, so predict once the pen has really moved
             val first = livePoints[0]
+            // the stretch ahead stays a small part of the mark, or it pulls small letters out of shape while writing
+            val mark = hypot(
+                livePoints.maxOf { it.x } - livePoints.minOf { it.x }, livePoints.maxOf { it.y } - livePoints.minOf { it.y },
+            )
             predicted = if (livePoints.size < 5 || hypot(p.x - first.x, p.y - first.y) < 10f / scale) null
-            else lastRaw?.let { Predictor.predict(it, lastTime, p, time, maxDistance = 9f / zoom) }
+            else lastRaw?.let { Predictor.predict(it, lastTime, p, time, maxDistance = minOf(9f / zoom, mark * 0.08f)) }
         }
         lastRaw = p
         lastTime = time
