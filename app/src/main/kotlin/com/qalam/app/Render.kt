@@ -389,7 +389,8 @@ class Renderer {
         val body = width * PenTune.body
         tipWidth = body
         // the tips are narrower; a dot or a very short mark stays full
-        val reach = if (total < 6f) 0f else minOf(maxOf(10f, PenTune.reach * body), total * 0.3f)
+        val share = ((total - 20f) / 60f).coerceIn(0f, 1f)
+        val reach = minOf(maxOf(10f, PenTune.reach * body), total * 0.3f) * share
         fun widthAt(at: Float): Float {
             if (reach <= 0f) return body
             // while the pen is down the far end is still being written, so only the start is narrowed
@@ -425,7 +426,7 @@ class Renderer {
         val total = (1 until points.size).sumOf {
             hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
         }.toFloat()
-        val tip = 14f
+        val tip = minOf(14f, total * 0.2f).coerceAtLeast(0.1f)
         var travelled = 0f
         // starts from a steady width: the first samples have unreliable pressure
         var smooth = width
@@ -453,8 +454,7 @@ class Renderer {
 
     /** A dashed or dotted line: one even path, broken at regular steps. */
     private fun broken(canvas: Canvas, tool: Tool, width: Float, points: List<Point>, style: Int) {
-        var steady = points
-        repeat(2) { steady = Curve.steady(steady, longest = 24f) }
+        val steady = Curve.faithful(points, 2, 24f)
         val smooth = Curve.smooth(steady, fine)
         val w = if (tool == Tool.TEACHER) width * PenTune.body else width
         tipWidth = w
@@ -525,8 +525,7 @@ class Renderer {
         paint.style = Paint.Style.STROKE
         if (tool == Tool.TEACHER) {
             // steadied the same way while writing and after, so the line does not jump when the pen lifts
-            var steady = points
-            repeat(3) { steady = Curve.steady(steady, longest = 40f) }
+            val steady = Curve.faithful(points, 3, 40f)
             teacher(canvas, width, Curve.smooth(steady, fine, longest = 40f))
             return
         }
@@ -537,8 +536,7 @@ class Renderer {
         if (tool == Tool.BALLPOINT) {
             // one path of constant width: no joints and no pressure, like a real ballpoint. Hand shake
             // is taken out the same way while writing and after, so the line stays clean and never jumps
-            var steady = points
-            repeat(3) { steady = Curve.steady(steady, longest = 24f) }
+            val steady = Curve.faithful(points, 3, 24f)
             val smooth = Curve.smooth(steady, fine, longest = 24f)
             val path = Path().apply {
                 moveTo(smooth[0].x, smooth[0].y)

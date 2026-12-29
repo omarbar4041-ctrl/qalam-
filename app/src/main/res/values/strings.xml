@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="app_name">قلم</string></resources>
+<resources><string name="app_name">قلم</string><string name="access_why">للدائرة العائمة فقط: تحريك الهاتف بإصبعين أثناء الكتابة، وبقاء الخط مع الشاشة التي كُتب عليها. لا يقرأ الكلام الموجود على الشاشة ولا يرسل أي شيء.</string></resources>

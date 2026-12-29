@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.PointF
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
@@ -39,7 +40,48 @@ class FloatPen {
  */
 @SuppressLint("ViewConstructor")
 class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
-    private val page = Page()
+    /** The writing of one screen of the phone, and how far that screen has scrolled. */
+    private class Screen { val page = Page(); var x = 0f; var y = 0f }
+    private val screens = HashMap<String, Screen>()
+    private var screen = Screen()
+    private val page get() = screen.page
+
+    /** Another screen is shown: its own writing comes back, and the rest is put away. */
+    fun show(key: String) {
+        if (penId != -1) return
+        val next = screens.getOrPut(key) { if (screens.isEmpty()) screen else Screen() }
+        if (next !== screen) { screen = next; redraw() }
+    }
+
+    /** The screen underneath scrolled by this many pixels: the writing goes with it. */
+    fun scrolled(dx: Int, dy: Int) {
+        if (penId != -1) return
+        screen.x += dx / k
+        screen.y += dy / k
+        redraw()
+    }
+
+    /** Two fingers moved on the sheet: their two paths on the screen, and how long it took. */
+    var passGesture: (List<PointF>, List<PointF>, Long) -> Unit = { _, _, _ -> }
+    private val one = ArrayList<PointF>()
+    private val two = ArrayList<PointF>()
+    private var firstId = -1
+    private var secondId = -1
+    private var secondAt = 0L
+
+    private fun follow(e: MotionEvent) {
+        val at = IntArray(2)
+        getLocationOnScreen(at)
+        fun put(id: Int, into: ArrayList<PointF>) {
+            val i = e.findPointerIndex(id)
+            if (i >= 0) into.add(PointF(e.getX(i) + at[0], e.getY(i) + at[1]))
+        }
+        put(firstId, one)
+        put(secondId, two)
+    }
+
+    private fun moved(path: List<PointF>) =
+        path.size > 1 && hypot(path.last().x - path[0].x, path.last().y - path[0].y) > 24 * dp
     private val renderer = Renderer()
     private val dp = resources.displayMetrics.density
     private val k = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) / PAGE_W
@@ -78,8 +120,8 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
         val marked = TextFonts.mark(pen.tool, words.trim())
         val w = TextFonts.measure(marked, size) + 20f
         val h = words.trim().split('\n').size * size * 1.4f
-        val x = width / k / 2
-        val y = height / k / 2
+        val x = width / k / 2 + screen.x
+        val y = height / k / 2 + screen.y
         val id = page.newId()
         page.commit(Change(emptyList(), listOf(Stroke(id, id, Tool.TEXT, pen.color or 0xFF000000.toInt(), size,
             listOf(Point(x - w / 2, y - h / 2), Point(x + w / 2, y + h / 2)), marked))))
@@ -93,7 +135,7 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
         val y = if (h < 0) e.getY(i) else e.getHistoricalY(i, h)
         val pressure = if (h < 0) e.getPressure(i) else e.getHistoricalPressure(i, h)
         val stylus = e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS
-        return Point(x / k, y / k, if (stylus) pressure.coerceIn(0f, 1f) else 0.5f,
+        return Point(x / k + screen.x, y / k + screen.y, if (stylus) pressure.coerceIn(0f, 1f) else 0.5f,
             (e.getAxisValue(MotionEvent.AXIS_TILT, i) / (PI.toFloat() / 2)).coerceIn(0f, 1f))
     }
 
@@ -133,7 +175,7 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
             val before = rawBefore
             if (tip != null && before != null &&
                 (tip.x - before.x) * (p.x - tip.x) + (tip.y - before.y) * (p.y - tip.y) < 0f &&
-                hypot(tip.x - before.x, tip.y - before.y) * k > 3f && hypot(p.x - tip.x, p.y - tip.y) * k > 3f
+                hypot(tip.x - before.x, tip.y - before.y) * k > 1.5f && hypot(p.x - tip.x, p.y - tip.y) * k > 1.5f
             ) points.add(tip)
             rawBefore = lastRaw
             points.add(if (pen.shaping || pen.erasing) p else smoother.add(p))
@@ -192,35 +234,44 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
         val i = e.actionIndex
         val stylus = e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { mostFingers = 1; downAt = e.eventTime; start(e, i) }
+            MotionEvent.ACTION_DOWN -> {
+                mostFingers = 1; downAt = e.eventTime
+                firstId = e.getPointerId(i); secondId = -1; one.clear(); two.clear()
+                follow(e)
+                start(e, i)
+            }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 mostFingers = maxOf(mostFingers, e.pointerCount)
                 // the pen wins over a resting hand; a second finger right at the start is a tap gesture
-                if (stylus) { finish(cancelled = true); mostFingers = 0; start(e, i) }
-                else if (e.eventTime - downAt < 180) finish(cancelled = true)
+                if (stylus) { finish(cancelled = true); mostFingers = 0; secondId = -1; start(e, i) }
+                else if (e.eventTime - downAt < 300) {
+                    finish(cancelled = true)
+                    if (secondId == -1 && e.pointerCount == 2) {
+                        secondId = e.getPointerId(i); secondAt = e.eventTime
+                        one.clear(); two.clear()
+                        follow(e)
+                    }
+                }
             }
             MotionEvent.ACTION_MOVE -> {
+                if (secondId != -1 && e.findPointerIndex(firstId) >= 0 && e.findPointerIndex(secondId) >= 0) follow(e)
                 val at = if (penId == -1) -1 else e.findPointerIndex(penId)
                 if (at >= 0) {
-                    val line = erase == null && restyle == null && !pen.erasing
-                    var reached = false
-                    for (h in 0 until e.historySize) {
-                        reached = line && blocked(e.getHistoricalX(at, h), e.getHistoricalY(at, h))
-                        if (reached) break
-                        add(point(e, at, h), e.getHistoricalEventTime(h))
-                    }
-                    // the line ends at the edge of the circle's place
-                    if (reached || line && blocked(e.getX(at), e.getY(at))) finish(cancelled = false)
-                    else add(point(e, at), e.eventTime)
+                    // only a touch that starts at the circle is shut out: a line under way is never cut
+                    for (h in 0 until e.historySize) add(point(e, at, h), e.getHistoricalEventTime(h))
+                    add(point(e, at), e.eventTime)
                     invalidate()
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(i) == penId) finish(e.flags and MotionEvent.FLAG_CANCELED != 0)
             MotionEvent.ACTION_UP -> {
                 if (penId != -1) finish(cancelled = false)
-                else if (e.eventTime - downAt < 300) { if (mostFingers == 2) undo() else if (mostFingers == 3) redo() }
+                else if (mostFingers == 2 && secondId != -1 && (moved(one) || moved(two))) {
+                    if (two.isNotEmpty()) passGesture(one.toList(), two.toList(), e.eventTime - secondAt)
+                } else if (e.eventTime - downAt < 300) { if (mostFingers == 2) undo() else if (mostFingers == 3) redo() }
+                secondId = -1
             }
-            MotionEvent.ACTION_CANCEL -> finish(cancelled = true)
+            MotionEvent.ACTION_CANCEL -> { secondId = -1; finish(cancelled = true) }
         }
         return true
     }
@@ -229,7 +280,8 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
 
     private fun paint(canvas: Canvas, strokes: List<Stroke>) {
         canvas.scale(k, k)
-        renderer.view = RectF(0f, 0f, width / k, height / k)
+        canvas.translate(-screen.x, -screen.y)
+        renderer.view = RectF(screen.x, screen.y, screen.x + width / k, screen.y + height / k)
         renderer.page(canvas, info, null, strokes, sheet = false)
     }
 
@@ -250,6 +302,7 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
         if (penId != -1 && erase == null && restyle == null && points.isNotEmpty()) {
             canvas.save()
             canvas.scale(k, k)
+            canvas.translate(-screen.x, -screen.y)
             renderer.live = true
             when {
                 pen.erasing -> renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.RED, 2f, points)

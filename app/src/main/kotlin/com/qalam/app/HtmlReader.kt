@@ -157,15 +157,8 @@ private class InkWeb(context: Context, private val journal: Journal, private val
         val at = event.findPointerIndex(penId)
         if (at >= 0 && action == MotionEvent.ACTION_MOVE) {
             Guard.wrote()
-            var reached = false
-            for (h in 0 until event.historySize) {
-                reached = erasing == null && underCircle(event.getHistoricalX(at, h), event.getHistoricalY(at, h))
-                if (reached) break
-                add(event.getHistoricalX(at, h), event.getHistoricalY(at, h))
-            }
-            // the line ends at the edge of the circle's place
-            if (reached || erasing == null && underCircle(event.getX(at), event.getY(at))) finish(cancelled = false)
-            else add(event.getX(at), event.getY(at))
+            for (h in 0 until event.historySize) add(event.getHistoricalX(at, h), event.getHistoricalY(at, h))
+            add(event.getX(at), event.getY(at))
             invalidate()
         }
         val lifted = (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) && event.getPointerId(i) == penId

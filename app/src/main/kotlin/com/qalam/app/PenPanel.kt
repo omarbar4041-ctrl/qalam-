@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.sp
 import com.qalam.app.core.PenNumber
 import com.qalam.app.core.Tool
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /** A pen kept with its colour and thickness, one tap away. */
 private data class Favourite(val tool: Tool, val color: Int, val width: Float)
@@ -168,13 +167,13 @@ internal fun Step(sign: String, press: () -> Unit) = Box(Modifier.size(40.dp).cl
     Text(sign, fontSize = 30.sp)
 }
 
-/** A dotted track whose knob shows the thickness as a number. Thin sizes get most of the room. */
+/** A dotted track whose knob shows the thickness as a number, in equal steps all the way. */
 @Composable
 internal fun SizeTrack(width: Float, set: (Float) -> Unit, line: Color, card: Color, modifier: Modifier) {
     val setNow by rememberUpdatedState(set)
-    val low = sqrt(PEN_SIZES.start)
-    val high = sqrt(PEN_SIZES.endInclusive)
-    val at = ((sqrt(width) - low) / (high - low)).coerceIn(0f, 1f)
+    val low = PEN_SIZES.start
+    val high = PEN_SIZES.endInclusive
+    val at = ((width - low) / (high - low)).coerceIn(0f, 1f)
     val knob = 42.dp
     BoxWithConstraints(
         modifier.height(46.dp).pointerInput(Unit) {
@@ -183,8 +182,7 @@ internal fun SizeTrack(width: Float, set: (Float) -> Unit, line: Color, card: Co
                 fun report(x: Float) {
                     val half = knob.toPx() / 2
                     val t = 1f - ((x - half) / (size.width - 2 * half)).coerceIn(0f, 1f)
-                    val root = low + t * (high - low)
-                    setNow(PenNumber.width(PenNumber.of((root * root).coerceIn(PEN_SIZES))).coerceIn(PEN_SIZES))
+                    setNow(PenNumber.width(PenNumber.of((low + t * (high - low)).coerceIn(PEN_SIZES))).coerceIn(PEN_SIZES))
                 }
                 val down = awaitFirstDown()
                 down.consume()

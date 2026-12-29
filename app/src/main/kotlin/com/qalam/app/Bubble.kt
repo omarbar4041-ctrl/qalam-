@@ -271,7 +271,7 @@ private fun BoxScope.BubbleBody(
         }
     }
 
-    val half = 20.dp
+    val half = 16.dp
     Box(
         Modifier.align(Alignment.TopStart)
             .absoluteOffset { IntOffset(pos.x.roundToInt() - half.roundToPx(), pos.y.roundToInt() - half.roundToPx()) }
@@ -335,9 +335,9 @@ private fun BoxScope.BubbleBody(
             Alignment.Center,
         ) {
             when {
-                mode == 1 && !erasing -> PenGlyph(tool, color, width, Modifier.size(26.dp))
-                erasing && mode != 2 -> Icon(Icons.eraser, null, Modifier.size(20.dp), tint = Color(0xFF3D4460))
-                else -> PenGlyph(tool, color, width, Modifier.size(26.dp))
+                mode == 1 && !erasing -> PenGlyph(tool, color, width, Modifier.size(21.dp))
+                erasing && mode != 2 -> Icon(Icons.eraser, null, Modifier.size(16.dp), tint = Color(0xFF3D4460))
+                else -> PenGlyph(tool, color, width, Modifier.size(21.dp))
             }
         }
     }
@@ -412,8 +412,8 @@ private fun penGlyph(tool: Tool, color: Color, thick: Float): ImageVector {
 /** How wide to show a pen of [width]: from [small] for the finest to [large] for the thickest. */
 private fun sizeDot(width: Float, small: Float, large: Float): Float {
     val t = ((width - PEN_SIZES.start) / (PEN_SIZES.endInclusive - PEN_SIZES.start)).coerceIn(0f, 1f)
-    // the square root gives the fine sizes, where most writing is done, a change that can be seen
-    return small + (large - small) * kotlin.math.sqrt(t)
+    // in equal steps, as the number is
+    return small + (large - small) * t
 }
 
 /**
@@ -458,12 +458,16 @@ val PEN_SIZES = 0.1f..30f
 /** The eraser's radius, in dp. */
 val ERASER_SIZES = 1f..200f
 
-/** A size slider on a logarithmic scale: fine steps among the small sizes, and still quick to the large ones. */
+/** A size slider: pens in equal steps; the eraser, with its far wider range, on a logarithmic scale. */
 @Composable
-fun SizeSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier, tint: Color? = null) = Slider(
-    kotlin.math.ln(value.coerceIn(range.start, range.endInclusive)),
-    { onChange(kotlin.math.exp(it).coerceIn(range.start, range.endInclusive)) },
-    modifier,
-    valueRange = kotlin.math.ln(range.start)..kotlin.math.ln(range.endInclusive),
-    colors = if (tint == null) SliderDefaults.colors() else SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint),
-)
+fun SizeSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier, tint: Color? = null) {
+    val even = range == PEN_SIZES
+    fun to(v: Float) = if (even) v else kotlin.math.ln(v)
+    Slider(
+        to(value.coerceIn(range.start, range.endInclusive)),
+        { onChange((if (even) it else kotlin.math.exp(it)).coerceIn(range.start, range.endInclusive)) },
+        modifier,
+        valueRange = to(range.start)..to(range.endInclusive),
+        colors = if (tint == null) SliderDefaults.colors() else SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint),
+    )
+}

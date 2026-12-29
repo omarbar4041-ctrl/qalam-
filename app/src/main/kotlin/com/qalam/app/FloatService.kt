@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.PointF
 import android.graphics.drawable.GradientDrawable
 import android.hardware.input.InputManager
 import android.net.Uri
@@ -116,11 +117,47 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // the same choice as in the app: the screen does not lock while the circle is there
         if (prefs.getBoolean("awake", false)) sheetAt.flags = sheetAt.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         sheet.blocked = ::underDot
+        sheet.passGesture = ::passGesture
+        QalamAccess.onScroll = sheet::scrolled
+        QalamAccess.onScreen = sheet::show
+        QalamAccess.screen?.let(sheet::show)
         windows.addView(sheet, sheetAt)
         added = true
         // one circle, or one for pens and one for colours, as inside the app
         if (prefs.getBoolean("twoBubbles", false)) { dot(1, "bfx", "bfy", 0.94f, 0.5f); dot(2, "bcx", "bcy", 0.94f, 0.76f) }
         else dot(0, "bfx", "bfy", 0.94f, 0.5f)
+        // writing or using the phone: its own button, outside the circle
+        dot(FINGER, "ffx", "ffy", 0.94f, 0.34f)
+    }
+
+    /** Two fingers on the writing sheet move the phone underneath: the sheet steps aside while they are replayed. */
+    private fun passGesture(one: List<PointF>, two: List<PointF>, ms: Long) {
+        val access = QalamAccess.live
+        if (access == null) {
+            askAccess()
+            return
+        }
+        passThrough()
+        windows.updateViewLayout(sheet, sheetAt)
+        sheet.postDelayed({
+            access.replay(one, two, ms) {
+                sheet.post { if (added && state.finger) { writingSheet(); windows.updateViewLayout(sheet, sheetAt) } }
+            }
+        }, 90)
+    }
+
+    private fun askAccess() {
+        Toast.makeText(this, L("لتحريك الهاتف بإصبعين: فعّل «قلم» من إمكانية الوصول", "To move the phone with two fingers, turn on Qalam in Accessibility"), Toast.LENGTH_LONG).show()
+        // the settings open once by themselves; after that only the reminder shows
+        if (state.prefs.getBoolean("askedAccess", false)) return
+        state.prefs.edit().putBoolean("askedAccess", true).apply()
+        setWriting(false)
+        runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    private fun writingSheet() {
+        sheetAt.flags = sheetAt.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        sheetAt.alpha = 1f
     }
 
     /** A closed circle in its own small window: pulled to move it, pressed to open it. */
@@ -169,6 +206,7 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                             ((at.y + at.height / 2) / screen.heightPixels.toFloat()).coerceIn(0f, 1f),
                         )
                         if (moved) state.prefs.edit().putFloat(keyX, frac.x).putFloat(keyY, frac.y).apply()
+                        else if (mode == FINGER) setWriting(!state.finger)
                         else openCircle(mode, frac) { f ->
                             frac = f
                             state.prefs.edit().putFloat(keyX, f.x).putFloat(keyY, f.y).apply()
@@ -182,7 +220,7 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }
         holder.setViewTreeLifecycleOwner(this)
         holder.setViewTreeSavedStateRegistryOwner(this)
-        holder.addView(compose { FloatDot(state, mode) }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
+        holder.addView(compose { if (mode == FINGER) FingerDot(state) else FloatDot(state, mode) }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
         windows.addView(holder, at)
         dots.add(holder)
     }
@@ -195,14 +233,14 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             it.getLocationOnScreen(there)
             val dx = x + here[0] - (there[0] + it.width / 2)
             val dy = y + here[1] - (there[1] + it.height / 2)
-            it.visibility == View.VISIBLE && dx * dx + dy * dy <= dp(44) * dp(44)
+            it.visibility == View.VISIBLE && dx * dx + dy * dy <= dp(34) * dp(34)
         }
     }
 
     /** While writing is on, each circle's window grows into a guard that swallows the touches around it. */
     private fun guard(on: Boolean) = dots.forEach { dot ->
         val at = dot.layoutParams as WindowManager.LayoutParams
-        val size = dp(if (on) 88 else 44)
+        val size = dp(if (on) 68 else 44)
         at.x += (at.width - size) / 2
         at.y += (at.height - size) / 2
         at.width = size
@@ -259,16 +297,15 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private fun setWriting(on: Boolean) {
         state.finger = on
         state.apply(pen)
-        if (on) {
-            sheetAt.flags = sheetAt.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            sheetAt.alpha = 1f
-        } else passThrough()
+        if (on) writingSheet() else passThrough()
         windows.updateViewLayout(sheet, sheetAt)
         guard(on)
     }
 
     override fun onDestroy() {
         life.currentState = Lifecycle.State.DESTROYED
+        QalamAccess.onScroll = null
+        QalamAccess.onScreen = null
         if (added) {
             runCatching { windows.removeView(sheet) }
             dots.forEach { runCatching { windows.removeView(it) } }
@@ -280,6 +317,7 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     companion object {
         private const val STOP = "stop"
+        private const val FINGER = -1
 
         /** Starts the circle and steps out of قلم; asks first for the permission to show over other apps. */
         fun open(activity: Activity) {

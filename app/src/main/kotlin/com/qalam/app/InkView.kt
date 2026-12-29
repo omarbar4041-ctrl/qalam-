@@ -1912,7 +1912,7 @@ class InkView(
             val before = rawBefore
             if (tip != null && before != null && livePoints.isNotEmpty() &&
                 (tip.x - before.x) * (p.x - tip.x) + (tip.y - before.y) * (p.y - tip.y) < 0f &&
-                hypot(tip.x - before.x, tip.y - before.y) * scale > 3f && hypot(p.x - tip.x, p.y - tip.y) * scale > 3f
+                hypot(tip.x - before.x, tip.y - before.y) * scale > 1.5f && hypot(p.x - tip.x, p.y - tip.y) * scale > 1.5f
             ) livePoints.add(tip)
             rawBefore = lastRaw
             val smooth = smoother.add(p)
@@ -2404,16 +2404,13 @@ class InkView(
                     }
                     if (i >= 0 && handRadius == 0f && tipNow >= 0 && tipLooks < TIP_LOOKS) lookAgain(e, i)
                     if (i >= 0 && (handRadius == 0f || handMoved)) {
-                        val line = eraseSession == null && gestureSpecial == Special.NONE
-                        var reached = false
                         for (h in 0 until e.historySize) {
-                            reached = line && underCircle(e.getHistoricalX(i, h), e.getHistoricalY(i, h))
-                            if (reached || jumped(point(e, i, h), e.getHistoricalEventTime(h))) break
+                            if (jumped(point(e, i, h), e.getHistoricalEventTime(h))) break
                             addSample(point(e, i, h), e.getHistoricalEventTime(h))
                         }
-                        // a line ends at the edge of the circle's place; a touch that leaps across
+                        // only a touch that starts at the circle is shut out; a touch that leaps across
                         // the screen is another contact, so the line ends where it was
-                        if (reached || line && underCircle(e.getX(i), e.getY(i)) || jumped(point(e, i), e.eventTime)) finishPen(cancelled = false)
+                        if (jumped(point(e, i), e.eventTime)) finishPen(cancelled = false)
                         else addSample(point(e, i), e.eventTime)
                         invalidate()
                     }

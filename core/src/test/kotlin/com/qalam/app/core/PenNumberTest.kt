@@ -15,5 +15,6 @@ class PenNumberTest {
         for (n in 2..300) assertTrue(PenNumber.width(n) > PenNumber.width(n - 1))
     }
 
-    @Test fun smallNumbersAreTellableApart() = assertTrue(PenNumber.width(5) - PenNumber.width(1) > 0.8f)
+    @Test fun equalStepsAreEqualSizes() =
+        assertEquals(PenNumber.width(40) - PenNumber.width(20), PenNumber.width(100) - PenNumber.width(80), 0.001f)
 }

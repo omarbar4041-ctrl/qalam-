@@ -28,6 +28,23 @@ object Curve {
     }
 
     /**
+     * [steady] repeated, but no point may end up farther from where the pen really was than a share of
+     * the mark's own size, so a small ع, همزة or tick keeps its shape while long lines are still cleaned.
+     */
+    fun faithful(points: List<Point>, passes: Int, longest: Float): List<Point> {
+        if (points.size < 3) return points
+        val size = hypot(points.maxOf { it.x } - points.minOf { it.x }, points.maxOf { it.y } - points.minOf { it.y })
+        val limit = minOf(1.2f, size * 0.01f)
+        var out = points
+        repeat(passes) { out = steady(out, longest) }
+        return out.mapIndexed { i, p ->
+            val raw = points[i]
+            val away = hypot(p.x - raw.x, p.y - raw.y)
+            if (away <= limit) p else p.copy(x = raw.x + (p.x - raw.x) * limit / away, y = raw.y + (p.y - raw.y) * limit / away)
+        }
+    }
+
+    /**
      * Catmull-Rom curve through the samples, so handwriting has no visible corners.
      * Long segments (shapes, tables) stay perfectly straight.
      */

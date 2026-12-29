@@ -253,7 +253,7 @@ private fun BoxScope.ClassicBody(
         }
     }
 
-    val half = 23.dp
+    val half = 18.dp
     Box(
         Modifier.align(Alignment.TopStart)
             .absoluteOffset { IntOffset(pos.x.roundToInt() - half.roundToPx(), pos.y.roundToInt() - half.roundToPx()) }
@@ -300,7 +300,7 @@ private fun BoxScope.ClassicBody(
         Alignment.Center,
     ) {
         // a dot of the pen's own colour, growing with the thickness of its line
-        val dot = sizeDot(width, 30f, 44f).dp
+        val dot = sizeDot(width, 23f, 34f).dp
         // a thin white rim round the colour
         Box(Modifier.size(dot).shadow(2.dp, CircleShape).background(color, CircleShape).border(1.7.dp, Color.White, CircleShape))
         if (mode != 2) {
@@ -314,7 +314,7 @@ private fun BoxScope.ClassicBody(
 /** How wide to show a pen of [width]: from [small] for the finest to [large] for the thickest. */
 private fun sizeDot(width: Float, small: Float, large: Float): Float {
     val t = ((width - PEN_SIZES.start) / (PEN_SIZES.endInclusive - PEN_SIZES.start)).coerceIn(0f, 1f)
-    // the square root gives the fine sizes, where most writing is done, a change that can be seen
-    return small + (large - small) * kotlin.math.sqrt(t)
+    // in equal steps, as the number is
+    return small + (large - small) * t
 }
 

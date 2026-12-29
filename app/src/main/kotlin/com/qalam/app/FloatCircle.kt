@@ -141,16 +141,11 @@ fun FloatCircle(
             if (closing > 0) { if (!stay && forget == null) close(); stay = false }
         }
         fun toggle(name: String) { state.panel = if (state.panel == name) "" else name }
-        val extras = listOf("FINGER", "ERASER", "SHAPE", "KEYBOARD", "STYLE").filter { it !in state.hidden } + listOf("UNDO", "REDO", "CLOSE")
+        val extras = listOf("ERASER", "SHAPE", "KEYBOARD", "STYLE").filter { it !in state.hidden } + listOf("UNDO", "REDO", "CLOSE")
 
         @Composable
         fun key(id: String) {
             when (id) {
-                "FINGER" -> ToolIcon(Icons.finger, L("الكتابة بالإصبع"), state.finger) {
-                    setFinger(!state.finger)
-                    // ready to write at once
-                    close()
-                }
                 "ERASER" -> ToolIcon(Icons.eraser, L("ممحاة"), state.erasing) {
                     state.erasing = true; state.shaping = false; state.restyling = false; toggle("eraser")
                 }
@@ -248,20 +243,35 @@ private fun Dot(color: Int, chosen: Boolean, press: () -> Unit) = Box(
         .clickable(onClick = press),
 )
 
+/** The button beside the circle: lit while the finger writes, plain while it uses the phone. */
+@Composable
+fun FingerDot(state: FloatState) = QalamTheme {
+    Box(
+        Modifier.size(32.dp).background(if (state.finger) Accent else Color.White.copy(alpha = 0.94f), CircleShape)
+            .border(1.dp, Color.Black.copy(alpha = 0.14f), CircleShape),
+        Alignment.Center,
+    ) {
+        androidx.compose.material3.Icon(
+            Icons.finger, L("الكتابة بالإصبع"), Modifier.size(19.dp),
+            tint = if (state.finger) Color.White else Color(0xFF3D4460),
+        )
+    }
+}
+
 /** The closed circle: it looks as it does on a page, in whichever of the two designs was chosen. */
 @Composable
 fun FloatDot(state: FloatState, mode: Int) = QalamTheme {
     val classic = CircleLook.classic
     if (classic) Box(
-        Modifier.size(42.dp).padding(3.dp).shadow(2.dp, CircleShape).background(state.color.copy(alpha = 1f), CircleShape)
+        Modifier.size(34.dp).padding(3.dp).shadow(2.dp, CircleShape).background(state.color.copy(alpha = 1f), CircleShape)
             .border(1.7.dp, Color.White, CircleShape),
     ) else Box(
-        Modifier.size(40.dp).background(Color.White.copy(alpha = 0.55f), CircleShape)
+        Modifier.size(32.dp).background(Color.White.copy(alpha = 0.55f), CircleShape)
             .border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape).padding(3.dp)
             .background(Color.White, CircleShape),
         Alignment.Center,
     ) {
-        if (state.erasing && mode != 2) androidx.compose.material3.Icon(Icons.eraser, null, Modifier.size(20.dp), tint = Color(0xFF3D4460))
-        else PenGlyph(state.tool, state.color, state.width, Modifier.size(26.dp))
+        if (state.erasing && mode != 2) androidx.compose.material3.Icon(Icons.eraser, null, Modifier.size(16.dp), tint = Color(0xFF3D4460))
+        else PenGlyph(state.tool, state.color, state.width, Modifier.size(21.dp))
     }
 }
