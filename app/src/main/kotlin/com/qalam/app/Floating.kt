@@ -207,12 +207,15 @@ fun ScrollKnob(
             if (held) Box(
                 Modifier.align(if (left) Alignment.TopStart else Alignment.TopEnd).padding(horizontal = 44.dp)
                     .offset { IntOffset(0, (here * (room - tall.toPx()).coerceAtLeast(0f)).roundToInt()) }
-                    .height(tall).panel(RoundedCornerShape(14.dp), Accent, 6).padding(horizontal = 16.dp),
+                    .height(tall),
                 Alignment.Center,
             ) {
                 // read again as the page moves under the handle
                 val text = remember(moved, here) { label() }
-                androidx.compose.material3.Text(text, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+                // a small tag, level with the middle of the handle
+                Box(Modifier.height(26.dp).panel(RoundedCornerShape(9.dp), Accent, 4).padding(horizontal = 9.dp), Alignment.Center) {
+                    androidx.compose.material3.Text(text, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }
