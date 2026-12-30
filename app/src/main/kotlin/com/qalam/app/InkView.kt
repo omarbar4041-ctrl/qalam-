@@ -687,8 +687,21 @@ class InkView(
     private val gesturePoints = ArrayList<Point>() // lasso, shape, laser or temporary ink
     private var gestureSpecial = Special.NONE
     private var moving = false
-    private var resizing = false
-    private var resizeK = 1f
+    /** The chosen things are left out of the page picture while the hand carries them. */
+    private var lifted: Set<Long> = emptySet()
+    /** What the hand is doing to the selection right now: stretched and turned about (pivotX, pivotY), then shifted. */
+    private var pivotX = 0f
+    private var pivotY = 0f
+    private var stretchX = 1f
+    private var stretchY = 1f
+    private var turn = 0f
+    /** The handle held: 0..3 corners, 4..7 sides, 8 turning, -1 none. */
+    private var grip = -1
+    private var gripX = 0f
+    private var gripY = 0f
+    /** Two fingers on the selection resize and turn it instead of the page: their ids, and where they started. */
+    private var pinchIds: IntArray? = null
+    private var pinchStart = FloatArray(4)
     private var moveX = 0f
     private var moveY = 0f
     private var spot: Point? = null
@@ -806,6 +819,174 @@ class InkView(
         else return false
         refresh()
         return true
+    }
+
+    /** A screen length in page units. */
+    private fun px(dp: Float) = dp * resources.displayMetrics.density / scale
+
+    /** The frame round the selection stands a little outside it, so the handles do not sit on the writing. */
+    private fun frame(b: Box) = RectF(b.left - px(8f), b.top - px(8f), b.right + px(8f), b.bottom + px(8f))
+
+    /** Corners (top left, top right, bottom right, bottom left), then sides (left, top, right, bottom), then the turning knob. */
+    private fun handles(b: Box): List<Pair<Float, Float>> {
+        val f = frame(b)
+        val above = f.top - px(34f)
+        // no room above the frame on the screen: the knob goes below
+        val knob = if (above * scale + offY > px(16f) * scale) above else f.bottom + px(34f)
+        return listOf(
+            f.left to f.top, f.right to f.top, f.right to f.bottom, f.left to f.bottom,
+            f.left to f.centerY(), f.centerX() to f.top, f.right to f.centerY(), f.centerX() to f.bottom,
+            f.centerX() to knob,
+        )
+    }
+
+    /** The side handles are only there on a frame long enough to hold them apart from the corners. */
+    private fun shows(i: Int, b: Box) = when (i) {
+        4, 6 -> (b.bottom - b.top) > px(36f)
+        5, 7 -> (b.right - b.left) > px(36f)
+        else -> true
+    }
+
+    private fun gripAt(p: Point, b: Box): Int {
+        var best = -1
+        var near = px(24f)
+        // on a small selection the middle still moves it
+        if (frame(b).contains(p.x, p.y)) near = minOf(near, hypot(p.x - b.centerX, p.y - b.centerY))
+        handles(b).forEachIndexed { i, (x, y) ->
+            val d = hypot(p.x - x, p.y - y)
+            if (d <= near && shows(i, b)) { near = d; best = i }
+        }
+        return best
+    }
+
+    private fun onSelectionAt(x: Float, y: Float): Boolean {
+        if (special != Special.LASSO || erasing) return false
+        val b = Selection.bounds(selected) ?: return false
+        val p = Point((x - offX) / scale, (y - offY) / scale)
+        return gripAt(p, b) >= 0 || frame(b).contains(p.x, p.y)
+    }
+
+    private fun lift() {
+        if (lifted.isNotEmpty() || selected.isEmpty()) return
+        lifted = selected.mapTo(HashSet()) { it.id }
+        cacheDirty = true
+    }
+
+    private fun resetDrag() {
+        if (lifted.isNotEmpty()) { lifted = emptySet(); cacheDirty = true }
+        moving = false
+        grip = -1
+        stretchX = 1f
+        stretchY = 1f
+        turn = 0f
+        moveX = 0f
+        moveY = 0f
+    }
+
+    private fun dragGrip(p: Point, b: Box) {
+        if (grip == 8) {
+            val from = kotlin.math.atan2(gripY - pivotY, gripX - pivotX)
+            val to = kotlin.math.atan2(p.y - pivotY, p.x - pivotX)
+            var angle = Math.toDegrees((to - from).toDouble()).toFloat()
+            angle = ((angle + 540f) % 360f) - 180f
+            // it catches at the straight angles
+            val straight = Math.round(angle / 90f) * 90f
+            turn = if (kotlin.math.abs(angle - straight) < 4f) straight else angle
+            return
+        }
+        val vx = gripX - pivotX
+        val vy = gripY - pivotY
+        when (grip) {
+            4, 6 -> stretchX = ((p.x - pivotX) / vx).coerceIn(0.1f, 10f)
+            5, 7 -> stretchY = ((p.y - pivotY) / vy).coerceIn(0.1f, 10f)
+            else -> {
+                val k = (((p.x - pivotX) * vx + (p.y - pivotY) * vy) / (vx * vx + vy * vy).coerceAtLeast(0.01f)).coerceIn(0.1f, 10f)
+                stretchX = k
+                stretchY = k
+            }
+        }
+    }
+
+    private fun startPinch(e: MotionEvent) {
+        val b = Selection.bounds(selected) ?: return
+        pinchIds = intArrayOf(e.getPointerId(0), e.getPointerId(1))
+        pinchStart = floatArrayOf(
+            (e.getX(0) - offX) / scale, (e.getY(0) - offY) / scale,
+            (e.getX(1) - offX) / scale, (e.getY(1) - offY) / scale,
+        )
+        resetDrag()
+        pivotX = b.centerX
+        pivotY = b.centerY
+        invalidate()
+    }
+
+    private fun movePinch(e: MotionEvent) {
+        val ids = pinchIds ?: return
+        val i = e.findPointerIndex(ids[0])
+        val j = e.findPointerIndex(ids[1])
+        if (i < 0 || j < 0) return
+        val ax = (e.getX(i) - offX) / scale
+        val ay = (e.getY(i) - offY) / scale
+        val bx = (e.getX(j) - offX) / scale
+        val by = (e.getY(j) - offY) / scale
+        lift()
+        val (cx, cy, dx, dy) = pinchStart.toList()
+        val k = (hypot(bx - ax, by - ay) / hypot(dx - cx, dy - cy).coerceAtLeast(1f)).coerceIn(0.1f, 10f)
+        stretchX = k
+        stretchY = k
+        var angle = Math.toDegrees((kotlin.math.atan2(by - ay, bx - ax) - kotlin.math.atan2(dy - cy, dx - cx)).toDouble()).toFloat()
+        angle = ((angle + 540f) % 360f) - 180f
+        // a plain resize must not tilt the writing
+        turn = if (kotlin.math.abs(angle) < 6f) 0f else angle
+        // the middle of the selection follows the middle of the fingers
+        val box = Selection.bounds(selected) ?: return
+        val rad = Math.toRadians(turn.toDouble())
+        val rx = (box.centerX - (cx + dx) / 2) * k
+        val ry = (box.centerY - (cy + dy) / 2) * k
+        moveX = (ax + bx) / 2 + (rx * kotlin.math.cos(rad) - ry * kotlin.math.sin(rad)).toFloat() - box.centerX
+        moveY = (ay + by) / 2 + (rx * kotlin.math.sin(rad) + ry * kotlin.math.cos(rad)).toFloat() - box.centerY
+        invalidate()
+    }
+
+    private fun endPinch(apply: Boolean) {
+        if (pinchIds == null) return
+        pinchIds = null
+        if (apply) applyDrag()
+        resetDrag()
+        invalidate()
+    }
+
+    /** Writes down what the hand did to the selection; a touch that barely moved changes nothing. */
+    private fun applyDrag() {
+        val current = page ?: return
+        if (kotlin.math.abs(stretchX - 1f) < 0.02f && kotlin.math.abs(stretchY - 1f) < 0.02f &&
+            turn == 0f && hypot(moveX, moveY) * scale < 1f
+        ) return
+        applySelection(
+            Selection.transform(current, selected, pivotX, pivotY, stretchX, stretchY, turn, moveX, moveY) { s ->
+                val from = android.graphics.BitmapFactory.decodeFile(java.io.File(library.dir(notebook), s.text).path)
+                // as it looks on the page first (stretched), then turned
+                val tall = if (from == null) 1f else
+                    ((s.bounds.bottom - s.bounds.top) * stretchY) / ((s.bounds.right - s.bounds.left) * stretchX) *
+                        from.width / from.height
+                turned(s, Matrix().apply { setScale(1f, tall); postRotate(turn) })
+            },
+            true,
+        )
+    }
+
+    /** The selected things where the hand has them now, drawn over the page while dragging. */
+    private fun drawDragged(canvas: Canvas) {
+        canvas.save()
+        canvas.translate(pivotX + moveX, pivotY + moveY)
+        canvas.rotate(turn)
+        canvas.scale(stretchX, stretchY)
+        canvas.translate(-pivotX, -pivotY)
+        for (s in selected) {
+            if (s.isBox) renderer.box(canvas, s)
+            else renderer.stroke(canvas, s.tool, s.color, s.width, s.points, s.style)
+        }
+        canvas.restore()
     }
 
     private fun clearSelection() {
@@ -1223,7 +1404,8 @@ class InkView(
         canvas.drawColor(deskColor)
         cacheMatrix.set(currentMatrix())
         canvas.concat(cacheMatrix)
-        val strokes = eraseSession?.visible() ?: styleSession?.visible() ?: page?.strokes() ?: emptyList()
+        var strokes = eraseSession?.visible() ?: styleSession?.visible() ?: page?.strokes() ?: emptyList()
+        if (lifted.isNotEmpty()) strokes = strokes.filter { it.id !in lifted }
         // the last sharp picture stays under the view until the new one is ready, so it never drops to pixels
         renderer.closeness = zoom
         renderer.view = if (infinite) viewRect() else null
@@ -1726,7 +1908,7 @@ class InkView(
                                 Special.TEMP_INK -> renderer.stroke(canvas, Tool.BALLPOINT, color, penWidth, gesturePoints)
                 Special.TO_TEXT -> renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.GRAY, 1.5f / zoom, gesturePoints)
                 Special.STYLE -> {}
-                Special.LASSO -> if (!moving && !resizing && gesturePoints.isNotEmpty()) {
+                Special.LASSO -> if (!moving && grip < 0 && gesturePoints.isNotEmpty()) {
                     if (lassoBox) {
                         val a = gesturePoints.first()
                         val b = gesturePoints.last()
@@ -1762,22 +1944,42 @@ class InkView(
             overlay.pathEffect = null
         }
         Selection.bounds(selected)?.let { box ->
+            val dragging = moving || grip >= 0 || pinchIds != null
+            if (lifted.isNotEmpty()) drawDragged(canvas)
+            val blue = android.graphics.Color.rgb(21, 101, 192)
             overlay.style = Paint.Style.STROKE
-            overlay.strokeWidth = density / scale
-            overlay.color = android.graphics.Color.rgb(21, 101, 192)
-            val k = if (resizing) resizeK else 1f
-            val hw = (box.right - box.left) / 2f * k
-            val hh = (box.bottom - box.top) / 2f * k
-            val cx = box.centerX + moveX
-            val cy = box.centerY + moveY
-            canvas.drawRect(cx - hw, cy - hh, cx + hw, cy + hh, overlay)
-            if (special == Special.LASSO) {
-                // the corner to drag: the size is whatever the hand leaves it at
-                overlay.style = Paint.Style.FILL
-                overlay.color = android.graphics.Color.rgb(21, 101, 192)
-                canvas.drawCircle(cx + hw, cy + hh, 9f * density / scale, overlay)
-                overlay.color = android.graphics.Color.WHITE
-                canvas.drawCircle(cx + hw, cy + hh, 4f * density / scale, overlay)
+            overlay.strokeWidth = px(1.5f)
+            overlay.color = blue
+            val f = frame(box)
+            canvas.save()
+            if (dragging) {
+                canvas.translate(pivotX + moveX, pivotY + moveY)
+                canvas.rotate(turn)
+                canvas.translate(-pivotX, -pivotY)
+                f.set(
+                    pivotX + (f.left - pivotX) * stretchX, pivotY + (f.top - pivotY) * stretchY,
+                    pivotX + (f.right - pivotX) * stretchX, pivotY + (f.bottom - pivotY) * stretchY,
+                )
+            }
+            canvas.drawRect(f, overlay)
+            canvas.restore()
+            if (special == Special.LASSO && !dragging) {
+                val at = handles(box)
+                val (kx, ky) = at[8]
+                canvas.drawLine(kx, if (ky < f.top) f.top else f.bottom, kx, ky, overlay)
+                at.forEachIndexed { i, (x, y) ->
+                    if (!shows(i, box)) return@forEachIndexed
+                    val r = px(if (i == 8) 10f else if (i < 4) 8f else 6f)
+                    overlay.style = Paint.Style.FILL
+                    overlay.color = android.graphics.Color.WHITE
+                    canvas.drawCircle(x, y, r, overlay)
+                    overlay.style = Paint.Style.STROKE
+                    overlay.strokeWidth = px(2f)
+                    overlay.color = blue
+                    canvas.drawCircle(x, y, r, overlay)
+                    // the turning knob carries an arrow round it
+                    if (i == 8) canvas.drawArc(x - r / 2, y - r / 2, x + r / 2, y + r / 2, -60f, 290f, false, overlay)
+                }
             }
         }
         if (curtain > 0f) {
@@ -1852,6 +2054,7 @@ class InkView(
         val type = e.getToolType(index)
         penIsFinger = type == MotionEvent.TOOL_TYPE_FINGER
         gesture = false
+        endPinch(false)
         // the pen may land right after a pinch: make sure the picture matches the view
         if (cacheDirty) renderCache()
         invalidate()
@@ -1871,10 +2074,19 @@ class InkView(
             if (special == Special.STYLE) styleSession = StyleSession(current, styleColor, styleWidth)
             val p = point(e, index)
             val box = Selection.bounds(selected)
-            resizing = special == Special.LASSO && box != null &&
-                kotlin.math.hypot(p.x - box.right, p.y - box.bottom) <= 30f * resources.displayMetrics.density / scale
-            moving = !resizing && special == Special.LASSO && box?.contains(p.x, p.y) == true
-            if (special == Special.LASSO && !moving && !resizing) clearSelection()
+            resetDrag()
+            if (special == Special.LASSO && box != null) {
+                grip = gripAt(p, box)
+                moving = grip < 0 && frame(box).contains(p.x, p.y)
+                if (grip >= 0) {
+                    gripX = p.x
+                    gripY = p.y
+                    // a handle stretches away from the one facing it; turning is about the middle
+                    pivotX = when (grip) { 0, 3, 4 -> box.right; 1, 2, 6 -> box.left; else -> box.centerX }
+                    pivotY = when (grip) { 0, 1, 5 -> box.bottom; 2, 3, 7 -> box.top; else -> box.centerY }
+                }
+            }
+            if (special == Special.LASSO && !moving && grip < 0) clearSelection()
         } else {
             liveTool = tool
             rawBefore = null
@@ -1903,10 +2115,8 @@ class InkView(
             if (styleSession?.touch(lastRaw ?: p, p, 10f * resources.displayMetrics.density / scale) == true) version++
             if (gestureSpecial == Special.SPOTLIGHT) spot = p
             if (moving) { moveX = p.x - gesturePoints[0].x; moveY = p.y - gesturePoints[0].y }
-            if (resizing) Selection.bounds(selected)?.let { b ->
-                val start = kotlin.math.hypot(b.right - b.centerX, b.bottom - b.centerY).coerceAtLeast(1f)
-                resizeK = (kotlin.math.hypot(p.x - b.centerX, p.y - b.centerY) / start).coerceIn(0.1f, 10f)
-            }
+            if (grip >= 0) Selection.bounds(selected)?.let { dragGrip(p, it) }
+            if ((moving || grip >= 0) && gesturePoints.size > 1 && hypot(p.x - gesturePoints[0].x, p.y - gesturePoints[0].y) > px(3f)) lift()
         } else {
             // where the pen turns back, the tip it reached is kept as it is: smoothing would shorten
             // small strokes written against each other until they are lost
@@ -2064,11 +2274,7 @@ class InkView(
         handRadius = 0f
         gestureSpecial = Special.NONE
         gesturePoints.clear()
-        moving = false
-        resizing = false
-        resizeK = 1f
-        moveX = 0f
-        moveY = 0f
+        resetDrag()
         spot = null
         // the part erased since the last frame, drawn once the eraser is gone
         val rubbed = if (cancelled) null else session?.takeDirty()
@@ -2162,11 +2368,7 @@ class InkView(
         val points = gesturePoints.toList()
         if (points.isEmpty()) return
         when (gestureSpecial) {
-            Special.LASSO -> if (resizing) {
-                if (kotlin.math.abs(resizeK - 1f) > 0.02f) applySelection(Selection.scale(current, selected, resizeK), true)
-            } else if (moving) {
-                if (moveX != 0f || moveY != 0f) applySelection(Selection.move(current, selected, moveX, moveY), true)
-            } else {
+            Special.LASSO -> if (moving || grip >= 0) applyDrag() else {
                 val region = if (lassoBox) {
                     val a = points.first()
                     val b = points.last()
@@ -2393,8 +2595,18 @@ class InkView(
                     if (busy) finishPen(cancelled = true)
                     requestUnbufferedDispatch(e)
                     startPen(e, index)
-                } else if (!busy && fingerDraws && e.pointerCount == 1) {
+                } else if (!busy && e.pointerCount == 1 && (fingerDraws || onSelectionAt(e.getX(index), e.getY(index)))) {
+                    // the selection is dragged by a finger even when fingers do not write
+                    gesture = false
                     startPen(e, index)
+                } else if (e.pointerCount == 2 && (!busy || penIsFinger) && !pinched && travelled < px(12f) * scale &&
+                    (onSelectionAt(e.getX(0), e.getY(0)) || onSelectionAt((e.getX(0) + e.getX(1)) / 2, (e.getY(0) + e.getY(1)) / 2))
+                ) {
+                    if (busy) finishPen(cancelled = true)
+                    gesture = false
+                    startPinch(e)
+                } else if (pinchIds != null) {
+                    // another finger while resizing: nothing changes
                 } else if (!busy || penIsFinger) {
                     if (busy) finishPen(cancelled = true)
                     if (!gesture) { if (!cacheValid) renderCache(); gesture = true }
@@ -2402,7 +2614,9 @@ class InkView(
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (busy) {
+                if (pinchIds != null && !busy) {
+                    movePinch(e)
+                } else if (busy) {
                     val i = e.findPointerIndex(penId)
                     if (i >= 0 && handRadius > 0f && !handMoved) {
                         // nothing is erased until the hand really wipes
@@ -2428,7 +2642,9 @@ class InkView(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                if (busy && e.getPointerId(index) == penId) {
+                if (pinchIds?.contains(e.getPointerId(index)) == true) {
+                    endPinch(e.flags and MotionEvent.FLAG_CANCELED == 0)
+                } else if (busy && e.getPointerId(index) == penId) {
                     // FLAG_CANCELED: the system decided this touch was a palm
                     if (isStylus(e, index)) penLiftedAt = e.eventTime
                     finishPen(cancelled = e.flags and MotionEvent.FLAG_CANCELED != 0)
@@ -2467,6 +2683,7 @@ class InkView(
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
+                endPinch(false)
                 removeCallbacks(holdTask)
                 gesture = false
                 if (busy) finishPen(cancelled = true) else movedRefresh()

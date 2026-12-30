@@ -221,6 +221,15 @@ class Renderer {
         s.points.minOf { it.x }, s.points.minOf { it.y }, s.points.maxOf { it.x }, s.points.maxOf { it.y },
     )
 
+    /** One typed text or picture by itself, for showing it while it is being dragged. */
+    fun box(canvas: Canvas, s: Stroke) {
+        if (s.tool == Tool.TEXT) text(canvas, s)
+        else if (s.tool == Tool.IMAGE) images(s.text)?.let { picture ->
+            paint.color = Color.BLACK
+            canvas.drawBitmap(picture, null, bounds(s), paint)
+        }
+    }
+
     private fun text(canvas: Canvas, s: Stroke) {
         val box = bounds(s)
         paint.style = Paint.Style.FILL

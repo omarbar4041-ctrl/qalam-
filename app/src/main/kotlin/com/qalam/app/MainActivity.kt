@@ -1,5 +1,6 @@
 package com.qalam.app
 
+import androidx.compose.ui.layout.boundsInRoot
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -1136,13 +1137,29 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }
             }
             val showBar = !presenting && !quiet && !full
+            // the page ends where the toolbar begins: the file, the writing sheet and the selection never go under it
+            var pageAt by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+            var barRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+            val pagePad = with(androidx.compose.ui.platform.LocalDensity.current) {
+                val depth = if (!showBar || barSide >= 4 || barRect.isEmpty || pageAt.isEmpty) 0f else when (barSide) {
+                    0 -> barRect.bottom - pageAt.top
+                    1 -> pageAt.bottom - barRect.top
+                    2 -> barRect.right - pageAt.left
+                    else -> pageAt.right - barRect.left
+                }.coerceAtLeast(0f)
+                val d = depth.toDp()
+                Modifier.absolutePadding(
+                    left = if (barSide == 2) d else 0.dp, top = if (barSide == 0) d else 0.dp,
+                    right = if (barSide == 3) d else 0.dp, bottom = if (barSide == 1) d else 0.dp,
+                )
+            }
                         Row(Modifier.fillMaxWidth().weight(1f)) {
                         Box(
                 Modifier.fillMaxHeight().weight(1f).then(
                     if (presenting || Ui.classic) Modifier
                     else Modifier.windowInsetsPadding(cutoutSides).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                         .shadow(12.dp, RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)),
-                ),
+                ).onGloballyPositioned { pageAt = it.boundsInRoot() },
             ) {
                 // what the pens do, the same on the page and on the writing sheet
                 fun setUp(it: InkView) {
@@ -1212,7 +1229,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             key(notebook.id, nav.built) {
             DisposableEffect(Unit) { hasSelection = false; hasRegion = false; curtain = 0f; onDispose {} }
             AndroidView(
-                modifier = Modifier.fillMaxSize().clipToBounds(),
+                modifier = Modifier.fillMaxSize().then(pagePad).clipToBounds(),
                 factory = { viewContext ->
                     InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also {
                         view = it
@@ -1272,14 +1289,16 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 },
             )
             }
-            if (sheetOn && !presenting) WritingSheet(
-                library, notebook.id, sheetHeight, { sheetHeight = it },
-                { resumePrefs.edit().putFloat("sheetHeight", sheetHeight).apply() },
-                made = { sheet = it }, setUp = { setUp(it) }, close = { sheetOn = false; sheet = null },
-                undo = { sheet?.undo() }, redo = { sheet?.redo() }, clear = { sheet?.clearPage() },
-            )
+            if (sheetOn && !presenting) Box(Modifier.fillMaxSize().then(pagePad)) {
+                WritingSheet(
+                    library, notebook.id, sheetHeight, { sheetHeight = it },
+                    { resumePrefs.edit().putFloat("sheetHeight", sheetHeight).apply() },
+                    made = { sheet = it }, setUp = { setUp(it) }, close = { sheetOn = false; sheet = null },
+                    undo = { sheet?.undo() }, redo = { sheet?.redo() }, clear = { sheet?.clearPage() },
+                )
+            }
             // the strips run along the whole edge of the page area, under the circle and clear of the toolbar
-            if ((flipOn || full) && !quiet) Box(Modifier.fillMaxSize()) {
+            if ((flipOn || full) && !quiet) Box(Modifier.fillMaxSize().then(pagePad)) {
                 // right to left in the layout means start is the right side, so the sides are given by screen position
                 PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() },
                     // a side taken by the straight bar has no strip under it
@@ -1369,7 +1388,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     3 -> AbsoluteAlignment.CenterRight
                     else -> Alignment.TopCenter
                 },
-            ) { toolBar(barSide >= 2) }
+            ) { Box(Modifier.onGloballyPositioned { barRect = it.boundsInRoot() }) { toolBar(barSide >= 2) } }
             if (barSide == 4 && !presenting && !quiet && !full) BoxWithConstraints(Modifier.fillMaxSize()) {
                 val w = constraints.maxWidth
                 val h = constraints.maxHeight
@@ -1384,7 +1403,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 }) { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { toolBar(false) } }
             }
             if (Ui.night) Box(Modifier.fillMaxSize().background(Color(0x55000000)))
-            if (!quiet) Column(Modifier.align(Alignment.TopCenter).padding(top = 6.dp)) {
+            if (!quiet) Column(Modifier.align(Alignment.TopCenter).then(pagePad).padding(top = 6.dp)) {
                 // while presenting there is no toolbar, so the laser settings open here on a second tap
                 if (presenting && laserOpts && special == Special.LASER) Dock {
                     LaserSettings(laserTrail, { laserTrail = it }, laserColor, { laserColor = it }, laserSize, { laserSize = it }, laserSeconds, { laserSeconds = it })
@@ -1402,13 +1421,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     if (hasSelection) {
                         act(L("تكرار", "Duplicate")) { it.duplicateSelection() }
                         act(L("حذف", "Delete")) { it.deleteSelection() }
-                        act(L("تدوير ⟳", "Rotate ⟳")) { it.rotateSelection() }
                         act(L("قلب ⇋", "Flip ⇋")) { it.flipSelection(true) }
                         act(L("قلب ⇵", "Flip ⇵")) { it.flipSelection(false) }
-                        act(L("أكبر", "Bigger")) { it.scaleSelection(1.2f) }
-                        act(L("أصغر", "Smaller")) { it.scaleSelection(1f / 1.2f) }
-                        act(L("أتخن", "Thicker")) { it.thickenSelection(1.3f) }
-                        act(L("أرفع", "Thinner")) { it.thickenSelection(1f / 1.3f) }
+                        // thickness follows the hand: it is applied where the slider is let go
+                        var thick by remember { mutableFloatStateOf(1f) }
+                        Text(L("التخانة", "Thickness"), style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            thick, { thick = it }, Modifier.width(150.dp), valueRange = 0.4f..2.5f,
+                            onValueChangeFinished = { view?.thickenSelection(thick); thick = 1f },
+                        )
                         act(L("تطبيق اللون", "Apply colour")) { it.recolorSelection(color.toArgb()) }
                         act(L("للأمام", "To front")) { it.reorderSelection(true) }
                         act(L("للخلف", "To back")) { it.reorderSelection(false) }

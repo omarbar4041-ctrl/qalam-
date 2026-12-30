@@ -110,6 +110,54 @@ object Selection {
         }
     }
 
+    /**
+     * Stretches by [sx], [sy] about ([px], [py]), turns by [degrees] about the same point, then shifts by
+     * ([dx], [dy]): what dragging the selection by hand does. Typed words stay upright and keep their shape,
+     * covers stay straight; [picture] gives the name of the turned picture.
+     */
+    fun transform(
+        page: Page, strokes: List<Stroke>, px: Float, py: Float, sx: Float, sy: Float, degrees: Float,
+        dx: Float, dy: Float, picture: (Stroke) -> String = { it.text },
+    ): Change {
+        val rad = Math.toRadians(degrees.toDouble())
+        val cos = kotlin.math.cos(rad).toFloat()
+        val sin = kotlin.math.sin(rad).toFloat()
+        fun map(x: Float, y: Float): Pair<Float, Float> {
+            val a = (x - px) * sx
+            val b = (y - py) * sy
+            return px + a * cos - b * sin + dx to py + a * sin + b * cos + dy
+        }
+        return replace(page, strokes) { s ->
+            if (!s.isBox) s.copy(
+                width = s.width * kotlin.math.sqrt(sx * sy),
+                points = s.points.map { val (x, y) = map(it.x, it.y); it.copy(x = x, y = y) },
+            )
+            else {
+                val old = s.bounds
+                val (cx, cy) = map(old.centerX, old.centerY)
+                val words = s.tool == Tool.TEXT
+                val k = minOf(sx, sy)
+                var w = (old.right - old.left) * if (words) k else sx
+                var h = (old.bottom - old.top) * if (words) k else sy
+                var name = s.text
+                if (s.tool == Tool.IMAGE && degrees != 0f) {
+                    name = picture(s)
+                    // the turned picture is saved with clear corners, so its frame grows to hold them
+                    val wide = kotlin.math.abs(w * cos) + kotlin.math.abs(h * sin)
+                    h = kotlin.math.abs(w * sin) + kotlin.math.abs(h * cos)
+                    w = wide
+                } else if (s.tool == Tool.COVER && kotlin.math.abs(sin) > 0.7f) {
+                    w = h.also { h = w }
+                }
+                s.copy(
+                    width = if (words) s.width * k else s.width,
+                    points = listOf(Point(cx - w / 2, cy - h / 2), Point(cx + w / 2, cy + h / 2)),
+                    text = name,
+                )
+            }
+        }
+    }
+
     /** Highlighter strokes keep their own density (the alpha byte). */
     fun recolor(page: Page, strokes: List<Stroke>, color: Int) = replace(page, strokes) {
         it.copy(color = if (it.tool == Tool.HIGHLIGHTER) (it.color and 0xFF000000.toInt()) or (color and 0x00FFFFFF) else color)
