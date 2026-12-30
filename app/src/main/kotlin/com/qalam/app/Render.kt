@@ -99,10 +99,6 @@ fun frameOf(info: PageInfo, strokes: List<Stroke>): RectF {
 /** The shape of the platforms pen. */
 object PenTune {
     const val body = 1.1f // thickness compared with the chosen size
-    const val tip = 0.4f // thickness at the two ends
-    const val reach = 2.4f // how long each end is, in thicknesses
-    const val pressure = 0f
-    const val down = 0f
 }
 
 /** Draws in page coordinates. Not thread safe: use one instance per thread. */
@@ -390,47 +386,6 @@ class Renderer {
      * The platforms pen: one even thickness from start to end, whatever the pressure or direction,
      * narrowing smoothly only at the two tips.
      */
-    private fun teacher(canvas: Canvas, width: Float, points: List<Point>) {
-        val n = points.size
-        val travelled = FloatArray(n)
-        for (i in 1 until n) travelled[i] = travelled[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
-        val total = travelled[n - 1]
-        val body = width * PenTune.body
-        tipWidth = body
-        // the tips are narrower; a dot or a very short mark stays full
-        val share = ((total - 20f) / 60f).coerceIn(0f, 1f)
-        val reach = minOf(maxOf(10f, PenTune.reach * body), total * 0.3f) * share
-        fun widthAt(at: Float): Float {
-            if (reach <= 0f) return body
-            // while the pen is down the far end is still being written, so only the start is narrowed
-            val fromEnd = if (live) reach else total - at
-            val t = (minOf(at, fromEnd) / reach).coerceIn(0f, 1f)
-            return body * (PenTune.tip + (1f - PenTune.tip) * t * (2f - t))
-        }
-        // pressure and direction change the line only gradually, so it never jumps in the middle of a stroke
-        var swell = 1f
-        for (i in 1 until n) {
-            val a = points[i - 1]
-            val b = points[i]
-            val step = travelled[i] - travelled[i - 1]
-            val goingDown = if (step > 0.01f) kotlin.math.abs(b.y - a.y) / step else 0.5f
-            val wanted = (1f + PenTune.pressure * (b.pressure - 0.6f)) * (1f + PenTune.down * (goingDown - 0.5f))
-            swell += (wanted - swell) * 0.12f
-            val from = travelled[i - 1]
-            val length = travelled[i] - from
-            val inTip = from < reach || (!live && travelled[i] > total - reach)
-            // in the tips the segment is cut finely, so the narrowing shows no steps even zoomed in
-            val pieces = if (inTip) kotlin.math.ceil(length / 0.6f).toInt().coerceAtLeast(1) else 1
-            for (k in 0 until pieces) {
-                val s = k.toFloat() / pieces
-                val e = (k + 1f) / pieces
-                paint.strokeWidth = widthAt(from + length * (s + e) / 2) * swell
-                canvas.drawLine(a.x + (b.x - a.x) * s, a.y + (b.y - a.y) * s,
-                    a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e, paint)
-            }
-        }
-    }
-
     private fun fountain(canvas: Canvas, width: Float, points: List<Point>) {
         val total = (1 until points.size).sumOf {
             hypot(points[it].x - points[it - 1].x, points[it].y - points[it - 1].y).toDouble()
@@ -534,8 +489,17 @@ class Renderer {
         paint.style = Paint.Style.STROKE
         if (tool == Tool.TEACHER) {
             // steadied the same way while writing and after, so the line does not jump when the pen lifts
+            // one line of one thickness with round ends, as in Samsung Notes. The curve is cut finely even
+            // while writing, so small writing from far away stays round and does not change on lifting
             val steady = Curve.faithful(points, 3, 40f)
-            teacher(canvas, width, Curve.smooth(steady, fine, longest = 40f))
+            val smooth = Curve.smooth(steady, minOf(fine, 1f), longest = 40f)
+            val path = Path().apply {
+                moveTo(smooth[0].x, smooth[0].y)
+                for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)
+            }
+            tipWidth = width * PenTune.body
+            paint.strokeWidth = tipWidth
+            canvas.drawPath(path, paint)
             return
         }
         if (tool == Tool.INK) {
