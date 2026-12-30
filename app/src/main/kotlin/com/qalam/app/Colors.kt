@@ -189,6 +189,12 @@ fun ColorDialog(colors: MyColors, current: Color, tool: Tool?, close: () -> Unit
     val setName = colorSetName(tool)
     val mine = colors.listFor(tool)
     var picked by remember { mutableStateOf(current) }
+    var dropping by remember { mutableStateOf(false) }
+    if (dropping) {
+        // the colour taken from the screen is saved and chosen straight away
+        EyeDropper({ found -> colors.add(tool, found); choose(Color(found)); close() }) { dropping = false }
+        return
+    }
     val setup = LocalConfiguration.current
     val wide = setup.screenWidthDp > setup.screenHeightDp
 
@@ -284,6 +290,7 @@ fun ColorDialog(colors: MyColors, current: Color, tool: Tool?, close: () -> Unit
                     Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp)
                         .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(3.dp)))
                     Text(if (setName.isEmpty()) L("الألوان") else L("ألوان $setName", "$setName colours"), style = MaterialTheme.typography.titleLarge)
+                    Button(onClick = { dropping = true }, Modifier.fillMaxWidth()) { Text(L("💧 خد لون من الشاشة", "💧 Pick a colour from the screen")) }
                     if (wide) Row(Modifier.weight(1f, fill = false), Arrangement.spacedBy(20.dp)) {
                         Scrolling(Modifier.weight(1f)) { square() }
                         Scrolling(Modifier.weight(1f)) { amounts(); saved() }
