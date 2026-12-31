@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TextFonts.load(this)
-        getSharedPreferences("qalam", MODE_PRIVATE).edit().remove("penBody").remove("penTip").remove("penReach").remove("penPressure").remove("penDown").apply()
+        getSharedPreferences("qalam", MODE_PRIVATE).edit().remove("aiKey").remove("aiProvider").remove("aiModel").remove("aiExecute").remove("penBody").remove("penTip").remove("penReach").remove("penPressure").remove("penDown").apply()
         CrashLog.install(this)
         runCatching { useFastestRefreshRate() }
         val screenEvents = android.content.IntentFilter().apply {
@@ -289,7 +289,7 @@ private val barDefault = listOf(
     "LASSO" to "التحديد", "FINGER" to "الإصبع", "PEN" to "القلم", "HIGHLIGHTER" to "هايلايتر",
     "ERASER" to "ممحاة", "PICTURE" to "تصوير", "WEB" to "موقع أو تطبيق", "FLOAT" to "الدائرة برا التطبيق", "SHAPE" to "الأشكال", "KEYBOARD" to "النص", "STYLE" to "تغيير شكل الكتابة", "COLORS" to "الألوان",
     "SHEET" to "ستارة الكتابة", "BG" to "خلفية الصفحة", "SNIP" to "القص", "NAME" to "اسم الملف", "TIDY" to "PDF مرتّب", "LASER" to "ليزر",
-    "LOCK" to "قفل الزوم", "ROTATE" to "تدوير الشاشة", "AI" to "الذكاء الاصطناعي", "MORE" to "المزيد",
+    "LOCK" to "قفل الزوم", "ROTATE" to "تدوير الشاشة", "MORE" to "المزيد",
     "SETTINGS" to "الإعدادات", "MOVE" to "تحريك الشريط", "REDO" to "إعادة", "UNDO" to "تراجع",
 )
 
@@ -527,12 +527,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var arranging by remember { mutableStateOf(false) }
     var levelHighlight by remember { mutableStateOf(resumePrefs.getBoolean("levelHighlight", false)) }
     var clearingAll by remember { mutableStateOf(false) }
-    var showAi by remember { mutableStateOf(false) }
     var tidying by remember { mutableStateOf(false) }
     // kept here, not in the window, which is gone by the time the place to save has been chosen
     val tidied = remember { arrayOf<List<Tidy.Block>>(emptyList()) }
     val exportTidy = rememberExporter("application/pdf") { Tidy.write(library, notebook, tidied[0], it) }
-    var aiSettings by remember { mutableStateOf(false) }
     var wiping by remember { mutableStateOf(false) }
     // the colour each pen last wrote with, shown on its icon
     fun colorOf(t: Tool) = if (t == tool) color else toolColors[t] ?: color
@@ -818,7 +816,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                                 "ROTATE" -> ToolIcon(Icons.rotate, L("تدوير الشاشة"), onLongClick = { askPlace = place; askHide = "ROTATE" to L("تدوير الشاشة") }) {
                                     activity?.let { Turn.flip(it) }
                                 }
-                                "AI" -> ToolIcon(Icons.ai, L("الذكاء الاصطناعي"), onLongClick = { askPlace = place; askHide = "AI" to L("الذكاء الاصطناعي") }) { showAi = true }
                                 "BG" -> if (id !in off) ToolIcon(Icons.backdrop, L("خلفية الصفحة"), onLongClick = { askPlace = place; askHide = "BG" to L("خلفية الصفحة") }) { backgrounds = true }
                                 "SHEET" -> if (id !in off) ToolIcon(Icons.sheet, L("ستارة الكتابة"), sheetOn, onLongClick = { askPlace = place; askHide = "SHEET" to L("ستارة الكتابة") }) { sheetOn = !sheetOn }
                                 "SETTINGS" -> ToolIcon(Icons.settings, L("الإعدادات"), onLongClick = { askPlace = place; askHide = "SETTINGS" to L("الإعدادات") }) { showSettings = true }
@@ -1066,7 +1063,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         "HIGHLIGHTER" to L("هايلايتر"), "ERASER" to L("ممحاة"), "FINGER" to L("الكتابة بالإصبع"), "SNIP" to L("قص لصفحة جديدة"), "TIDY" to L("PDF مرتّب"), "KEYBOARD" to L("الكتابة بالكيبورد"), "NAME" to L("اسم الملف على الشريط"),
                         "LASSO" to L("تحديد"), "SHAPE" to L("أشكال"), "UNDO" to L("تراجع"), "REDO" to L("إعادة"),
                         "BG" to L("خلفية الصفحة"), "PICTURE" to L("تصوير", "Photo"), "WEB" to L("موقع أو تطبيق", "Website or app"), "FLOAT" to L("الدائرة برا التطبيق", "Circle outside"), "SHEET" to L("ستارة الكتابة"), "MOVE" to L("تحريك الشريط"), "COLORS" to L("الألوان"),
-                        "LOCK" to L("قفل الزوم"), "ROTATE" to L("تدوير الشاشة"), "AI" to L("الذكاء الاصطناعي"), "SETTINGS" to L("زر الإعدادات"),), { it !in hidden }) { id -> if (id in hidden) hidden.remove(id) else hidden.add(id) }
+                        "LOCK" to L("قفل الزوم"), "ROTATE" to L("تدوير الشاشة"), "SETTINGS" to L("زر الإعدادات"),), { it !in hidden }) { id -> if (id in hidden) hidden.remove(id) else hidden.add(id) }
                     if (!linked) {
                         SectionTitle(L("أدوات الدائرة (اضغط للإخفاء)"))
                         ToolChips(listOf(
@@ -1074,8 +1071,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                             "STYLE" to L("زر A"), "HIGHLIGHTER" to L("هايلايتر"),
                         ), { it !in dotHidden }) { id -> if (id in dotHidden) dotHidden.remove(id) else dotHidden.add(id) }
                     }
-                    SectionTitle(L("الذكاء الاصطناعي"))
-                    ActionRow(L("إعدادات الذكاء الاصطناعي"), close { aiSettings = true })
                     SectionTitle(L("التحديثات"))
                     ActionRow(L("البحث عن تحديثات (نسختك ${versionName(appContext)})", "Check for updates (your version ${versionName(appContext)})"), close { checkForUpdate(appContext) })
                     }
@@ -1092,26 +1087,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     Gesture.entries.forEach { edit.putInt("gf_" + it.name, next[it] ?: 0) }
                     edit.apply()
                 }) { gesturesOpen = false }
-                if (aiSettings) AiSettingsDialog(prefs) { aiSettings = false }
                 if (tidying) TidyDialog(library, notebook, prefs, { tidying = false }) { blocks ->
                     tidied[0] = blocks
                     tidying = false
                     exportTidy(L("${notebook.title}-مرتب.pdf", "${notebook.title}-tidy.pdf"))
                 }
-                if (showAi) AiDialog(
-                    prefs, canAll = notebook.pages.size > 1,
-                    gather = { all ->
-                        val pages = if (all) notebook.pages.take(8) else listOf(info)
-                        "" to pages.mapNotNull { p -> onWriter { thumbnail(library, notebook.id, p, if (all) 900 else 1200) }.getOrNull() }
-                    },
-                    insert = { text -> view?.insertText(Ai.wrap(text, 38), color.toArgb(), 30f) },
-                    close = { showAi = false },
-                    extra = {
-                        AiCommandBox(prefs, "night: true للوضع الليلي أو false للنهاري.") { o ->
-                            if (o.has("night")) { Ui.night = o.getBoolean("night"); prefs.edit().putBoolean("night", Ui.night).apply() }
-                        }
-                    },
-                )
                 if (clearingAll) Confirm(L("مسح كل الكتابة في كل صفحات «${notebook.title}»؟ (التراجع في كل صفحة يرجّعها)", "Clear all writing on all pages of «${notebook.title}»? (Undo on each page brings it back)"), { clearingAll = false }) {
                     wiping = true
                     val target = notebook

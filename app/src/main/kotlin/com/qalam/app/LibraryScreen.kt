@@ -644,8 +644,6 @@ private fun LibrarySettings(
     var pdfEndless by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
     var splash by remember { mutableStateOf(prefs.getBoolean("splash", true)) }
     var finger by remember { mutableStateOf(prefs.getBoolean("finger", false)) }
-    var aiSettings by remember { mutableStateOf(false) }
-    if (aiSettings) AiSettingsDialog(prefs) { aiSettings = false }
     fun keep(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
     fun keepInt(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
     @Composable
@@ -721,26 +719,6 @@ private fun LibrarySettings(
         SwitchRow(L("الكتابة بالإصبع"), finger) { finger = it; keep("finger", it) }
         SwitchRow(L("شعار البداية عند فتح التطبيق"), splash) { splash = it; keep("splash", it) }
         SwitchRow(L("شريط الكتابة بالتصميم الجديد (كبسولات عايمة)"), !Ui.classic) { Ui.classic = !it; keep("classic", !it) }
-        SectionTitle(L("الذكاء الاصطناعي"))
-        ActionRow(L("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)")) { aiSettings = true }
-        AiCommandBox(
-            prefs,
-            "look: رقم التصميم الكامل:\n" + looks.mapIndexed { i, l -> "  $i = ${l.name} (ألوانه: " + l.palettes.mapIndexed { j, c -> "$j = ${c.name}" }.joinToString("، ") + ")" }.joinToString("\n") +
-                "\ncolor: رقم مجموعة الألوان للتصميم (الجديد إن غيّرته معه).\nnight: true/false الوضع الليلي.\n" +
-                "list: true قائمة، false شبكة.\ncoverSize: 0 صغير، 1 متوسط، 2 كبير.\nsort: 0 الأحدث، 1 الاسم، 2 عدد الصفحات.\n" +
-                "showContinue: بطاقة «تابع من حيث وقفت».\nshowDetails: عدد الصفحات والمجلد.\nnewBar: true لشريط الكتابة العايم، false للكلاسيكي.",
-        ) { o ->
-            val newLook = o.optInt("look", lookAt).takeIf { it in looks.indices } ?: lookAt
-            if (newLook != lookAt) setLook(newLook)
-            o.optInt("color", -1).takeIf { it in looks[newLook].palettes.indices }?.let(setColor)
-            if (o.has("night")) { Ui.night = o.getBoolean("night"); keep("night", Ui.night) }
-            if (o.has("list")) setList(o.getBoolean("list"))
-            o.optInt("coverSize", -1).takeIf { it in 0..2 }?.let(setCoverSize)
-            o.optInt("sort", -1).takeIf { it in 0..2 }?.let(setSort)
-            if (o.has("showContinue")) setContinue(o.getBoolean("showContinue"))
-            if (o.has("showDetails")) setDetails(o.getBoolean("showDetails"))
-            if (o.has("newBar")) { Ui.classic = !o.getBoolean("newBar"); keep("classic", Ui.classic) }
-        }
         ScreenRateSection()
         SectionTitle(L("التحديثات"))
         val context = LocalContext.current.applicationContext

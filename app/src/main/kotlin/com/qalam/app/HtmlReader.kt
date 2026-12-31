@@ -219,7 +219,6 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
     val flipRight = !flipOn || prefs.getBoolean("flipR", true)
     var finger by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    var ai by remember { mutableStateOf(false) }
     var history by remember { mutableIntStateOf(0) }
     var web by remember { mutableStateOf<InkWeb?>(null) }
     DisposableEffect(Unit) { onDispose { web?.destroy() } }
@@ -262,7 +261,6 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                         }
                         Choice(L("امسح الكتابة"), false) { asking = true }
                         Choice(L("الكتابة بالإصبع"), finger) { finger = !finger }
-                        Choice(L("✦ ذكاء"), false) { ai = true }
                         Choice(L("ملء الشاشة"), false) { full = true }
                     }
                 }
@@ -304,15 +302,5 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
         }
     }
     if (picking) ColorDialog(myColors, color, colorTool, { picking = false }) { color = it; myColors.add(colorTool, it.toArgb()); picking = false }
-    if (ai) AiDialog(
-        prefs, canAll = false,
-        gather = {
-            val html = runCatching { library.htmlFile(notebook.id).readText() }.getOrDefault("")
-            val text = html.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ").replace(Regex("<[^>]+>"), " ")
-                .replace(Regex("&nbsp;"), " ").replace(Regex("\\s+"), " ").trim().take(40_000)
-            text to emptyList()
-        },
-        insert = null, close = { ai = false },
-    )
     if (asking) Confirm(L("مسح كل الكتابة فوق هذا الملف؟ (التراجع يرجّعها)"), { asking = false }) { web?.clearInk() }
 }
