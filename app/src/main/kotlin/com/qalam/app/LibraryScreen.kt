@@ -178,8 +178,10 @@ private fun AppBody() {
     LaunchedEffect(waiting) {
         if (waiting != null && open == null) Toast.makeText(context, L("افتح الدفتر اللي عايز الصورة تتحط فيه", "Open the notebook for the picture"), Toast.LENGTH_LONG).show()
     }
-    if (current == null) {
-        LibraryScreen(library) { if (loading == null) loading = it }
+    var booksOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (current == null && booksOpen) BooksScreen { booksOpen = false }
+    else if (current == null) {
+        LibraryScreen(library, { booksOpen = true }) { if (loading == null) loading = it }
         if (loading != null) Box(
             Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)).clickable(enabled = true) {},
             Alignment.Center,
@@ -274,7 +276,7 @@ private fun openFile(
 }
 
 @Composable
-private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
+private fun LibraryScreen(library: Library, onBooks: () -> Unit, onOpen: (Notebook) -> Unit) {
     val context = LocalContext.current.applicationContext
     var version by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
@@ -375,6 +377,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                                 color = palette.ink.copy(alpha = 0.75f), fontFamily = look.font,
                             )
                         }
+                        Button(onClick = onBooks, Modifier.padding(end = 8.dp)) { Text(L("كتبي", "Books")) }
                         FilledTonalButton(onClick = { importPdf.launch(fileTypes) }, Modifier.padding(end = 8.dp)) { Text(L("إضافة ملف")) }
                         Box(
                             Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)

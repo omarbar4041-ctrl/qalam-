@@ -1,0 +1,160 @@
+package com.qalam.app.core
+
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/** A heading with its level, and the text under it. */
+data class Section(val title: String, val level: Int, val text: String)
+
+/** Books as open files: Markdown, plain text, JSON, Word and EPUB. */
+object BookFiles {
+    fun sections(books: Books, work: Work, from: String = work.root.id): List<Section> =
+        work.tree(from).map { (n, depth) -> Section(n.title, depth + 1, books.text(work.id, n.id)) }
+
+    fun markdown(sections: List<Section>): String = buildString {
+        for (s in sections) {
+            append("#".repeat(s.level.coerceAtMost(6))).append(' ').append(s.title).append("\n\n")
+            if (s.text.isNotBlank()) append(s.text.trimEnd()).append("\n\n")
+        }
+    }
+
+    fun plain(sections: List<Section>): String = sections.joinToString("\n\n") { (it.title + "\n\n" + it.text).trimEnd() } + "\n"
+
+    fun json(books: Books, work: Work): String {
+        fun q(s: String) = buildString {
+            append('"')
+            for (c in s) when (c) {
+                '"' -> append("\\\""); '\\' -> append("\\\\"); '\n' -> append("\\n"); '\r' -> append("\\r"); '\t' -> append("\\t")
+                else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
+            }
+            append('"')
+        }
+        return work.tree().joinToString(",\n", "{\"format\":\"qalam-book\",\"version\":1,\"nodes\":[\n", "\n]}\n") { (n, _) ->
+            "{\"id\":${q(n.id)},\"parent\":${q(n.parent)},\"kind\":${q(n.kind.name)},\"title\":${q(n.title)},\"status\":${q(n.status.name)}," +
+                "\"tags\":${q(n.tags)},\"summary\":${q(n.summary)},\"goal\":${n.goal},\"text\":${q(books.text(work.id, n.id))}}"
+        }
+    }
+
+    private fun escape(s: String) = buildString {
+        for (c in s) when {
+            c == '&' -> append("&amp;"); c == '<' -> append("&lt;"); c == '>' -> append("&gt;"); c == '"' -> append("&quot;")
+            c < ' ' && c != '\t' && c != '\n' && c != '\r' -> {}
+            else -> append(c)
+        }
+    }
+
+    private val arabic = Regex("[\\u0600-\\u06FF]")
+    private fun rtl(s: String) = arabic.containsMatchIn(s)
+
+    private fun ZipOutputStream.put(name: String, content: String) {
+        putNextEntry(ZipEntry(name)); write(content.toByteArray()); closeEntry()
+    }
+
+    fun docx(sections: List<Section>, out: OutputStream) {
+        fun p(text: String, heading: Int = 0): String {
+            val pr = (if (heading > 0) "<w:pStyle w:val=\"Heading$heading\"/>" else "") + (if (rtl(text)) "<w:bidi/>" else "")
+            return "<w:p><w:pPr>$pr</w:pPr><w:r>" + (if (rtl(text)) "<w:rPr><w:rtl/></w:rPr>" else "") +
+                "<w:t xml:space=\"preserve\">${escape(text)}</w:t></w:r></w:p>"
+        }
+        val body = buildString {
+            for (s in sections) {
+                append(p(s.title, s.level.coerceAtMost(3)))
+                if (s.text.isNotEmpty()) s.text.lines().forEach { append(p(it)) }
+            }
+        }
+        val w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""
+        ZipOutputStream(out).use { zip ->
+            zip.put("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/></Types>")
+            zip.put("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>")
+            zip.put("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>")
+            val styles = (1..3).joinToString("") {
+                "<w:style w:type=\"paragraph\" w:styleId=\"Heading$it\"><w:name w:val=\"heading $it\"/><w:pPr><w:outlineLvl w:val=\"${it - 1}\"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val=\"${44 - it * 6}\"/><w:szCs w:val=\"${44 - it * 6}\"/></w:rPr></w:style>"
+            }
+            zip.put("word/styles.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:styles $w>$styles</w:styles>")
+            zip.put("word/document.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document $w><w:body>$body</w:body></w:document>")
+        }
+    }
+
+    /** A title page, a table of contents, and one file for each section. */
+    fun epub(title: String, sections: List<Section>, id: String, out: OutputStream) {
+        val dir = if (rtl(title + sections.joinToString { it.title })) "rtl" else "ltr"
+        val lang = if (dir == "rtl") "ar" else "en"
+        fun page(head: String, body: String) = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" xml:lang=\"$lang\" dir=\"$dir\"><head><title>${escape(head)}</title></head><body>$body</body></html>"
+        ZipOutputStream(out).use { zip ->
+            // the type must come first and uncompressed
+            val type = "application/epub+zip".toByteArray()
+            zip.putNextEntry(ZipEntry("mimetype").apply {
+                method = ZipEntry.STORED; size = type.size.toLong(); compressedSize = size
+                crc = CRC32().apply { update(type) }.value
+            })
+            zip.write(type); zip.closeEntry()
+            zip.put("META-INF/container.xml", "<?xml version=\"1.0\"?><container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"book.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>")
+            zip.put("title.xhtml", page(title, "<h1>${escape(title)}</h1>"))
+            sections.forEachIndexed { i, s ->
+                val text = s.text.lines().joinToString("") { if (it.isBlank()) "" else "<p dir=\"auto\">${escape(it)}</p>" }
+                val h = s.level.coerceIn(1, 6)
+                zip.put("s$i.xhtml", page(s.title, "<h$h>${escape(s.title)}</h$h>$text"))
+            }
+            val links = sections.indices.joinToString("") { "<li><a href=\"s$it.xhtml\">${escape(sections[it].title)}</a></li>" }
+            zip.put("nav.xhtml", page(title, "<nav epub:type=\"toc\"><ol>$links</ol></nav>"))
+            val items = sections.indices.joinToString("") { "<item id=\"s$it\" href=\"s$it.xhtml\" media-type=\"application/xhtml+xml\"/>" }
+            val spine = sections.indices.joinToString("") { "<itemref idref=\"s$it\"/>" }
+            zip.put("book.opf", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">urn:qalam:$id</dc:identifier><dc:title>${escape(title)}</dc:title><dc:language>$lang</dc:language><meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta></metadata><manifest><item id=\"title\" href=\"title.xhtml\" media-type=\"application/xhtml+xml\"/><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>$items</manifest><spine page-progression-direction=\"$dir\"><itemref idref=\"title\"/><itemref idref=\"nav\"/>$spine</spine></package>")
+        }
+    }
+
+    /** The paragraphs of a Word file as Markdown; headings keep their level. */
+    fun readDocx(input: InputStream): String {
+        ZipInputStream(input).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.name != "word/document.xml") continue
+                val xml = String(zip.readBytes(), Charsets.UTF_8)
+                val parts = Regex("<w:t(?:\\s[^>]*)?>([^<]*)</w:t>|<w:tab/>|<w:br/>")
+                return Regex("<w:p[ >].*?</w:p>|<w:p/>", RegexOption.DOT_MATCHES_ALL).findAll(xml).joinToString("\n") { p ->
+                    val level = Regex("<w:pStyle w:val=\"[Hh]eading ?([1-6])\"").find(p.value)?.groupValues?.get(1)?.toInt() ?: 0
+                    val text = parts.findAll(p.value).joinToString("") {
+                        when (it.value) { "<w:tab/>" -> "\t"; "<w:br/>" -> "\n"; else -> unescape(it.groupValues[1]) }
+                    }
+                    if (level > 0) "#".repeat(level) + " " + text else text
+                }
+            }
+        }
+        error("Not a Word file")
+    }
+
+    private fun unescape(s: String) = Regex("&(#x?[0-9a-fA-F]+|amp|lt|gt|quot|apos);").replace(s) {
+        when (val e = it.groupValues[1]) {
+            "amp" -> "&"; "lt" -> "<"; "gt" -> ">"; "quot" -> "\""; "apos" -> "'"
+            else -> String(Character.toChars(if (e.startsWith("#x")) e.drop(2).toInt(16) else e.drop(1).toInt()))
+        }
+    }
+
+    /**
+     * Turns Markdown into a new book: each "#" or "##" heading starts a chapter.
+     * Nothing is dropped: text before the first heading becomes its own chapter.
+     */
+    fun import(books: Books, title: String, markdown: String): Work {
+        var work = books.create(NodeKind.BOOK, title)
+        val heading = Regex("^#{1,2}\\s+(.+)$")
+        var name = ""
+        val body = StringBuilder()
+        fun flush() {
+            if (name.isEmpty() && body.isBlank()) return
+            val (next, node) = books.add(work, work.id, NodeKind.CHAPTER, name.ifEmpty { title })
+            work = next
+            books.write(work.id, node.id, body.toString().trim('\n'))
+            body.setLength(0)
+        }
+        for (line in markdown.removePrefix("\uFEFF").replace("\r\n", "\n").lines()) {
+            val h = heading.find(line)
+            if (h != null) { flush(); name = h.groupValues[1].trim() } else body.append(line).append('\n')
+        }
+        flush()
+        return work
+    }
+}
