@@ -222,11 +222,26 @@ class MainActivity : ComponentActivity() {
 object Incoming {
     var pdf by mutableStateOf<Uri?>(null)
 
+    /** A Word file or a text waiting to become a book: a file, or words shared directly. */
+    var book by mutableStateOf<Any?>(null)
+
+    /** The book just received, to be shown when the books are on screen. */
+    var work by mutableStateOf<String?>(null)
+
     @Suppress("DEPRECATION")
     fun take(intent: Intent) {
         // a picture shared to قلم (from CamScanner, the gallery...) goes onto the open page
         if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
             Pictures.pending = intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri ?: return
+            return
+        }
+        val type = intent.type.orEmpty()
+        if ((type.startsWith("text/") && type != "text/html") || type.endsWith("wordprocessingml.document") || type == "application/epub+zip") {
+            book = when (intent.action) {
+                Intent.ACTION_VIEW -> intent.data
+                Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                else -> null
+            } ?: return
             return
         }
         pdf = when (intent.action) {

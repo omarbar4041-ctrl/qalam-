@@ -179,6 +179,27 @@ private fun AppBody() {
         if (waiting != null && open == null) Toast.makeText(context, L("افتح الدفتر اللي عايز الصورة تتحط فيه", "Open the notebook for the picture"), Toast.LENGTH_LONG).show()
     }
     var booksOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val arriving = Incoming.book
+    LaunchedEffect(arriving) {
+        val source = arriving ?: return@LaunchedEffect
+        val app = context.applicationContext
+        // on the writing thread and outside this effect's lifetime, so it is never cut off half way
+        io.execute {
+            val result = runCatching {
+                val books = Books(File(app.filesDir, "books"))
+                if (source is Uri) importBook(app, books, source)
+                else BookFiles.import(books, L("نص مشارك", "Shared text"), source as String)
+            }
+            app.mainExecutor.execute {
+                Incoming.book = null
+                result.onSuccess {
+                    Incoming.work = it.id
+                    if (open == null) booksOpen = true
+                    Toast.makeText(app, L("اتضاف في «كتبي»", "Added to Books"), Toast.LENGTH_LONG).show()
+                }.onFailure { Toast.makeText(app, L("تعذر الاستيراد: ${it.message}", "Import failed: ${it.message}"), Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
     if (current == null && booksOpen) BooksScreen { booksOpen = false }
     else if (current == null) {
         LibraryScreen(library, { booksOpen = true }) { if (loading == null) loading = it }

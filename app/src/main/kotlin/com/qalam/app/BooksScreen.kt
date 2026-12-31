@@ -69,32 +69,22 @@ fun BooksScreen(close: () -> Unit) {
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         io.execute {
-            val result = runCatching {
-                var name = ""
-                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { if (it.moveToFirst()) name = it.getString(0) }
-                val extension = name.substringAfterLast('.', "").lowercase()
-                require(extension in listOf("md", "markdown", "txt", "docx", "epub", "json")) { L("المتاح: MD و TXT و DOCX و EPUB و JSON", "Supported: MD, TXT, DOCX, EPUB and JSON") }
-                val text = context.contentResolver.openInputStream(uri)!!.use {
-                    when (extension) {
-                        "docx" -> BookFiles.readDocx(it)
-                        "epub" -> BookFiles.readEpub(it)
-                        else -> it.reader().readText()
-                    }
-                }
-                if (extension == "json") BookFiles.importJson(books, text)
-                else BookFiles.import(books, name.substringBeforeLast('.').ifBlank { L("كتاب", "Book") }, text)
-            }
+            val result = runCatching { importBook(context, books, uri) }
             context.mainExecutor.execute {
                 result.onSuccess { workId = it.id; version++ }.onFailure { toast(context, L("تعذر الاستيراد: ${it.message}", "Import failed: ${it.message}")) }
             }
         }
     }
 
+    val received = Incoming.work
+    LaunchedEffect(received) {
+        if (received != null) { if (writing == null) workId = received; version++; Incoming.work = null }
+    }
+
     val work = remember(workId, version, writing) { workId?.let { runCatching { books.read(it) }.getOrNull() } }
     val node = writing?.let { work?.node(it) }
     if (work != null && node != null) {
-        key(node.id) { WritingScreen(books, work.id, node.id) { writing = null; version++ } }
+        key(node.id) { WritingScreen(books, work.id, node.id, { writing = it }) { writing = null; version++ } }
         return
     }
     BackHandler { if (workId != null) workId = null else close() }
@@ -221,6 +211,7 @@ private fun ColumnScope.WorkView(books: Books, work: Work, changed: () -> Unit, 
         OutlinedButton({ panel = "export" }) { Text(L("تصدير")) }
         OutlinedButton({ sharing = work.root }) { Text(L("مشاركة", "Share")) }
         OutlinedButton({ pickCover.launch(arrayOf("image/*")) }) { Text(if (cover == null) L("غلاف", "Cover") else L("تغيير الغلاف", "Change cover")) }
+        OutlinedButton({ panel = "timeline" }) { Text(L("الخط الزمني", "Timeline")) }
         OutlinedButton({ panel = "radar" }) { Text(L("رادار الاتساق", "Consistency radar")) }
         OutlinedButton({ panel = "rhythm" }) { Text(L("خريطة الإيقاع", "Rhythm map")) }
         OutlinedButton({ editing = work.root }) { Text(L("بيانات", "Details")) }
@@ -348,6 +339,7 @@ private fun ColumnScope.WorkView(books: Books, work: Work, changed: () -> Unit, 
             send("Markdown", "md", "text/markdown") { it.write(BookFiles.markdown(parts()).toByteArray()) }
         }
     }
+    if (panel == "timeline") Timeline(books, work) { panel = "" }
     if (panel == "radar") Info(L("رادار الاتساق", "Consistency radar"), { panel = "" }) {
         val found = remember { Words.radar(work.tree().map { it.first.title to books.text(work.id, it.first.id) }).take(100) }
         Text(L("كلمات مكتوبة بأكتر من شكل. راجعها بنفسك، مفيش حاجة بتتغير لوحدها.", "Words written in more than one way. Nothing is changed for you."))
@@ -384,4 +376,28 @@ private fun saveCover(context: Context, books: Books, work: String, uri: Uri) {
     val bytes = java.io.ByteArrayOutputStream()
     picture.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bytes)
     books.setCover(work, bytes.toByteArray())
+}
+
+/** Makes a new book from a file; the kind is told by its name, or else by the type the sender gives. */
+internal fun importBook(context: Context, books: Books, uri: Uri): Work {
+    var name = ""
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) name = it.getString(0).orEmpty() }
+    val known = listOf("md", "markdown", "txt", "docx", "epub", "json")
+    val type = context.contentResolver.getType(uri).orEmpty()
+    val extension = name.substringAfterLast('.', "").lowercase().takeIf { it in known } ?: when {
+        type.endsWith("wordprocessingml.document") -> "docx"
+        type == "application/epub+zip" -> "epub"
+        type.startsWith("text/") -> "txt"
+        else -> error(L("المتاح: MD و TXT و DOCX و EPUB و JSON", "Supported: MD, TXT, DOCX, EPUB and JSON"))
+    }
+    val text = context.contentResolver.openInputStream(uri)!!.use {
+        when (extension) {
+            "docx" -> BookFiles.readDocx(it)
+            "epub" -> BookFiles.readEpub(it)
+            else -> it.reader().readText()
+        }
+    }
+    return if (extension == "json") BookFiles.importJson(books, text)
+    else BookFiles.import(books, name.substringBeforeLast('.').ifBlank { L("كتاب", "Book") }, text)
 }

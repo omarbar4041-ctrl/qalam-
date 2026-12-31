@@ -44,6 +44,13 @@ object Words {
             .sortedByDescending { it.forms.values.sum() }
     }
 
+    private val link = Regex("\\[\\[([^\\[\\]\n]{1,200})]]")
+
+    /** The titles written as [[title]] in the text. */
+    fun links(text: String): List<String> = link.findAll(text).map { it.groupValues[1].trim() }.distinct().toList()
+
+    fun withoutLinkMarks(text: String): String = link.replace(text) { it.groupValues[1] }
+
     private val sentenceEnd = Regex("[.!?؟…\\n]+")
     private val spoken = Regex("^\\s*([-–—]|[\"«“]|[^:：\\n]{1,30}:\\s*[\"«“])")
 

@@ -104,4 +104,16 @@ class BooksTest {
         BookFiles.epub("t", listOf(Section("s", 1, "- a\n- b\n| c |")), "i", out, byteArrayOf(1))
         assertTrue("<ul>" !in BookFiles.readEpub(ByteArrayInputStream(out.toByteArray())))
     }
+
+    @Test fun linksTimelineAndCoverAreKept() {
+        assertEquals(listOf("سارة", "b c"), Words.links("قابل [[سارة]] و[[ b c ]] ثم [[سارة]] [x]"))
+        assertEquals(Block.Para("قابل سارة"), Blocks.parse("قابل [[سارة]]").single())
+        val books = Books(temp())
+        val work = BookFiles.import(books, "b", "# a\n1")
+        books.setEvents(work.id, listOf(Event("سنة ١", "حدث", work.tree()[1].first.id)))
+        books.setCover(work.id, byteArrayOf(1, 2, 3))
+        val copy = BookFiles.importJson(books, BookFiles.json(books, work))
+        assertEquals(copy.tree()[1].first.id, books.events(copy.id).single().node)
+        assertEquals(3, books.cover(copy.id)!!.length().toInt())
+    }
 }

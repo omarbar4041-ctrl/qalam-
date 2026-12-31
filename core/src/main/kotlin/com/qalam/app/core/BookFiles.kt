@@ -33,7 +33,9 @@ object BookFiles {
             }
             append('"')
         }
-        return work.tree().joinToString(",\n", "{\"format\":\"qalam-book\",\"version\":1,\"nodes\":[\n", "\n]}\n") { (n, _) ->
+        val events = books.events(work.id).joinToString(",") { "{\"time\":${q(it.time)},\"what\":${q(it.what)},\"node\":${q(it.node)}}" }
+        val cover = books.cover(work.id)?.let { java.util.Base64.getEncoder().encodeToString(it.readBytes()) }.orEmpty()
+        return work.tree().joinToString(",\n", "{\"format\":\"qalam-book\",\"version\":1,\"timeline\":[$events],\"cover\":\"$cover\",\"nodes\":[\n", "\n]}\n") { (n, _) ->
             "{\"id\":${q(n.id)},\"parent\":${q(n.parent)},\"kind\":${q(n.kind.name)},\"title\":${q(n.title)},\"status\":${q(n.status.name)}," +
                 "\"tags\":${q(n.tags)},\"summary\":${q(n.summary)},\"goal\":${n.goal},\"text\":${q(books.text(work.id, n.id))}," +
                 "\"comments\":[" + books.comments(work.id, n.id).joinToString(",") { "{\"at\":${it.at},\"quote\":${q(it.quote)},\"note\":${q(it.note)}}" } + "]}"
@@ -221,6 +223,10 @@ object BookFiles {
                 .map { Comment((it["at"] as Number).toInt(), it["quote"] as String, it["note"] as String) }
             if (comments.isNotEmpty()) books.setComments(work.id, id, comments)
         }
+        val events = (top["timeline"] as? List<*>).orEmpty().map { it as Map<*, *> }
+            .map { Event(it["time"] as String, it["what"] as String, ids[it["node"]].orEmpty()) }
+        if (events.isNotEmpty()) books.setEvents(work.id, events)
+        (top["cover"] as? String)?.takeIf { it.isNotEmpty() }?.let { books.setCover(work.id, java.util.Base64.getDecoder().decode(it)) }
         // the index is written last, so a half-read file never shows as a book
         books.save(work)
         return work

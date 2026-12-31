@@ -33,6 +33,9 @@ data class Comment(val at: Int, val quote: String, val note: String) {
     }
 }
 
+/** Something that happens in the story. [time] is written any way the writer likes; the order is theirs. */
+data class Event(val time: String, val what: String, val node: String = "")
+
 /** A series, a book standing alone, or a single note: everything under one root. */
 data class Work(val id: String, val nodes: List<Node>) {
     val root get() = nodes.first { it.parent.isEmpty() }
@@ -121,6 +124,21 @@ class Books(private val dir: File) {
             for (c in comments) { out.writeInt(c.at); out.writeUTF(c.quote.take(2000)); out.writeUTF(c.note.take(5000)) }
         }
         atomic(File(home(work), "$node.notes"), bytes.toByteArray())
+    }
+
+    fun events(work: String): List<Event> {
+        val file = File(home(work), "timeline")
+        if (!file.isFile) return emptyList()
+        return DataInputStream(file.inputStream().buffered()).use { i -> List(i.readInt()) { Event(i.readUTF(), i.readUTF(), i.readUTF()) } }
+    }
+
+    fun setEvents(work: String, events: List<Event>) {
+        val bytes = java.io.ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeInt(events.size)
+            for (e in events) { out.writeUTF(e.time.take(200)); out.writeUTF(e.what.take(5000)); out.writeUTF(e.node) }
+        }
+        atomic(File(home(work), "timeline"), bytes.toByteArray())
     }
 
     fun cover(work: String): File? = File(home(work), "cover.jpg").takeIf { it.isFile }

@@ -24,7 +24,8 @@ object Blocks {
         val lines = text.lines()
         var i = 0
         while (i < lines.size) {
-            val line = lines[i]
+            // the marks of a link are for the writer; a reader sees only the words
+            val line = Words.withoutLinkMarks(lines[i])
             val t = line.trim()
             if (t.startsWith("```")) {
                 val code = ArrayList<String>()
@@ -34,7 +35,7 @@ object Blocks {
             } else if (t.length > 1 && t.startsWith("|") && t.endsWith("|")) {
                 val rows = ArrayList<List<String>>()
                 while (i < lines.size && lines[i].trim().let { it.length > 1 && it.startsWith("|") && it.endsWith("|") }) {
-                    val cells = lines[i++].trim().drop(1).dropLast(1).split('|').map { it.trim() }
+                    val cells = Words.withoutLinkMarks(lines[i++]).trim().drop(1).dropLast(1).split('|').map { it.trim() }
                     if (!cells.all { rule.matches(it) }) rows.add(cells)
                 }
                 if (rows.isNotEmpty()) out.add(Block.Table(rows))

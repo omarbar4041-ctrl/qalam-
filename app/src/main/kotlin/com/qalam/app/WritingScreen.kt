@@ -62,7 +62,7 @@ private val commands get() = listOf(
 )
 
 @Composable
-fun WritingScreen(books: Books, work: String, node: String, close: () -> Unit) {
+fun WritingScreen(books: Books, work: String, node: String, open: (String) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("qalam", Context.MODE_PRIVATE) }
     var size by remember { mutableIntStateOf(prefs.getInt("textSize", 20)) }
@@ -75,6 +75,7 @@ fun WritingScreen(books: Books, work: String, node: String, close: () -> Unit) {
     var settings by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
     var speaking by remember { mutableStateOf(false) }
+    var linking by remember { mutableStateOf(false) }
     val title = remember { books.read(work).node(node)?.title.orEmpty() }
     val initial = remember { books.text(work, node) }
     val page = remember { TypingField(context) }
@@ -191,6 +192,7 @@ fun WritingScreen(books: Books, work: String, node: String, close: () -> Unit) {
                 TextButton({ slash = true }) { Text(L("/ أوامر", "/ Insert")) }
                 TextButton({ addComment() }) { Text(L("علّق على المحدد", "Comment")) }
                 TextButton({ commentList = true }) { Text(L("التعليقات", "Comments") + " (${comments.size})") }
+                TextButton({ save(); linking = true }) { Text(L("الروابط", "Links")) }
                 TextButton({ save(); history = true }) { Text(L("النسخ السابقة", "History")) }
                 TextButton(::speak) { Text(if (speaking) L("إيقاف القراءة", "Stop reading") else L("اقرأ لي", "Read aloud")) }
                 TextButton({ focus = true }) { Text(L("تركيز", "Focus")) }
@@ -303,6 +305,11 @@ fun WritingScreen(books: Books, work: String, node: String, close: () -> Unit) {
         },
         confirmButton = { TextButton({ commentList = false }) { Text(L("إغلاق", "Close")) } },
     )
+    if (linking) Links(books, work, node, page.text.toString(), { linking = false }, { title -> linking = false; put("[[$title]]") }) { target ->
+        linking = false
+        save()
+        if (!failed) open(target)
+    }
     if (slash) {
         fun typedSlash() {
             val at = page.selectionStart
@@ -382,5 +389,36 @@ private fun History(books: Books, work: String, node: String, current: () -> Str
         },
         confirmButton = { chosen?.let { old -> Button({ restore(old) }) { Text(L("ارجع للنسخة دي", "Restore this")) } } },
         dismissButton = { TextButton({ if (chosen != null) chosen = null else close() }) { Text(L("رجوع", "Back")) } },
+    )
+}
+
+/** Where this text points, what points back to it, and a way to add a new link. */
+@Composable
+private fun Links(books: Books, work: String, node: String, text: String, close: () -> Unit, add: (String) -> Unit, open: (String) -> Unit) {
+    val all = remember { books.read(work).tree().map { it.first }.filter { it.kind != NodeKind.SERIES } }
+    val own = remember { all.firstOrNull { it.id == node }?.title.orEmpty() }
+    val out = remember { Words.links(text).map { title -> title to all.firstOrNull { Words.key(it.title) == Words.key(title) } } }
+    val back = remember { all.filter { n -> n.id != node && Words.links(books.text(work, n.id)).any { Words.key(it) == Words.key(own) } } }
+    var adding by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(if (adding) L("رابط لـ", "Link to") else L("الروابط", "Links")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (adding) all.filter { it.id != node }.forEach { n -> TextButton({ add(n.title) }) { Text(n.title) } }
+                else {
+                    Text(L("بيشاور على:", "Points to:"))
+                    if (out.isEmpty()) Text("—")
+                    out.forEach { (title, target) ->
+                        TextButton({ target?.let { open(it.id) } }, enabled = target != null) { Text(if (target == null) "$title " + L("(مش موجود)", "(not found)") else title) }
+                    }
+                    Text(L("اللي بيشاور عليه:", "Pointed to by:"))
+                    if (back.isEmpty()) Text("—")
+                    back.forEach { n -> TextButton({ open(n.id) }) { Text(n.title) } }
+                }
+            }
+        },
+        confirmButton = { if (!adding) Button({ adding = true }) { Text(L("رابط جديد", "New link")) } },
+        dismissButton = { TextButton(close) { Text(L("إغلاق", "Close")) } },
     )
 }
