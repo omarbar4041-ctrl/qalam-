@@ -56,15 +56,36 @@ object BookFiles {
     }
 
     fun docx(sections: List<Section>, out: OutputStream) {
-        fun p(text: String, heading: Int = 0): String {
-            val pr = (if (heading > 0) "<w:pStyle w:val=\"Heading$heading\"/>" else "") + (if (rtl(text)) "<w:bidi/>" else "")
+        fun p(text: String, heading: Int = 0, indent: Boolean = false, centre: Boolean = false): String {
+            val pr = (if (heading > 0) "<w:pStyle w:val=\"Heading$heading\"/>" else "") + (if (rtl(text)) "<w:bidi/>" else "") +
+                (if (indent) "<w:ind w:start=\"720\"/>" else "") + (if (centre) "<w:jc w:val=\"center\"/>" else "")
             return "<w:p><w:pPr>$pr</w:pPr><w:r>" + (if (rtl(text)) "<w:rPr><w:rtl/></w:rPr>" else "") +
                 "<w:t xml:space=\"preserve\">${escape(text)}</w:t></w:r></w:p>"
+        }
+        fun table(rows: List<List<String>>): String {
+            val border = listOf("top", "left", "bottom", "right", "insideH", "insideV").joinToString("") { "<w:$it w:val=\"single\" w:sz=\"4\"/>" }
+            val columns = rows.maxOf { it.size }
+            val grid = "<w:gridCol w:w=\"${9000 / columns}\"/>".repeat(columns)
+            val right = if (rows.any { r -> r.any(::rtl) }) "<w:bidiVisual/>" else ""
+            val body = rows.joinToString("") { row ->
+                "<w:tr>" + (0 until columns).joinToString("") { "<w:tc>" + p(row.getOrElse(it) { "" }) + "</w:tc>" } + "</w:tr>"
+            }
+            return "<w:tbl><w:tblPr>$right<w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblBorders>$border</w:tblBorders></w:tblPr><w:tblGrid>$grid</w:tblGrid>$body</w:tbl><w:p/>"
+        }
+        fun block(b: Block) = when (b) {
+            is Block.Para -> p(b.text)
+            is Block.Heading -> p(b.text, b.level.coerceAtMost(3))
+            is Block.Quote -> p(b.text, indent = true)
+            is Block.Bullet -> p("• " + b.text, indent = true)
+            is Block.Code -> b.text.lines().joinToString("") { p(it, indent = true) }
+            is Block.Table -> table(b.rows)
+            is Block.Footnote -> p("[${b.mark}] ${b.text}")
+            Block.Break -> p("* * *", centre = true)
         }
         val body = buildString {
             for (s in sections) {
                 append(p(s.title, s.level.coerceAtMost(3)))
-                if (s.text.isNotEmpty()) s.text.lines().forEach { append(p(it)) }
+                Blocks.parse(s.text).forEach { append(block(it)) }
             }
         }
         val w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""
@@ -80,8 +101,26 @@ object BookFiles {
         }
     }
 
+    private fun html(blocks: List<Block>): String = buildString {
+        var list = false
+        for (b in blocks) {
+            if (b is Block.Bullet != list) { append(if (list) "</ul>" else "<ul>"); list = !list }
+            when (b) {
+                is Block.Para -> append("<p dir=\"auto\">${escape(b.text)}</p>")
+                is Block.Heading -> append("<h${b.level} dir=\"auto\">${escape(b.text)}</h${b.level}>")
+                is Block.Quote -> append("<blockquote><p dir=\"auto\">${escape(b.text)}</p></blockquote>")
+                is Block.Bullet -> append("<li dir=\"auto\">${escape(b.text)}</li>")
+                is Block.Code -> append("<pre>${escape(b.text)}</pre>")
+                is Block.Table -> append("<table border=\"1\">" + b.rows.joinToString("") { r -> "<tr>" + r.joinToString("") { "<td dir=\"auto\">${escape(it)}</td>" } + "</tr>" } + "</table>")
+                is Block.Footnote -> append("<p dir=\"auto\"><small>[${escape(b.mark)}] ${escape(b.text)}</small></p>")
+                Block.Break -> append("<p>* * *</p>")
+            }
+        }
+        if (list) append("</ul>")
+    }
+
     /** A title page, a table of contents, and one file for each section. */
-    fun epub(title: String, sections: List<Section>, id: String, out: OutputStream) {
+    fun epub(title: String, sections: List<Section>, id: String, out: OutputStream, cover: ByteArray? = null) {
         val dir = if (rtl(title + sections.joinToString { it.title })) "rtl" else "ltr"
         val lang = if (dir == "rtl") "ar" else "en"
         fun page(head: String, body: String) = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" xml:lang=\"$lang\" dir=\"$dir\"><head><title>${escape(head)}</title></head><body>$body</body></html>"
@@ -94,15 +133,18 @@ object BookFiles {
             })
             zip.write(type); zip.closeEntry()
             zip.put("META-INF/container.xml", "<?xml version=\"1.0\"?><container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"book.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>")
-            zip.put("title.xhtml", page(title, "<h1>${escape(title)}</h1>"))
+            if (cover != null) { zip.putNextEntry(ZipEntry("cover.jpg")); zip.write(cover); zip.closeEntry() }
+            val picture = if (cover == null) "" else "<div><img src=\"cover.jpg\" alt=\"\" style=\"max-width:100%\"/></div>"
+            zip.put("title.xhtml", page(title, "$picture<h1>${escape(title)}</h1>"))
             sections.forEachIndexed { i, s ->
-                val text = s.text.lines().joinToString("") { if (it.isBlank()) "" else "<p dir=\"auto\">${escape(it)}</p>" }
+                val text = html(Blocks.parse(s.text))
                 val h = s.level.coerceIn(1, 6)
                 zip.put("s$i.xhtml", page(s.title, "<h$h>${escape(s.title)}</h$h>$text"))
             }
             val links = sections.indices.joinToString("") { "<li><a href=\"s$it.xhtml\">${escape(sections[it].title)}</a></li>" }
             zip.put("nav.xhtml", page(title, "<nav epub:type=\"toc\"><ol>$links</ol></nav>"))
-            val items = sections.indices.joinToString("") { "<item id=\"s$it\" href=\"s$it.xhtml\" media-type=\"application/xhtml+xml\"/>" }
+            val image = if (cover == null) "" else "<item id=\"cover\" href=\"cover.jpg\" media-type=\"image/jpeg\" properties=\"cover-image\"/>"
+            val items = image + sections.indices.joinToString("") { "<item id=\"s$it\" href=\"s$it.xhtml\" media-type=\"application/xhtml+xml\"/>" }
             val spine = sections.indices.joinToString("") { "<itemref idref=\"s$it\"/>" }
             zip.put("book.opf", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">urn:qalam:$id</dc:identifier><dc:title>${escape(title)}</dc:title><dc:language>$lang</dc:language><meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta></metadata><manifest><item id=\"title\" href=\"title.xhtml\" media-type=\"application/xhtml+xml\"/><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>$items</manifest><spine page-progression-direction=\"$dir\"><itemref idref=\"title\"/><itemref idref=\"nav\"/>$spine</spine></package>")
         }
@@ -208,7 +250,7 @@ object BookFiles {
             var body = html.substringAfter("<body").substringAfter('>').substringBeforeLast("</body>")
             body = body.replace(Regex("\\s+"), " ")
             body = body.replace(Regex("(?i)<h([1-6])[^>]*>")) { "\n" + "#".repeat(it.groupValues[1].toInt()) + " " }
-            body = body.replace(Regex("(?i)</(p|div|h[1-6]|li|tr|blockquote)>|<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "")
+            body = body.replace(Regex("(?i)</(p|div|h[1-6]|li|tr|blockquote|pre|table)>|<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "")
             body.replace("&nbsp;", " ").lines().map { unescape(it.trim()) }.filter { it.isNotEmpty() }.forEach { out.append(it).append('\n') }
         }
         require(out.isNotBlank()) { "No text in this EPUB" }

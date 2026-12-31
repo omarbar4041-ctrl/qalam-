@@ -93,4 +93,15 @@ class BooksTest {
         work = books.moveTo(work, c[2].id, c[0].id)
         assertEquals(listOf("c", "a", "b"), books.read(work.id).children(work.root.id).map { it.title })
     }
+
+    @Test fun marksBecomeBlocks() {
+        val b = Blocks.parse("## ع\n- أ\n|  x | y |\n|---|---|\n| 1 | 2 |\n[^1]: هامش\n```\n# ك\n```\n* * *\n|")
+        assertEquals(Block.Table(listOf(listOf("x", "y"), listOf("1", "2"))), b[2])
+        assertEquals(Block.Code("# ك"), b[3])
+        assertEquals(Block.Para("|"), b[5])
+        assertEquals(Block.Footnote("1", "هامش"), b.last())
+        val out = ByteArrayOutputStream()
+        BookFiles.epub("t", listOf(Section("s", 1, "- a\n- b\n| c |")), "i", out, byteArrayOf(1))
+        assertTrue("<ul>" !in BookFiles.readEpub(ByteArrayInputStream(out.toByteArray())))
+    }
 }

@@ -1048,6 +1048,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     })
                     SectionTitle(L("التصدير"))
                     ActionRow(L("PDF للدفتر كله"), close { exportPdf("${notebook.title}.pdf") })
+                    ActionRow(L("مشاركة الدفتر PDF", "Share the notebook as PDF"), close {
+                        val shared = notebook
+                        shareFile(appContext, shared.title, "pdf", "application/pdf") { Pdf.export(library, shared, it) }
+                    })
                     ActionRow(L("PDF من صفحة لصفحة"), close { showRange = true })
                     ActionRow(L("الصفحة صورة"), close { exportPng("${notebook.title}-${index + 1}.png") })
                     ActionRow(L("الصفحة فيديو (بدون صوت)"), close {

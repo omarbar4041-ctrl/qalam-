@@ -123,6 +123,9 @@ class Books(private val dir: File) {
         atomic(File(home(work), "$node.notes"), bytes.toByteArray())
     }
 
+    fun cover(work: String): File? = File(home(work), "cover.jpg").takeIf { it.isFile }
+    fun setCover(work: String, jpeg: ByteArray) = atomic(File(home(work), "cover.jpg"), jpeg)
+
     fun text(work: String, node: String): String = textFile(work, node).let { if (it.isFile) it.readText() else "" }
 
     /**

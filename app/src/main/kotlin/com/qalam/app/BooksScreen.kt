@@ -199,8 +199,18 @@ private fun ColumnScope.WorkView(books: Books, work: Work, changed: () -> Unit, 
     val txt = rememberExporter("text/plain") { it.write(BookFiles.plain(sections()).toByteArray()) }
     val json = rememberExporter("application/json") { it.write(BookFiles.json(books, work).toByteArray()) }
     val docx = rememberExporter("application/vnd.openxmlformats-officedocument.wordprocessingml.document") { BookFiles.docx(sections(), it) }
-    val epub = rememberExporter("application/epub+zip") { BookFiles.epub(work.root.title, sections(), work.id, it) }
-    val pdf = rememberExporter("application/pdf") { bookPdf(work.root.title, sections(), it) }
+    val epub = rememberExporter("application/epub+zip") { BookFiles.epub(work.root.title, sections(), work.id, it, books.cover(work.id)?.readBytes()) }
+    val cover = books.cover(work.id)
+    val pdf = rememberExporter("application/pdf") { bookPdf(work.root.title, sections(), it, cover) }
+    val context = LocalContext.current.applicationContext
+    var sharing by remember { mutableStateOf<Node?>(null) }
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        io.execute {
+            val result = runCatching { saveCover(context, books, work.id, uri) }
+            context.mainExecutor.execute { result.onSuccess { changed() }.onFailure { toast(context, L("تعذر وضع الغلاف", "Could not set the cover")) } }
+        }
+    }
 
     val goal = work.root.goal
     val words = total(work.root.id)
@@ -209,6 +219,8 @@ private fun ColumnScope.WorkView(books: Books, work: Work, changed: () -> Unit, 
     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
         under(work.root.kind).forEach { k -> Button({ adding = work.root.id to k }) { Text("+ " + kindName(k)) } }
         OutlinedButton({ panel = "export" }) { Text(L("تصدير")) }
+        OutlinedButton({ sharing = work.root }) { Text(L("مشاركة", "Share")) }
+        OutlinedButton({ pickCover.launch(arrayOf("image/*")) }) { Text(if (cover == null) L("غلاف", "Cover") else L("تغيير الغلاف", "Change cover")) }
         OutlinedButton({ panel = "radar" }) { Text(L("رادار الاتساق", "Consistency radar")) }
         OutlinedButton({ panel = "rhythm" }) { Text(L("خريطة الإيقاع", "Rhythm map")) }
         OutlinedButton({ editing = work.root }) { Text(L("بيانات", "Details")) }
@@ -258,6 +270,7 @@ private fun ColumnScope.WorkView(books: Books, work: Work, changed: () -> Unit, 
                         TextButton({ menu = true }) { Text("⋮", fontSize = 22.sp) }
                         DropdownMenu(menu, { menu = false }) {
                             under(n.kind).forEach { k -> DropdownMenuItem({ Text("+ " + kindName(k)) }, { menu = false; adding = n.id to k }) }
+                            DropdownMenuItem({ Text(L("مشاركة", "Share")) }, { menu = false; sharing = n })
                             DropdownMenuItem({ Text(L("لأعلى", "Move up")) }, { menu = false; books.move(work, n.id, -1); changed() })
                             DropdownMenuItem({ Text(L("لأسفل", "Move down")) }, { menu = false; books.move(work, n.id, 1); changed() })
                             DropdownMenuItem({ Text(L("بيانات", "Details")) }, { menu = false; editing = n })
@@ -319,6 +332,22 @@ private fun ColumnScope.WorkView(books: Books, work: Work, changed: () -> Unit, 
             "Markdown" to { md("$name.md") }, "TXT" to { txt("$name.txt") }, "JSON" to { json("$name.json") },
         ).forEach { (label, go) -> TextButton({ panel = ""; go() }) { Text(label) } }
     }
+    sharing?.let { n ->
+        val whole = n.id == work.root.id
+        val title = if (whole) work.root.title else n.title
+        fun parts() = BookFiles.sections(books, work, n.id)
+        Info(L("مشاركة «$title»", "Share «$title»"), { sharing = null }) {
+            @Composable
+            fun send(label: String, extension: String, mime: String, write: (java.io.OutputStream) -> Unit) {
+                TextButton({ sharing = null; shareFile(context, title, extension, mime, write) }) { Text(label) }
+            }
+            send("PDF", "pdf", "application/pdf") { bookPdf(title, parts(), it, if (whole) cover else null) }
+            send("Word (DOCX)", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document") { BookFiles.docx(parts(), it) }
+            send("EPUB", "epub", "application/epub+zip") { BookFiles.epub(title, parts(), n.id, it, if (whole) cover?.readBytes() else null) }
+            send("TXT", "txt", "text/plain") { it.write(BookFiles.plain(parts()).toByteArray()) }
+            send("Markdown", "md", "text/markdown") { it.write(BookFiles.markdown(parts()).toByteArray()) }
+        }
+    }
     if (panel == "radar") Info(L("رادار الاتساق", "Consistency radar"), { panel = "" }) {
         val found = remember { Words.radar(work.tree().map { it.first.title to books.text(work.id, it.first.id) }).take(100) }
         Text(L("كلمات مكتوبة بأكتر من شكل. راجعها بنفسك، مفيش حاجة بتتغير لوحدها.", "Words written in more than one way. Nothing is changed for you."))
@@ -342,4 +371,17 @@ private fun ColumnScope.WorkView(books: Books, work: Work, changed: () -> Unit, 
         }
     }
     if (removing) Confirm(L("حذف «${work.root.title}» بكل اللي فيه وكل نسخه نهائياً؟", "Delete «${work.root.title}» with all its text and versions, for good?"), { removing = false }, delete)
+}
+
+/** The chosen picture, made small enough for a book, saved beside the work as its cover. */
+private fun saveCover(context: Context, books: Books, work: String, uri: Uri) {
+    val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+    val picture = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+        val longest = maxOf(info.size.width, info.size.height)
+        if (longest > 1600) decoder.setTargetSize(info.size.width * 1600 / longest, info.size.height * 1600 / longest)
+    }
+    val bytes = java.io.ByteArrayOutputStream()
+    picture.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bytes)
+    books.setCover(work, bytes.toByteArray())
 }

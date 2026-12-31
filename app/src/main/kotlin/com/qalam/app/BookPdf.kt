@@ -6,11 +6,13 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import com.qalam.app.core.Block
+import com.qalam.app.core.Blocks
 import com.qalam.app.core.Section
 import java.io.OutputStream
 
 /** An A4 book: a title page, contents with page numbers, then the text, numbered. */
-internal fun bookPdf(title: String, sections: List<Section>, out: OutputStream) {
+internal fun bookPdf(title: String, sections: List<Section>, out: OutputStream, cover: java.io.File? = null) {
     val width = 595
     val height = 842
     val margin = 56
@@ -54,7 +56,16 @@ internal fun bookPdf(title: String, sections: List<Section>, out: OutputStream) 
         starts.add(pages.size)
         place(layout(s.title, (24 - s.level * 2).coerceAtLeast(13).toFloat(), bold = true))
         y += 14
-        if (s.text.isNotBlank()) s.text.lines().forEach { place(layout(it.ifEmpty { " " }, 13f)) }
+        for (b in Blocks.parse(s.text)) when (b) {
+            is Block.Para -> place(layout(b.text, 13f))
+            is Block.Heading -> { y += 8; place(layout(b.text, (18 - b.level).coerceAtLeast(13).toFloat(), bold = true)) }
+            is Block.Quote -> place(layout("«" + b.text + "»", 12f))
+            is Block.Bullet -> place(layout("•  " + b.text, 13f))
+            is Block.Code -> place(layout(b.text.ifEmpty { " " }, 11f))
+            is Block.Table -> { b.rows.forEach { place(layout(it.joinToString("   |   "), 12f)) }; y += 8 }
+            is Block.Footnote -> place(layout("[${b.mark}] ${b.text}", 10f))
+            Block.Break -> place(layout("* * *", 13f, centre = true))
+        }
     }
     val body = ArrayList(pages)
     pages.clear()
@@ -83,9 +94,20 @@ internal fun bookPdf(title: String, sections: List<Section>, out: OutputStream) 
     try {
         pages.clear()
         newPage()
-        y = room / 3
-        place(layout(title, 30f, bold = true, centre = true))
-        page(pages.first(), "")
+        val picture = cover?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+        if (picture == null) {
+            y = room / 3
+            place(layout(title, 30f, bold = true, centre = true))
+            page(pages.first(), "")
+        } else {
+            // the cover fills the first page, keeping its shape
+            val first = document.startPage(PdfDocument.PageInfo.Builder(width, height, ++number).create())
+            val k = minOf(width / picture.width.toFloat(), height / picture.height.toFloat())
+            val w = picture.width * k
+            val h = picture.height * k
+            first.canvas.drawBitmap(picture, null, android.graphics.RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2), null)
+            document.finishPage(first)
+        }
         contents.forEach { page(it, "") }
         body.forEachIndexed { i, p -> page(p, (i + 1).toString()) }
         document.writeTo(out)

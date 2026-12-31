@@ -285,6 +285,7 @@ private fun LibraryScreen(library: Library, onBooks: () -> Unit, onOpen: (Notebo
     val prefs = remember { context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE) }
     var paper by remember { mutableStateOf(runCatching { Paper.valueOf(prefs.getString("newPaper", "WHITE")!!) }.getOrDefault(Paper.WHITE)) }
     var deleting by remember { mutableStateOf<Notebook?>(null) }
+    var sharing by remember { mutableStateOf<Notebook?>(null) }
     var tint by remember { mutableIntStateOf(library.newTint) }
     var renaming by remember { mutableStateOf<Notebook?>(null) }
     var newName by remember { mutableStateOf("") }
@@ -429,7 +430,7 @@ private fun LibraryScreen(library: Library, onBooks: () -> Unit, onOpen: (Notebo
                             }
                         }
                         items(sorted, key = { it.id }) { n ->
-                            NotebookCard(library, n, look, palette, asList, showDetails, { onOpen(n) }, { deleting = n }, { renaming = n; newName = n.title })
+                            NotebookCard(library, n, look, palette, asList, showDetails, { onOpen(n) }, { deleting = n }, { renaming = n; newName = n.title }, { sharing = n })
                         }
                     }
                 }
@@ -476,6 +477,7 @@ private fun LibraryScreen(library: Library, onBooks: () -> Unit, onOpen: (Notebo
             },
             dismissButton = { TextButton(onClick = { creating = false }) { Text(L("إلغاء")) } },
         )
+        sharing?.let { n -> ShareNotebook(library, n) { sharing = null } }
         renaming?.let { n ->
             AlertDialog(
                 onDismissRequest = { renaming = null },
@@ -596,7 +598,7 @@ private fun NewCard(look: Look, p: Palette, asList: Boolean, label: String, onCl
 @Composable
 private fun NotebookCard(
     library: Library, n: Notebook, look: Look, p: Palette, asList: Boolean, details: Boolean,
-    open: () -> Unit, delete: () -> Unit, rename: () -> Unit,
+    open: () -> Unit, delete: () -> Unit, rename: () -> Unit, share: () -> Unit,
 ) {
     val image by rememberCover(library, n)
     val web = library.isHtml(n.id)
@@ -617,10 +619,19 @@ private fun NotebookCard(
             name()
             if (details) small(Modifier)
         }
+        TextButton(onClick = share) { Text(L("مشاركة", "Share")) }
         TextButton(onClick = rename) { Text(L("تسمية")) }
         TextButton(onClick = delete) { Text(L("حذف")) }
     } else Column {
-        CoverBox(image, look, p, Modifier.fillMaxWidth().clickable(onClick = open), web)
+        Box {
+            CoverBox(image, look, p, Modifier.fillMaxWidth().clickable(onClick = open), web)
+            Text(
+                L("مشاركة", "Share"),
+                Modifier.align(Alignment.TopEnd).padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                    .background(Color.Black.copy(alpha = 0.55f)).clickable(onClick = share).padding(horizontal = 10.dp, vertical = 6.dp),
+                color = Color.White, style = MaterialTheme.typography.labelMedium,
+            )
+        }
         Box(Modifier.padding(top = 14.dp)) { name() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (details) small(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
