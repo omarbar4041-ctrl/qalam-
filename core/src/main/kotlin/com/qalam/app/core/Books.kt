@@ -18,6 +18,21 @@ data class Node(
     val goal: Int = 0, val trashed: Boolean = false,
 )
 
+/** A remark on a stretch of the text. It remembers the words themselves, so it follows them as the text moves. */
+data class Comment(val at: Int, val quote: String, val note: String) {
+    /** Where the words are now (the occurrence nearest the old place), or -1 when they were changed. */
+    fun find(text: String): Int {
+        if (quote.isEmpty()) return -1
+        val before = text.lastIndexOf(quote, at)
+        val after = text.indexOf(quote, at)
+        return when {
+            before < 0 -> after
+            after < 0 -> before
+            else -> if (at - before <= after - at) before else after
+        }
+    }
+}
+
 /** A series, a book standing alone, or a single note: everything under one root. */
 data class Work(val id: String, val nodes: List<Node>) {
     val root get() = nodes.first { it.parent.isEmpty() }
@@ -80,6 +95,32 @@ class Books(private val dir: File) {
         nodes[a] = other
         nodes[b] = n
         return Work(work.id, nodes).also(::save)
+    }
+
+    /** Puts a node where a sibling of the same parent is now. */
+    fun moveTo(work: Work, node: String, target: String): Work {
+        val n = work.node(node) ?: return work
+        val to = work.children(n.parent).indexOfFirst { it.id == target }
+        val from = work.children(n.parent).indexOfFirst { it.id == node }
+        if (to < 0 || from < 0) return work
+        var result = work
+        repeat(kotlin.math.abs(to - from)) { result = move(result, node, if (to > from) 1 else -1) }
+        return result
+    }
+
+    fun comments(work: String, node: String): List<Comment> {
+        val file = File(home(work), "$node.notes")
+        if (!file.isFile) return emptyList()
+        return DataInputStream(file.inputStream().buffered()).use { i -> List(i.readInt()) { Comment(i.readInt(), i.readUTF(), i.readUTF()) } }
+    }
+
+    fun setComments(work: String, node: String, comments: List<Comment>) {
+        val bytes = java.io.ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeInt(comments.size)
+            for (c in comments) { out.writeInt(c.at); out.writeUTF(c.quote.take(2000)); out.writeUTF(c.note.take(5000)) }
+        }
+        atomic(File(home(work), "$node.notes"), bytes.toByteArray())
     }
 
     fun text(work: String, node: String): String = textFile(work, node).let { if (it.isFile) it.readText() else "" }

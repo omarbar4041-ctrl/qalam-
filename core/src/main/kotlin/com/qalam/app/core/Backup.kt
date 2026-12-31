@@ -11,9 +11,9 @@ import java.util.zip.ZipOutputStream
 object Backup {
     private val folders = listOf("notebooks", "snippets", "books")
 
-    fun write(root: File, out: OutputStream) {
+    fun write(root: File, out: OutputStream, only: List<String> = folders) {
         ZipOutputStream(out.buffered()).use { zip ->
-            for (folder in folders) {
+            for (folder in only) {
                 File(root, folder).walkTopDown()
                     .filter { it.isFile && !it.name.endsWith(".tmp") && !it.name.endsWith(".damaged") }
                     .forEach { file ->

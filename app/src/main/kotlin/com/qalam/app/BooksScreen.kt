@@ -18,6 +18,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,6 +59,7 @@ private fun toast(context: Context, text: String) = Toast.makeText(context, text
 fun BooksScreen(close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val books = remember { Books(File(context.filesDir, "books")) }
+    LaunchedEffect(Unit) { backupBooks(context) }
     var version by remember { mutableIntStateOf(0) }
     var workId by remember { mutableStateOf<String?>(null) }
     var writing by remember { mutableStateOf<String?>(null) }
@@ -70,11 +74,16 @@ fun BooksScreen(close: () -> Unit) {
                 context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { if (it.moveToFirst()) name = it.getString(0) }
                 val extension = name.substringAfterLast('.', "").lowercase()
-                require(extension in listOf("md", "markdown", "txt", "docx")) { L("المتاح: MD و TXT و DOCX", "Supported: MD, TXT and DOCX") }
+                require(extension in listOf("md", "markdown", "txt", "docx", "epub", "json")) { L("المتاح: MD و TXT و DOCX و EPUB و JSON", "Supported: MD, TXT, DOCX, EPUB and JSON") }
                 val text = context.contentResolver.openInputStream(uri)!!.use {
-                    if (extension == "docx") BookFiles.readDocx(it) else it.reader().readText()
+                    when (extension) {
+                        "docx" -> BookFiles.readDocx(it)
+                        "epub" -> BookFiles.readEpub(it)
+                        else -> it.reader().readText()
+                    }
                 }
-                BookFiles.import(books, name.substringBeforeLast('.').ifBlank { L("كتاب", "Book") }, text)
+                if (extension == "json") BookFiles.importJson(books, text)
+                else BookFiles.import(books, name.substringBeforeLast('.').ifBlank { L("كتاب", "Book") }, text)
             }
             context.mainExecutor.execute {
                 result.onSuccess { workId = it.id; version++ }.onFailure { toast(context, L("تعذر الاستيراد: ${it.message}", "Import failed: ${it.message}")) }
@@ -102,6 +111,12 @@ fun BooksScreen(close: () -> Unit) {
                         Button({ creating = k }) { Text("+ " + kindName(k)) }
                     }
                     OutlinedButton({ importer.launch(arrayOf("*/*")) }) { Text(L("استيراد", "Import")) }
+                }
+                val prefs = remember { context.getSharedPreferences("qalam", Context.MODE_PRIVATE) }
+                var auto by remember { mutableStateOf(prefs.getBoolean("booksBackup", false)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(auto, { auto = it; prefs.edit().putBoolean("booksBackup", it).apply(); if (it) backupBooks(context, now = true) })
+                    Text("  " + L("نسخة يومية من الكتب في التنزيلات/Qalam", "Daily copy of books in Downloads/Qalam"))
                 }
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp), placeholder = { Text(L("ابحث في كل الكتابة والوسوم", "Search all writing and tags")) }, singleLine = true)
                 val all = remember(version) { books.list() }
@@ -199,11 +214,26 @@ private fun ColumnScope.WorkView(books: Books, work: Work, changed: () -> Unit, 
         OutlinedButton({ editing = work.root }) { Text(L("بيانات", "Details")) }
         TextButton({ removing = true }) { Text(L("حذف")) }
     }
-    LazyColumn(Modifier.weight(1f)) {
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    var dragged by remember { mutableStateOf<String?>(null) }
+    var pull by remember { mutableFloatStateOf(0f) }
+    fun drop(node: Node) {
+        val rows = list.layoutInfo.visibleItemsInfo
+        val start = rows.firstOrNull { it.key == node.id }?.offset
+        if (start != null) {
+            val siblings = work.children(node.parent).map { it.id }.toSet()
+            val target = rows.filter { it.key in siblings }.minByOrNull { kotlin.math.abs(it.offset - (start + pull)) }?.key as? String
+            if (target != null && target != node.id) { books.moveTo(work, node.id, target); changed() }
+        }
+        dragged = null
+        pull = 0f
+    }
+    LazyColumn(Modifier.weight(1f), state = list) {
         items(work.tree(), key = { it.first.id }) { (n, depth) ->
             val container = n.kind == NodeKind.SERIES
             Row(
-                Modifier.fillMaxWidth().clickable(enabled = !container) { write(n.id) }.padding(start = (depth * 14).dp, top = 6.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().graphicsLayer { if (dragged == n.id) { translationY = pull; alpha = 0.6f } }
+                    .clickable(enabled = !container) { write(n.id) }.padding(start = (depth * 14).dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -212,6 +242,17 @@ private fun ColumnScope.WorkView(books: Books, work: Work, changed: () -> Unit, 
                     Text("${statusName(n.status)} · ${total(n.id)}" + (if (n.goal > 0) "/${n.goal}" else "") + " " + L("كلمة", "words") + (if (n.tags.isNotBlank()) " · #${n.tags}" else ""), fontSize = 12.sp)
                 }
                 if (depth > 0) {
+                    Text(
+                        "≡",
+                        Modifier.pointerInput(n.id, work) {
+                            detectDragGestures(
+                                onDragStart = { dragged = n.id; pull = 0f },
+                                onDragEnd = { drop(n) },
+                                onDragCancel = { dragged = null; pull = 0f },
+                            ) { change, amount -> change.consume(); pull += amount.y }
+                        }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        fontSize = 24.sp,
+                    )
                     var menu by remember { mutableStateOf(false) }
                     Box {
                         TextButton({ menu = true }) { Text("⋮", fontSize = 22.sp) }

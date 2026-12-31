@@ -35,7 +35,8 @@ object BookFiles {
         }
         return work.tree().joinToString(",\n", "{\"format\":\"qalam-book\",\"version\":1,\"nodes\":[\n", "\n]}\n") { (n, _) ->
             "{\"id\":${q(n.id)},\"parent\":${q(n.parent)},\"kind\":${q(n.kind.name)},\"title\":${q(n.title)},\"status\":${q(n.status.name)}," +
-                "\"tags\":${q(n.tags)},\"summary\":${q(n.summary)},\"goal\":${n.goal},\"text\":${q(books.text(work.id, n.id))}}"
+                "\"tags\":${q(n.tags)},\"summary\":${q(n.summary)},\"goal\":${n.goal},\"text\":${q(books.text(work.id, n.id))}," +
+                "\"comments\":[" + books.comments(work.id, n.id).joinToString(",") { "{\"at\":${it.at},\"quote\":${q(it.quote)},\"note\":${q(it.note)}}" } + "]}"
         }
     }
 
@@ -156,5 +157,98 @@ object BookFiles {
         }
         flush()
         return work
+    }
+
+    /** Reads a JSON export back as a new work; nothing already there is touched. */
+    fun importJson(books: Books, json: String): Work {
+        val top = Json(json.removePrefix("\uFEFF")).value() as? Map<*, *>
+        require(top != null && top["format"] == "qalam-book") { "Not a Qalam book" }
+        val nodes = (top["nodes"] as List<*>).map { it as Map<*, *> }
+        val ids = nodes.associate { it["id"] as String to books.newId() }
+        val work = Work(books.newId(), nodes.map { n ->
+            Node(
+                ids.getValue(n["id"] as String), ids[n["parent"]].orEmpty(), NodeKind.valueOf(n["kind"] as String), n["title"] as String,
+                Status.valueOf(n["status"] as String), n["tags"] as String, n["summary"] as String, (n["goal"] as Number).toInt(),
+            )
+        })
+        require(work.nodes.count { it.parent.isEmpty() } == 1) { "Not a Qalam book" }
+        nodes.forEachIndexed { i, n ->
+            val id = work.nodes[i].id
+            books.write(work.id, id, n["text"] as String)
+            val comments = (n["comments"] as? List<*>).orEmpty().map { it as Map<*, *> }
+                .map { Comment((it["at"] as Number).toInt(), it["quote"] as String, it["note"] as String) }
+            if (comments.isNotEmpty()) books.setComments(work.id, id, comments)
+        }
+        // the index is written last, so a half-read file never shows as a book
+        books.save(work)
+        return work
+    }
+
+    /** The reading order of an EPUB as Markdown. */
+    fun readEpub(input: InputStream): String {
+        val files = HashMap<String, String>()
+        ZipInputStream(input).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (Regex("(?i).*\\.(opf|xml|xhtml|html|htm)$").matches(entry.name)) files[entry.name] = String(zip.readBytes(), Charsets.UTF_8)
+            }
+        }
+        val path = files["META-INF/container.xml"]?.let { Regex("full-path=\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
+        val opf = files[path] ?: error("Not an EPUB file")
+        val base = path!!.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" }
+        fun attribute(tag: String, name: String) = Regex("\\s$name=\"([^\"]*)\"").find(tag)?.groupValues?.get(1)
+        val items = Regex("<item\\s[^>]*>").findAll(opf).map { it.value }.associateBy { attribute(it, "id") }
+        val out = StringBuilder()
+        for (ref in Regex("<itemref\\s[^>]*>").findAll(opf)) {
+            val item = items[attribute(ref.value, "idref")] ?: continue
+            if (attribute(item, "properties")?.contains("nav") == true) continue
+            val href = attribute(item, "href") ?: continue
+            val html = files[base + java.net.URLDecoder.decode(href.replace("+", "%2B"), "UTF-8")] ?: continue
+            if (href == "title.xhtml" && "<p" !in html) continue
+            var body = html.substringAfter("<body").substringAfter('>').substringBeforeLast("</body>")
+            body = body.replace(Regex("\\s+"), " ")
+            body = body.replace(Regex("(?i)<h([1-6])[^>]*>")) { "\n" + "#".repeat(it.groupValues[1].toInt()) + " " }
+            body = body.replace(Regex("(?i)</(p|div|h[1-6]|li|tr|blockquote)>|<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "")
+            body.replace("&nbsp;", " ").lines().map { unescape(it.trim()) }.filter { it.isNotEmpty() }.forEach { out.append(it).append('\n') }
+        }
+        require(out.isNotBlank()) { "No text in this EPUB" }
+        return out.toString()
+    }
+}
+
+/** A small reader for the JSON this app writes. */
+private class Json(private val s: String) {
+    private var i = 0
+    private fun space() { while (i < s.length && s[i].isWhitespace()) i++ }
+    private fun next(): Char { space(); require(i < s.length) { "Broken file" }; return s[i] }
+    private fun eat(c: Char): Boolean = (next() == c).also { if (it) i++ }
+
+    fun value(depth: Int = 0): Any? {
+        require(depth < 20) { "Broken file" }
+        return when (next()) {
+            '{' -> { i++; LinkedHashMap<String, Any?>().also { map -> while (!eat('}')) { val k = string(); require(eat(':')); map[k] = value(depth + 1); eat(',') } } }
+            '[' -> { i++; ArrayList<Any?>().also { list -> while (!eat(']')) { list.add(value(depth + 1)); eat(',') } } }
+            '"' -> string()
+            else -> {
+                val start = i
+                while (i < s.length && s[i] !in ",}] \n\r\t") i++
+                when (val word = s.substring(start, i)) { "true" -> true; "false" -> false; "null" -> null; else -> word.toDouble() }
+            }
+        }
+    }
+
+    private fun string(): String {
+        require(eat('"')) { "Broken file" }
+        val out = StringBuilder()
+        while (true) {
+            val c = s[i++]
+            if (c == '"') return out.toString()
+            if (c != '\\') { out.append(c); continue }
+            when (val e = s[i++]) {
+                'n' -> out.append('\n'); 'r' -> out.append('\r'); 't' -> out.append('\t'); 'b' -> out.append('\b'); 'f' -> out.append('\u000C')
+                'u' -> { out.append(s.substring(i, i + 4).toInt(16).toChar()); i += 4 }
+                else -> out.append(e)
+            }
+        }
     }
 }

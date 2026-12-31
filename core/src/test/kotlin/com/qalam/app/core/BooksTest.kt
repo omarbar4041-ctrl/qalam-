@@ -68,4 +68,29 @@ class BooksTest {
         Backup.restore(to, ByteArrayInputStream(zip.toByteArray()), File(temp(), "work"))
         assertEquals("نص", Books(File(to, "books")).text(work.id, work.id))
     }
+
+    @Test fun jsonAndEpubComeBackAndCommentsFollowTheirWords() {
+        val books = Books(temp())
+        val work = BookFiles.import(books, "كتاب", "# الأول\nنص \"مقتبس\" \\ سطر\nتاني <&>\n# الثاني\nآخر")
+        val chapter = work.tree()[1].first
+        books.setComments(work.id, chapter.id, listOf(Comment(0, "تاني", "ملاحظة")))
+        val copy = BookFiles.importJson(books, BookFiles.json(books, work))
+        assertEquals(work.tree().map { it.first.title }, copy.tree().map { it.first.title })
+        assertEquals(books.text(work.id, chapter.id), books.text(copy.id, copy.tree()[1].first.id))
+        assertEquals("ملاحظة", books.comments(copy.id, copy.tree()[1].first.id).single().note)
+        val epub = ByteArrayOutputStream()
+        BookFiles.epub("كتاب", BookFiles.sections(books, work), work.id, epub)
+        val text = BookFiles.readEpub(ByteArrayInputStream(epub.toByteArray()))
+        assertTrue("## الأول" in text && "تاني <&>" in text)
+        assertEquals(12, Comment(10, "ab", "").find("ab..........ab"))
+        assertEquals(-1, Comment(0, "zz", "").find("ab"))
+    }
+
+    @Test fun aChapterCanBeDraggedToAnotherPlace() {
+        val books = Books(temp())
+        var work = BookFiles.import(books, "b", "# a\n1\n# b\n2\n# c\n3")
+        val c = work.children(work.root.id)
+        work = books.moveTo(work, c[2].id, c[0].id)
+        assertEquals(listOf("c", "a", "b"), books.read(work.id).children(work.root.id).map { it.title })
+    }
 }

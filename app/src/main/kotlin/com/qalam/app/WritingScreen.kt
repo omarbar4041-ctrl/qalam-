@@ -45,6 +45,7 @@ private class TypingField(context: Context) : EditText(context) {
 }
 
 private class Current(color: Int) : BackgroundColorSpan(color)
+private class Noted(color: Int) : BackgroundColorSpan(color)
 
 private val commands get() = listOf(
     L("عنوان", "Heading") to "## ",
@@ -103,8 +104,29 @@ fun WritingScreen(books: Books, work: String, node: String, close: () -> Unit) {
             .onFailure { failed = true }
     }
 
+    var comments by remember { mutableStateOf(books.comments(work, node)) }
+    var commenting by remember { mutableStateOf<Comment?>(null) }
+    var commentList by remember { mutableStateOf(false) }
+    fun keepComments(next: List<Comment>) {
+        runCatching { books.setComments(work, node, next) }.onSuccess { comments = next }.onFailure { failed = true }
+    }
+    fun addComment() {
+        val a = minOf(page.selectionStart, page.selectionEnd).coerceAtLeast(0)
+        val b = maxOf(page.selectionStart, page.selectionEnd).coerceAtLeast(0)
+        if (a == b) android.widget.Toast.makeText(context, L("حدد الكلام الأول", "Select some text first"), android.widget.Toast.LENGTH_SHORT).show()
+        else commenting = Comment(a, page.text.substring(a, b).take(2000), "")
+    }
+
     fun highlight() {
         val text = page.text ?: return
+        text.getSpans(0, text.length, Noted::class.java).forEach(text::removeSpan)
+        if (comments.isNotEmpty()) {
+            val whole = text.toString()
+            comments.forEach { c ->
+                val from = c.find(whole)
+                if (from >= 0) text.setSpan(Noted(0x553399FF), from, from + c.quote.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
         text.getSpans(0, text.length, Current::class.java).forEach(text::removeSpan)
         if (!mark) return
         val at = page.selectionStart.coerceIn(0, text.length)
@@ -167,6 +189,8 @@ fun WritingScreen(books: Books, work: String, node: String, close: () -> Unit) {
                 TextButton({ step(undo, redo) }) { Text(L("تراجع", "Undo")) }
                 TextButton({ step(redo, undo) }) { Text(L("إعادة", "Redo")) }
                 TextButton({ slash = true }) { Text(L("/ أوامر", "/ Insert")) }
+                TextButton({ addComment() }) { Text(L("علّق على المحدد", "Comment")) }
+                TextButton({ commentList = true }) { Text(L("التعليقات", "Comments") + " (${comments.size})") }
                 TextButton({ save(); history = true }) { Text(L("النسخ السابقة", "History")) }
                 TextButton(::speak) { Text(if (speaking) L("إيقاف القراءة", "Stop reading") else L("اقرأ لي", "Read aloud")) }
                 TextButton({ focus = true }) { Text(L("تركيز", "Focus")) }
@@ -223,6 +247,7 @@ fun WritingScreen(books: Books, work: String, node: String, close: () -> Unit) {
                     it.setLineSpacing(0f, spacing)
                     it.setTextColor(ink.toArgb())
                     it.setHintTextColor(ink.copy(alpha = 0.4f).toArgb())
+                    comments
                     highlight()
                 },
                 modifier = Modifier.weight(1f).widthIn(max = width.dp).fillMaxWidth(),
@@ -233,6 +258,51 @@ fun WritingScreen(books: Books, work: String, node: String, close: () -> Unit) {
         }
     }
 
+    commenting?.let { c ->
+        var note by remember(c) { mutableStateOf(c.note) }
+        AlertDialog(
+            onDismissRequest = { commenting = null },
+            title = { Text(L("تعليق", "Comment")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("«${c.quote.take(150)}»")
+                    OutlinedTextField(note, { note = it }, label = { Text(L("التعليق", "Note")) })
+                }
+            },
+            confirmButton = {
+                Button({
+                    if (note.isNotBlank()) keepComments(if (c in comments) comments.map { if (it == c) c.copy(note = note.trim()) else it } else comments + c.copy(note = note.trim()))
+                    commenting = null
+                }) { Text(L("حفظ", "Save")) }
+            },
+            dismissButton = { TextButton({ commenting = null }) { Text(L("إلغاء")) } },
+        )
+    }
+    if (commentList) AlertDialog(
+        onDismissRequest = { commentList = false },
+        title = { Text(L("التعليقات", "Comments")) },
+        text = {
+            if (comments.isEmpty()) Text(L("حدد كلام واضغط «علّق على المحدد».", "Select text and press Comment."))
+            LazyColumn {
+                items(comments) { c ->
+                    val at = c.find(page.text.toString())
+                    Column(Modifier.fillMaxWidth().clickable(enabled = at >= 0) {
+                        commentList = false
+                        page.requestFocus()
+                        page.setSelection(at, at + c.quote.length)
+                    }.padding(vertical = 8.dp)) {
+                        Text("«${c.quote.take(80)}»" + if (at < 0) " " + L("(الكلام اتغير)", "(text changed)") else "")
+                        Text(c.note)
+                        Row {
+                            TextButton({ commentList = false; commenting = c }) { Text(L("تعديل", "Edit")) }
+                            TextButton({ keepComments(comments - c) }) { Text(L("تم، امسحه", "Resolve")) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ commentList = false }) { Text(L("إغلاق", "Close")) } },
+    )
     if (slash) {
         fun typedSlash() {
             val at = page.selectionStart
