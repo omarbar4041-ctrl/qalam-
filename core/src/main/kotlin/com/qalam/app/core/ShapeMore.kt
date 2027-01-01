@@ -46,21 +46,31 @@ object ShapeMore {
         val h = raw.maxOf { it.y } - raw.minOf { it.y }
         val diag = hypot(w, h)
         if (diag < 40f || far(raw.first(), raw.last()) > diag * 0.2f) return null
-        val cx = (raw.maxOf { it.x } + raw.minOf { it.x }) / 2
-        val cy = (raw.maxOf { it.y } + raw.minOf { it.y }) / 2
-        val radii = raw.map { hypot(it.x - cx, it.y - cy) }
-        val big = radii.max()
-        // count the separate tips: runs of points far from the middle, with a dip between them
-        var tips = 0
-        var out = radii.last() > big * 0.75f
-        for (r in radii) {
-            if (!out && r > big * 0.75f) { tips++; out = true }
-            else if (out && r < big * 0.6f) out = false
+        var cx = (raw.maxOf { it.x } + raw.minOf { it.x }) / 2
+        var cy = (raw.maxOf { it.y } + raw.minOf { it.y }) / 2
+        val rough = raw.map { hypot(it.x - cx, it.y - cy) }
+        val reach = rough.max()
+        // the farthest point of every run away from the middle is a tip of the star
+        val tips = ArrayList<Point>()
+        var best: Point? = null
+        var bestR = 0f
+        // start between two tips, so that no tip is cut in half
+        val from = rough.indexOfFirst { it < reach * 0.6f }
+        if (from < 0) return null
+        for (n in raw.indices) {
+            val i = (from + n) % raw.size
+            if (rough[i] > reach * 0.7f) { if (rough[i] > bestR) { bestR = rough[i]; best = raw[i] } }
+            else if (rough[i] < reach * 0.6f) { best?.let { tips.add(it) }; best = null; bestR = 0f }
         }
-        if (tips != 5) return null
-        val tip = raw[radii.indexOf(big)]
+        best?.let { tips.add(it) }
+        if (tips.size != 5) return null
+        // the middle of the five tips is the middle of the star; the box around it sits lower
+        cx = tips.map { it.x }.average().toFloat()
+        cy = tips.map { it.y }.average().toFloat()
+        val big = tips.map { hypot(it.x - cx, it.y - cy) }.average().toFloat()
+        val tip = tips.minByOrNull { it.y }!!
         val top = atan2(tip.y - cy, tip.x - cx)
-        val crossing = length(raw) > 2.6f * diag * 1.4f
+        val crossing = length(raw) > 3.2f * diag
         fun at(r: Float, k: Float) = Point(cx + r * cos(top + k * 2 * PI.toFloat() / 5), cy + r * sin(top + k * 2 * PI.toFloat() / 5))
         return if (crossing) listOf(0, 2, 4, 1, 3, 0).map { at(big, it.toFloat()) }
         else (0..10).map { at(if (it % 2 == 0) big else big * 0.42f, it / 2f) }
