@@ -178,10 +178,8 @@ private fun AppBody() {
     LaunchedEffect(waiting) {
         if (waiting != null && open == null) Toast.makeText(context, L("افتح الدفتر اللي عايز الصورة تتحط فيه", "Open the notebook for the picture"), Toast.LENGTH_LONG).show()
     }
-    var booksOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    if (current == null && booksOpen) BooksScreen { booksOpen = false }
-    else if (current == null) {
-        LibraryScreen(library, { booksOpen = true }) { if (loading == null) loading = it }
+    if (current == null) {
+        LibraryScreen(library) { if (loading == null) loading = it }
         if (loading != null) Box(
             Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)).clickable(enabled = true) {},
             Alignment.Center,
@@ -276,16 +274,19 @@ private fun openFile(
 }
 
 @Composable
-private fun LibraryScreen(library: Library, onBooks: () -> Unit, onOpen: (Notebook) -> Unit) {
+private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     val context = LocalContext.current.applicationContext
     var version by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        io.execute { runCatching { library.purge() } }
+        autoBackup(context)
+    }
     var query by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("") }
     val prefs = remember { context.getSharedPreferences("qalam", android.content.Context.MODE_PRIVATE) }
     var paper by remember { mutableStateOf(runCatching { Paper.valueOf(prefs.getString("newPaper", "WHITE")!!) }.getOrDefault(Paper.WHITE)) }
     var deleting by remember { mutableStateOf<Notebook?>(null) }
-    var sharing by remember { mutableStateOf<Notebook?>(null) }
     var tint by remember { mutableIntStateOf(library.newTint) }
     var renaming by remember { mutableStateOf<Notebook?>(null) }
     var newName by remember { mutableStateOf("") }
@@ -378,7 +379,6 @@ private fun LibraryScreen(library: Library, onBooks: () -> Unit, onOpen: (Notebo
                                 color = palette.ink.copy(alpha = 0.75f), fontFamily = look.font,
                             )
                         }
-                        Button(onClick = onBooks, Modifier.padding(end = 8.dp)) { Text(L("كتبي", "Books")) }
                         FilledTonalButton(onClick = { importPdf.launch(fileTypes) }, Modifier.padding(end = 8.dp)) { Text(L("إضافة ملف")) }
                         Box(
                             Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
@@ -430,7 +430,7 @@ private fun LibraryScreen(library: Library, onBooks: () -> Unit, onOpen: (Notebo
                             }
                         }
                         items(sorted, key = { it.id }) { n ->
-                            NotebookCard(library, n, look, palette, asList, showDetails, { onOpen(n) }, { deleting = n }, { renaming = n; newName = n.title }, { sharing = n })
+                            NotebookCard(library, n, look, palette, asList, showDetails, { onOpen(n) }, { deleting = n }, { renaming = n; newName = n.title })
                         }
                     }
                 }
@@ -447,6 +447,7 @@ private fun LibraryScreen(library: Library, onBooks: () -> Unit, onOpen: (Notebo
             paper, { paper = it; prefs.edit().putString("newPaper", it.name).apply() },
             { backup("qalam-backup-${java.time.LocalDate.now()}.zip") },
             { restore.launch(arrayOf("application/zip", "application/octet-stream")) },
+            { version++ },
         ) { settings = false }
         if (creating) AlertDialog(
             onDismissRequest = { creating = false },
@@ -477,7 +478,6 @@ private fun LibraryScreen(library: Library, onBooks: () -> Unit, onOpen: (Notebo
             },
             dismissButton = { TextButton(onClick = { creating = false }) { Text(L("إلغاء")) } },
         )
-        sharing?.let { n -> ShareNotebook(library, n) { sharing = null } }
         renaming?.let { n ->
             AlertDialog(
                 onDismissRequest = { renaming = null },
@@ -494,8 +494,8 @@ private fun LibraryScreen(library: Library, onBooks: () -> Unit, onOpen: (Notebo
             )
         }
         deleting?.let { n ->
-            Confirm(L("حذف دفتر «${n.title}» نهائياً؟", "Delete notebook «${n.title}» permanently?"), { deleting = null }) {
-                library.delete(n.id)
+            Confirm(L("حذف دفتر «${n.title}»؟ هتلاقيه في المحذوفات 30 يوم.", "Delete notebook «${n.title}»? It stays in the bin for 30 days."), { deleting = null }) {
+                runCatching { library.trash(n.id) }
                 version++
             }
         }
@@ -598,7 +598,7 @@ private fun NewCard(look: Look, p: Palette, asList: Boolean, label: String, onCl
 @Composable
 private fun NotebookCard(
     library: Library, n: Notebook, look: Look, p: Palette, asList: Boolean, details: Boolean,
-    open: () -> Unit, delete: () -> Unit, rename: () -> Unit, share: () -> Unit,
+    open: () -> Unit, delete: () -> Unit, rename: () -> Unit,
 ) {
     val image by rememberCover(library, n)
     val web = library.isHtml(n.id)
@@ -619,19 +619,10 @@ private fun NotebookCard(
             name()
             if (details) small(Modifier)
         }
-        TextButton(onClick = share) { Text(L("مشاركة", "Share")) }
         TextButton(onClick = rename) { Text(L("تسمية")) }
         TextButton(onClick = delete) { Text(L("حذف")) }
     } else Column {
-        Box {
-            CoverBox(image, look, p, Modifier.fillMaxWidth().clickable(onClick = open), web)
-            Text(
-                L("مشاركة", "Share"),
-                Modifier.align(Alignment.TopEnd).padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = 0.55f)).clickable(onClick = share).padding(horizontal = 10.dp, vertical = 6.dp),
-                color = Color.White, style = MaterialTheme.typography.labelMedium,
-            )
-        }
+        CoverBox(image, look, p, Modifier.fillMaxWidth().clickable(onClick = open), web)
         Box(Modifier.padding(top = 14.dp)) { name() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (details) small(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
@@ -649,12 +640,15 @@ private fun LibrarySettings(
     coverSize: Int, setCoverSize: (Int) -> Unit, asList: Boolean, setList: (Boolean) -> Unit,
     sort: Int, setSort: (Int) -> Unit, showContinue: Boolean, setContinue: (Boolean) -> Unit,
     showDetails: Boolean, setDetails: (Boolean) -> Unit, paper: Paper, setPaper: (Paper) -> Unit,
-    backup: () -> Unit, restore: () -> Unit, close: () -> Unit,
+    backup: () -> Unit, restore: () -> Unit, changed: () -> Unit, close: () -> Unit,
 ) {
     var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
     var pdfEndless by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
     var splash by remember { mutableStateOf(prefs.getBoolean("splash", true)) }
+    var bin by remember { mutableStateOf(false) }
     var finger by remember { mutableStateOf(prefs.getBoolean("finger", false)) }
+    var aiSettings by remember { mutableStateOf(false) }
+    if (aiSettings) AiSettingsDialog(prefs) { aiSettings = false }
     fun keep(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
     fun keepInt(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
     @Composable
@@ -730,6 +724,26 @@ private fun LibrarySettings(
         SwitchRow(L("الكتابة بالإصبع"), finger) { finger = it; keep("finger", it) }
         SwitchRow(L("شعار البداية عند فتح التطبيق"), splash) { splash = it; keep("splash", it) }
         SwitchRow(L("شريط الكتابة بالتصميم الجديد (كبسولات عايمة)"), !Ui.classic) { Ui.classic = !it; keep("classic", !it) }
+        SectionTitle(L("الذكاء الاصطناعي"))
+        ActionRow(L("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)")) { aiSettings = true }
+        AiCommandBox(
+            prefs,
+            "look: رقم التصميم الكامل:\n" + looks.mapIndexed { i, l -> "  $i = ${l.name} (ألوانه: " + l.palettes.mapIndexed { j, c -> "$j = ${c.name}" }.joinToString("، ") + ")" }.joinToString("\n") +
+                "\ncolor: رقم مجموعة الألوان للتصميم (الجديد إن غيّرته معه).\nnight: true/false الوضع الليلي.\n" +
+                "list: true قائمة، false شبكة.\ncoverSize: 0 صغير، 1 متوسط، 2 كبير.\nsort: 0 الأحدث، 1 الاسم، 2 عدد الصفحات.\n" +
+                "showContinue: بطاقة «تابع من حيث وقفت».\nshowDetails: عدد الصفحات والمجلد.\nnewBar: true لشريط الكتابة العايم، false للكلاسيكي.",
+        ) { o ->
+            val newLook = o.optInt("look", lookAt).takeIf { it in looks.indices } ?: lookAt
+            if (newLook != lookAt) setLook(newLook)
+            o.optInt("color", -1).takeIf { it in looks[newLook].palettes.indices }?.let(setColor)
+            if (o.has("night")) { Ui.night = o.getBoolean("night"); keep("night", Ui.night) }
+            if (o.has("list")) setList(o.getBoolean("list"))
+            o.optInt("coverSize", -1).takeIf { it in 0..2 }?.let(setCoverSize)
+            o.optInt("sort", -1).takeIf { it in 0..2 }?.let(setSort)
+            if (o.has("showContinue")) setContinue(o.getBoolean("showContinue"))
+            if (o.has("showDetails")) setDetails(o.getBoolean("showDetails"))
+            if (o.has("newBar")) { Ui.classic = !o.getBoolean("newBar"); keep("classic", Ui.classic) }
+        }
         ScreenRateSection()
         SectionTitle(L("التحديثات"))
         val context = LocalContext.current.applicationContext
@@ -738,5 +752,11 @@ private fun LibrarySettings(
         // the system file picker can save to Google Drive when it is installed
         ActionRow(L("عمل نسخة احتياطية")) { close(); backup() }
         ActionRow(L("استعادة نسخة")) { close(); restore() }
+        var auto by remember { mutableStateOf(prefs.getBoolean("autoBackup", false)) }
+        SwitchRow(L("نسخة تلقائية كل يوم في التنزيلات/Qalam", "Daily automatic copy in Downloads/Qalam"), auto) {
+            auto = it; keep("autoBackup", it); if (it) autoBackup(context, now = true)
+        }
+        ActionRow(L("المحذوفات", "Bin")) { bin = true }
+        if (bin) Bin(library, changed) { bin = false }
     }
 }

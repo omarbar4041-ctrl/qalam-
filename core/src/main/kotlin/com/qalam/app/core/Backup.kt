@@ -7,13 +7,13 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-/** All notebooks, snippets and books in one zip file. */
+/** All notebooks and snippets in one zip file. */
 object Backup {
     private val folders = listOf("notebooks", "snippets", "books")
 
-    fun write(root: File, out: OutputStream, only: List<String> = folders) {
+    fun write(root: File, out: OutputStream) {
         ZipOutputStream(out.buffered()).use { zip ->
-            for (folder in only) {
+            for (folder in folders) {
                 File(root, folder).walkTopDown()
                     .filter { it.isFile && !it.name.endsWith(".tmp") && !it.name.endsWith(".damaged") }
                     .forEach { file ->

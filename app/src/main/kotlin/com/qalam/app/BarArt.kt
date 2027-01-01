@@ -137,6 +137,7 @@ object BarArt {
             }
             "snip" -> art(key) { line(Indigo, "M3 8 L3 3 L8 3 M16 3 L21 3 L21 8 M21 16 L21 21 L16 21 M8 21 L3 21 L3 16", 2.2f); fill(Sun, "M7 7 L17 7 L17 17 L7 17 Z") }
             "laser" -> art(key) { line(Color(0xFF3D4460), "M4 20 L12 12", 3f); fill(Red, "M16 5 C20 5 20 11 16 11 C12 11 12 5 16 5 Z"); line(Orange, "M16 1.5 L16 3 M21 3 L20 4 M22.5 8 L21 8") }
+            "ai" -> art(key) { fill(Indigo, "M11 3 L13.5 9.5 L20 12 L13.5 14.5 L11 21 L8.5 14.5 L2 12 L8.5 9.5 Z"); fill(Sun, "M19 2 L20 5 L23 6 L20 7 L19 10 L18 7 L15 6 L18 5 Z") }
             "rotate" -> art(key) { line(Indigo, "M19.5 12 C19.5 16 16 19.5 12 19.5 C8 19.5 4.5 16 4.5 12 C4.5 8 8 4.5 12 4.5 C15 4.5 17 6 18.5 8 M19 3.5 L18.7 8.5 L14 8", 2.2f) }
             "lockOpen" -> art(key) { line(line, "M8 11 L8 7 C8 2 16 2 16 6", 2.2f); fill(line.copy(alpha = 0.55f), "M5 11 L19 11 L19 21 L5 21 Z") }
             "lockPan" -> art(key) { line(Orange, "M8 11 L8 7 C8 2 16 2 16 7", 2.2f); fill(Sun, "M5 11 L19 11 L19 21 L5 21 Z") }
