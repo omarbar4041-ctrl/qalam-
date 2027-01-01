@@ -1166,24 +1166,63 @@ class InkView(
     }
 
     fun paste() {
-        val current = page ?: return
-        if (busy || Clip.strokes.isEmpty()) return
-        val box = Selection.bounds(Clip.strokes) ?: return
+        receive(Clip.strokes, Clip.pictures, null)
+    }
+
+    /** What is chosen, with the files of its pictures; null when nothing is. */
+    fun picked(): Pair<List<Stroke>, Map<String, java.io.File>>? = if (selected.isEmpty()) null else
+        selected.toList() to selected.filter { it.tool == Tool.IMAGE }.associate { it.text to java.io.File(library.dir(notebook), it.text) }
+
+    /** Takes what is chosen off this page; says which page's file it left and what left it. */
+    fun removePicked(): Pair<java.io.File, Change>? {
+        if (selected.isEmpty() || busy) return null
+        val change = Change(selected, emptyList())
+        val from = library.journalFile(notebook, info.id)
+        applySelection(change, false)
+        return from to change
+    }
+
+    /** Is this point of the screen over this page? */
+    fun contains(x: Float, y: Float): Boolean {
+        val at = IntArray(2)
+        getLocationOnScreen(at)
+        return x >= at[0] && x <= at[0] + width && y >= at[1] && y <= at[1] + height
+    }
+
+    /** Puts strokes on this page, centred on the screen point [at] or on the middle of what is seen. */
+    fun receive(strokes: List<Stroke>, pictures: Map<String, java.io.File>, at: Pair<Float, Float>?): Boolean {
+        val current = page ?: return false
+        if (busy || strokes.isEmpty() || (placeholder != null && current === placeholder)) return false
+        val box = Selection.bounds(strokes) ?: return false
         val names = HashMap<String, String>()
         // the pictures come along into this notebook
-        for ((name, file) in Clip.pictures) runCatching {
+        for ((name, file) in pictures) runCatching {
             val to = "img-${System.currentTimeMillis()}-${names.size}.png"
             file.copyTo(java.io.File(library.dir(notebook), to))
             names[name] = to
         }
-        val strokes = Clip.strokes.mapNotNull { if (it.tool != Tool.IMAGE) it else names[it.text]?.let { n -> it.copy(text = n) } }
-        val change = Selection.paste(current, strokes, centerX() - box.centerX, centerY() - box.centerY)
+        val coming = strokes.mapNotNull { if (it.tool != Tool.IMAGE) it else names[it.text]?.let { n -> it.copy(text = n) } }
+        // nothing may be left behind: a picture that could not be copied stops the whole transfer
+        if (coming.size != strokes.size) { toast(L("تعذر نقل الصورة", "Could not copy the picture")); return false }
+        var x = centerX()
+        var y = centerY()
+        if (at != null) {
+            val here = IntArray(2)
+            getLocationOnScreen(here)
+            x = (at.first - here[0] - offX) / scale
+            y = (at.second - here[1] - offY) / scale
+        }
+        val change = Selection.paste(current, coming, x - box.centerX, y - box.centerY)
         clearSelection()
         insert(change)
         selected = change.added
         onSelection(selected.isNotEmpty())
         invalidate()
+        return true
     }
+
+    /** Told where on the screen the chosen writing was let go outside this page; true when it was taken there. */
+    var onDropOut: ((Float, Float) -> Boolean)? = null
 
     /** A turned or mirrored copy of a picture's file; the old one stays for undo. */
     private fun turned(s: Stroke, matrix: Matrix): String = runCatching {
@@ -2288,7 +2327,25 @@ class InkView(
             livePoints.all { hypot(it.x - start.x, it.y - start.y) < 6f } &&
             toggleCover(start.x, start.y, hideAgain = false)
         ) livePoints.clear()
-        if (!cancelled && current != null && gestureSpecial != Special.NONE) finishSpecial(current)
+        var droppedOut = false
+        val drop = onDropOut
+        val last = lastRaw
+        if (!cancelled && moving && drop != null && last != null) {
+            val x = last.x * scale + offX
+            if (x < 0f || x > width) {
+                val here = IntArray(2)
+                getLocationOnScreen(here)
+                val sx = here[0] + x
+                val sy = here[1] + last.y * scale + offY
+                resetDrag()
+                // the pen is up: the transfer may change the page now
+                penId = -1
+                droppedOut = true
+                drop(sx, sy)
+                refresh()
+            }
+        }
+        if (!droppedOut && !cancelled && current != null && gestureSpecial != Special.NONE) finishSpecial(current)
         if (!cancelled && current != null && gestureSpecial == Special.NONE) {
             val change = if (session != null) {
                 session.result()

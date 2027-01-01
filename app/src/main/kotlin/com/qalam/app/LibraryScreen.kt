@@ -127,6 +127,7 @@ private fun AppBody() {
     var leaving by remember { mutableStateOf(false) }
     fun close() {
         asking = false; leaving = false
+        Moves.forget()
         open = null; session = null
         Preload.ready.clear()
     }
@@ -168,7 +169,7 @@ private fun AppBody() {
         val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { openFile(app, library, uri) }
         }
-        result.onSuccess { open = null; Preload.ready.clear(); loading = it }
+        result.onSuccess { open = null; Moves.forget(); Preload.ready.clear(); loading = it }
             .onFailure { Toast.makeText(app, L("تعذر فتح الملف: ${it.message}", "Could not open the file: ${it.message}"), Toast.LENGTH_LONG).show() }
         Incoming.pdf = null
     }
@@ -200,6 +201,7 @@ private fun AppBody() {
                 val visit = session
                 io.execute {
                     val result = runCatching { visit?.discard() }
+                    Moves.giveBack()
                     context.mainExecutor.execute {
                         forgetPages()
                         result.onFailure { Toast.makeText(context, L("تعذر إلغاء التعديلات: ${it.message}", "Could not discard the changes: ${it.message}"), Toast.LENGTH_LONG).show() }

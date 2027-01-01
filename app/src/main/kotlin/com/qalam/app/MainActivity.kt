@@ -399,6 +399,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var canUndo by remember { mutableStateOf(false) }
     var canRedo by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<InkView?>(null) }
+    val splitContext = LocalContext.current.applicationContext
+    val split = remember(start.id) { SplitState(splitContext, start.id) }
+    var picking2 by remember { mutableStateOf(false) }
+    if (picking2) SplitPicker(library, start.id, { picking2 = false }) { split.show(it); picking2 = false }
     flipper[0] = { d -> view?.openAdjacent(d) == true }
     /** A new page goes right after this one (page 60 stays 60, the new one is 61) and opens at once. */
     fun addAndOpen(paper: Paper, tint: Int, like: PageInfo? = null) {
@@ -992,6 +996,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SwitchRow(L("مؤشر القراءة"), pointerOn) { pointerOn = it }
                     ActionRow(L("إخفاء كل الأدوات (اسحب من أعلى للرجوع)"), close { quiet = true })
                     ActionRow(L("علامة «مهم»"), close { markMode = true })
+                    ActionRow(L("ملاحظتين جنب بعض", "Two notes side by side"), close { picking2 = true })
                     ActionRow(L("ترتيب أدوات الشريط"), close { arranging = true })
                     ScreenRateSection()
                     }
@@ -1229,7 +1234,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             key(notebook.id, nav.built) {
             DisposableEffect(Unit) { hasSelection = false; hasRegion = false; curtain = 0f; onDispose {} }
             AndroidView(
-                modifier = Modifier.fillMaxSize().then(pagePad).clipToBounds(),
+                modifier = Modifier.fillMaxSize().then(pagePad).then(split.roomForMain()).clipToBounds(),
                 factory = { viewContext ->
                     InkView(viewContext, library, notebook.id, info) { u, r -> canUndo = u; canRedo = r }.also {
                         view = it
@@ -1285,6 +1290,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.onSelection = { value -> hasSelection = value }
                     it.onRegion = { value -> hasRegion = value }
                     it.curtain = curtain
+                    // dragging the chosen writing over to the other note drops it there
+                    it.onDropOut = { x, y ->
+                        val from = view
+                        val to = split.view
+                        from != null && to != null && to.contains(x, y) && send(from, to, true, false, x to y)
+                    }
                     it.onTapAway = if (sheetOn && !presenting) ({ sheetOn = false; sheet = null }) else null
                 },
             )
@@ -1303,6 +1314,9 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 PanStrips({ dy -> view?.panBy(0f, dy) }, { vy -> view?.fling(0f, vy * 1.6f) }, { view?.stopFling() },
                     // a side taken by the straight bar has no strip under it
                     left = (!flipOn || flipLeft) && !(barEdge && barSide == 2 && !full), right = (!flipOn || flipRight) && !(barEdge && barSide == 3 && !full))
+            }
+            if (split.open && !presenting) Box(Modifier.fillMaxSize().then(pagePad)) {
+                SplitPane(library, split, setUp = { setUp(it) }, main = { view }, change = { picking2 = true })
             }
             if (options && !erasing && special == Special.NONE && tool != Tool.HIGHLIGHTER && !presenting && !quiet) {
                 Box(Modifier.fillMaxSize().onTouchOutside { options = false })
@@ -1365,7 +1379,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 Modifier.align(if (barSide == 2) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight),
                 tableStyle, { tableStyle = it; prefs.edit().putInt("tableStyle", it).apply() },
             ) { columns, rows -> view?.insertTable(columns, rows, tableStyle) }
-            if (knobOn && !presenting && !quiet && !sheetOn) ScrollKnob(
+            if (knobOn && !presenting && !quiet && !sheetOn && !split.open) ScrollKnob(
                 scrollAt, scrolled, left = barSide == 3,
                 start = { view?.scrubStart() }, to = { view?.scrubTo(it) }, end = { view?.scrubEnd() },
                 label = {
@@ -1418,6 +1432,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         act(L("نسخ", "Copy")) { it.copySelection(false) }
                     }
                     if (Clip.strokes.isNotEmpty()) act(L("لصق", "Paste")) { it.paste() }
+                    if (hasSelection && split.open) {
+                        act(L("انقل للتانية", "Move across")) { from -> split.view?.let { send(from, it, true, false) } }
+                        act(L("انسخ للتانية", "Copy across")) { from -> split.view?.let { send(from, it, false, false) } }
+                    }
                     if (hasSelection) {
                         act(L("تكرار", "Duplicate")) { it.duplicateSelection() }
                         act(L("حذف", "Delete")) { it.deleteSelection() }
