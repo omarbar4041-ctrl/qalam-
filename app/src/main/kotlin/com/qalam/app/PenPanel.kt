@@ -44,16 +44,16 @@ private fun loadFavourites(context: Context) = (context.getSharedPreferences("qa
 private val softSet = listOf(0xFFE53935, 0xFFD81B60, 0xFF8E24AA, 0xFF3949AB, 0xFF039BE5, 0xFF00897B, 0xFF43A047, 0xFF6D4C41).map { it.toInt() }
 private val deepSet = listOf(0xFFBC0A14, 0xFF7A1F3D, 0xFF3F1D75, 0xFF0D2C6E, 0xFF01579B, 0xFF004D40, 0xFF1B5E20, 0xFF37474F).map { it.toInt() }
 
-/** The pen settings: pens standing in a row, thickness, line levelling and colours. */
+/** The pen settings: pens standing in a row, thickness and colours. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PenPanel(
     modifier: Modifier,
     kinds: List<Pair<Tool, String>>, anyRemoved: Boolean,
-    tool: Tool, color: Color, width: Float, smoothing: Float, style: Int,
+    tool: Tool, color: Color, width: Float, style: Int,
     mine: List<Int>,
     select: (Tool) -> Unit, remove: (Tool) -> Unit, restore: () -> Unit,
-    setColor: (Color) -> Unit, setWidth: (Float) -> Unit, setSmoothing: (Float) -> Unit, setStyle: (Int) -> Unit,
+    setColor: (Color) -> Unit, setWidth: (Float) -> Unit, setStyle: (Int) -> Unit,
     addColor: (Int) -> Unit, forgetColor: (Int) -> Unit, moreColors: () -> Unit, close: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -132,7 +132,6 @@ fun PenPanel(
                 }
             }
             ColorShelf(mine, color.toArgb(), (recent + softSet + deepSet).distinct(), { setColor(Color(it)) }, addColor, forgetColor, moreColors)
-            BarSwitch(L("تسوية الخطوط"), smoothing > 0f) { setSmoothing(if (it) 0.5f else 0f) }
     }
     removing?.let { (kind, name) ->
         AlertDialog(

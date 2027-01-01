@@ -10,8 +10,8 @@ android {
         applicationId = "com.qalam.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 128
-        versionName = "1.28"
+        versionCode = 129
+        versionName = "1.29"
     }
     // one permanent key, kept in a GitHub secret, so every build installs over the last one
     System.getenv("QALAM_KEYSTORE")?.let { path ->
@@ -36,8 +36,6 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
-    // guesses where the pen is heading, so the line on screen keeps up with it
-    implementation("androidx.input:input-motionprediction:1.0.0")
     // handwriting to typed text, on the device
     implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
     // the document scanner: finds the paper, crops and cleans it, as CamScanner does

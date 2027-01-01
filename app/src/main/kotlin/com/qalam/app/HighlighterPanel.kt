@@ -40,9 +40,9 @@ private val readyShades = listOf(
 @Composable
 fun HighlighterPanel(
     modifier: Modifier,
-    color: Color, width: Float, density: Float, smoothing: Float, straight: Boolean, level: Boolean,
+    color: Color, width: Float, density: Float, straight: Boolean, level: Boolean,
     mine: List<Int>,
-    setColor: (Color) -> Unit, setWidth: (Float) -> Unit, setDensity: (Float) -> Unit, setSmoothing: (Float) -> Unit,
+    setColor: (Color) -> Unit, setWidth: (Float) -> Unit, setDensity: (Float) -> Unit, 
     setStraight: (Boolean) -> Unit, setLevel: (Boolean) -> Unit,
     addColor: (Int) -> Unit, forgetColor: (Int) -> Unit, moreColors: () -> Unit, close: () -> Unit,
 ) = BarCard(modifier, 300.dp, L("الهايلايتر"), close) {
@@ -93,5 +93,4 @@ fun HighlighterPanel(
         }
     }
     BarSwitch(L("عدّل الميل البسيط على السطر"), level, setLevel)
-    BarSwitch(L("تسوية الخطوط"), smoothing > 0f) { setSmoothing(if (it) 0.5f else 0f) }
 }

@@ -110,8 +110,6 @@ class Renderer {
 
     private var darkPaper = false
 
-    /** The thickness of the line last drawn, when the short predicted stretch has to match it. */
-    private var tipWidth = 0f
 
     /** Finds a pasted picture by its file name. */
     var images: (String) -> Bitmap? = { null }
@@ -407,21 +405,10 @@ class Renderer {
         }
     }
 
-    /** The short predicted stretch ahead of the pen: a plain line that is never part of the curve. */
-    fun tip(canvas: Canvas, color: Int, width: Float, from: Point, to: Point) {
-        paint.color = color
-        paint.style = Paint.Style.STROKE
-        // the same thickness as the line it continues, so the end under the pen does not change size
-        paint.strokeWidth = if (tipWidth > 0f) tipWidth else width * 0.8f
-        canvas.drawLine(from.x, from.y, to.x, to.y, paint)
-    }
-
     /** A dashed or dotted line: one even path, broken at regular steps. */
     private fun broken(canvas: Canvas, tool: Tool, width: Float, points: List<Point>, style: Int) {
-        val steady = Curve.faithful(points, 2, 24f)
-        val smooth = Curve.smooth(steady, fine)
+        val smooth = Curve.smooth(points, fine)
         val w = if (tool == Tool.TEACHER) width * PenTune.body else width
-        tipWidth = w
         val path = Path().apply {
             moveTo(smooth[0].x, smooth[0].y)
             for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)
@@ -438,7 +425,6 @@ class Renderer {
     fun stroke(canvas: Canvas, tool: Tool, color: Int, width: Float, points: List<Point>, style: Int = 0) {
         if (points.isEmpty()) return
         paint.color = color
-        tipWidth = 0f
         if (tool == Tool.HIGHLIGHTER) {
             marker(canvas, color, width, points, if (darkPaper) BlendMode.LIGHTEN else BlendMode.DARKEN)
             return
@@ -462,7 +448,6 @@ class Renderer {
         if (points.size == 1) {
             paint.style = Paint.Style.FILL
             val dot = if (tool == Tool.TEACHER) width * PenTune.body else widthAt(points[0])
-            if (tool == Tool.TEACHER) tipWidth = dot
             canvas.drawCircle(points[0].x, points[0].y, dot / 2, paint)
             return
         }
@@ -488,17 +473,14 @@ class Renderer {
         }
         paint.style = Paint.Style.STROKE
         if (tool == Tool.TEACHER) {
-            // steadied the same way while writing and after, so the line does not jump when the pen lifts
             // one line of one thickness with round ends, as in Samsung Notes. The curve is cut finely even
             // while writing, so small writing from far away stays round and does not change on lifting
-            val steady = Curve.faithful(points, 3, 40f)
-            val smooth = Curve.smooth(steady, minOf(fine, 1f), longest = 40f)
+            val smooth = Curve.smooth(points, minOf(fine, 1f), longest = 40f)
             val path = Path().apply {
                 moveTo(smooth[0].x, smooth[0].y)
                 for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)
             }
-            tipWidth = width * PenTune.body
-            paint.strokeWidth = tipWidth
+            paint.strokeWidth = width * PenTune.body
             canvas.drawPath(path, paint)
             return
         }
@@ -507,10 +489,8 @@ class Renderer {
             return
         }
         if (tool == Tool.BALLPOINT) {
-            // one path of constant width: no joints and no pressure, like a real ballpoint. Hand shake
-            // is taken out the same way while writing and after, so the line stays clean and never jumps
-            val steady = Curve.faithful(points, 3, 24f)
-            val smooth = Curve.smooth(steady, fine, longest = 24f)
+            // one path of constant width: no joints and no pressure, like a real ballpoint
+            val smooth = Curve.smooth(points, fine, longest = 24f)
             val path = Path().apply {
                 moveTo(smooth[0].x, smooth[0].y)
                 for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)

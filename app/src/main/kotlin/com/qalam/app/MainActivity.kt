@@ -347,7 +347,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val activity = LocalContext.current as? android.app.Activity
     var color by remember { mutableStateOf(Color(vivid(prefs.getInt("color", VIVID_RED), prefs.getString("tool", "") == Tool.HIGHLIGHTER.name))) }
     var width by remember { mutableFloatStateOf(prefs.getFloat("width", 2f).coerceIn(PEN_SIZES)) }
-    var smoothing by remember { mutableFloatStateOf(prefs.getFloat("smoothing", 0.3f)) }
     var erasing by remember { mutableStateOf(false) }
     var partial by remember { mutableStateOf(prefs.getBoolean("partial", false)) }
     var eraseFilter by remember { mutableStateOf(runCatching { EraseFilter.valueOf(prefs.getString("eraseFilter", "ALL")!!) }.getOrDefault(EraseFilter.ALL)) }
@@ -373,10 +372,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val tipsContext = LocalContext.current
     val tips = remember { TipSettings(tipsContext) }
     var tipsOpen by remember { mutableStateOf(false) }
-    var sensitive by remember { mutableStateOf(prefs.getBoolean("sensitive", false)) }
-    LaunchedEffect(sensitive) { prefs.edit().putBoolean("sensitive", sensitive).apply() }
-    var fastPen by remember { mutableStateOf(prefs.getBoolean("fastPen", false)) }
-    LaunchedEffect(fastPen) { prefs.edit().putBoolean("fastPen", fastPen).apply() }
     var glide by remember { mutableStateOf(prefs.getBoolean("glide", false)) }
     LaunchedEffect(glide) { prefs.edit().putBoolean("glide", glide).apply() }
     var sense by remember { mutableStateOf(prefs.getBoolean("sense", true)) }
@@ -468,7 +463,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
             }
         }
     }
-    // every pen also keeps its own thickness, smoothing and (highlighter) density
+    // every pen also keeps its own thickness and (highlighter) density
     fun loadMap(key: String) = mutableStateMapOf<Tool, Float>().apply {
         runCatching {
             (prefs.getString(key, "") ?: "").split(',').filter { it.contains(':') }.forEach { e ->
@@ -478,7 +473,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
         }
     }
     val toolWidths = remember { loadMap("toolWidths") }
-    val toolSmooth = remember { loadMap("toolSmooth") }
     val toolDensity = remember { loadMap("toolDensity") }
     val toolStyles = remember { loadMap("toolStyles") }
     fun lineStyle() = toolStyles[tool]?.toInt() ?: 0
@@ -541,13 +535,11 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     fun selectTool(t: Tool) {
         toolColors[tool] = color
         toolWidths[tool] = width
-        toolSmooth[tool] = smoothing
         toolDensity[tool] = density
         tool = t
         if (t != Tool.HIGHLIGHTER) penKind = t
         color = toolColors[t] ?: color
         width = (toolWidths[t] ?: if (t == Tool.HIGHLIGHTER) 4f else 2f).coerceIn(PEN_SIZES)
-        smoothing = toolSmooth[t] ?: 0.3f
         density = toolDensity[t] ?: 0.35f
         erasing = false
         special = Special.NONE
@@ -602,15 +594,14 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val exportRange = rememberExporter("application/pdf") { Pdf.export(library, rangeNb, it) }
     val exportVideo = rememberExporter("video/mp4") { Video.export(library, notebook.id, notebook.pages[index], it) }
     // everything the user sets is kept until the user changes it
-    LaunchedEffect(tool, color, width, smoothing, density, partial, eraseFilter, eraseArea, eraserSize, eraseReturns,
-        penKind, finger, straight, lock, pointerOn, toolStyles.toMap(), toolColors.toMap(), toolWidths.toMap(), toolSmooth.toMap(), toolDensity.toMap()) {
+    LaunchedEffect(tool, color, width, density, partial, eraseFilter, eraseArea, eraserSize, eraseReturns,
+        penKind, finger, straight, lock, pointerOn, toolStyles.toMap(), toolColors.toMap(), toolWidths.toMap(), toolDensity.toMap()) {
         prefs.edit().putString("tool", tool.name).putInt("color", color.toArgb()).putFloat("width", width)
-            .putFloat("smoothing", smoothing).putFloat("density", density).putBoolean("partial", partial)
+            .putFloat("density", density).putBoolean("partial", partial)
             .putString("eraseFilter", eraseFilter.name).putBoolean("eraseArea", eraseArea).putFloat("eraserSize", eraserSize)
             .putBoolean("eraseReturns", eraseReturns).putString("penKind", penKind.name)
             .putBoolean("straight", straight).putBoolean("finger", finger).putInt("lock", lock).putBoolean("pointer", pointerOn)
             .putString("toolWidths", toolWidths.entries.joinToString(",") { "${it.key.name}:${it.value}" })
-            .putString("toolSmooth", toolSmooth.entries.joinToString(",") { "${it.key.name}:${it.value}" })
             .putString("toolStyles", toolStyles.entries.joinToString(",") { "${it.key.name}:${it.value}" })
             .putString("toolDensity", toolDensity.entries.joinToString(",") { "${it.key.name}:${it.value}" })
             .putString("toolColors", toolColors.entries.joinToString(",") { "${it.key.name}:${it.value.toArgb()}" }).apply()
@@ -1017,8 +1008,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SwitchRow(L("المسح بظهر اليد"), hand) { hand = it }
                     SwitchRow(L("مستشعر الصباعين"), sense) { sense = it }
                     SwitchRow(L("انزلاق بعد الزوم"), glide) { glide = it }
-                    SwitchRow(L("حساسية كتابة عالية"), sensitive) { sensitive = it }
-                    SwitchRow(L("قلم أسرع (تجريبي)"), fastPen) { fastPen = it }
                     SwitchRow(L("مسح الفاضي يرجّع القلم"), eraseMissReturns) { eraseMissReturns = it }
                     }
                     2 -> {
@@ -1175,7 +1164,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 } else color.toArgb()
                 it.penWidth = width
                 it.lineStyle = lineStyle()
-                it.smoothing = smoothing
                 it.erasing = erasing
                 it.partialErase = partial
                 it.eraseFilter = eraseFilter
@@ -1214,13 +1202,10 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     surface.color = if (tool == Tool.HIGHLIGHTER) color.copy(alpha = density).toArgb() else color.toArgb()
                     surface.penWidth = width
                     surface.lineStyle = lineStyle()
-                    surface.smoothing = smoothing
                 }
-                it.sensitive = sensitive
                 it.styleColor = styleColor
                 it.styleWidth = styleWidth
                 it.glide = glide
-                it.fastPen = fastPen
                 it.sense = sense
                 it.gestures = gestures.toMap()
                 it.handSize = handSize
@@ -1323,14 +1308,14 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 PenPanel(
                     Modifier.align(panelAt),
                     keptKinds, keptKinds.size < penKinds.size,
-                    tool, color, width, smoothing, lineStyle(), myColors.listFor(tool),
+                    tool, color, width, lineStyle(), myColors.listFor(tool),
                     select = { selectTool(it) },
                     remove = { gone ->
                         if ("kind_" + gone.name !in hidden) hidden.add("kind_" + gone.name)
                         if (tool == gone) selectTool(keptKinds.first { it.first != gone }.first)
                     },
                     restore = { hidden.removeAll { it.startsWith("kind_") } },
-                    setColor = { color = it }, setWidth = { width = it }, setSmoothing = { smoothing = it }, setStyle = { toolStyles[tool] = it.toFloat() },
+                    setColor = { color = it }, setWidth = { width = it }, setStyle = { toolStyles[tool] = it.toFloat() },
                     addColor = { myColors.add(tool, it) }, forgetColor = { deletingColor = it }, moreColors = { picking = true; options = false }, close = { options = false },
                 )
                 }
@@ -1348,8 +1333,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 Smaller(0.74f) {
                     HighlighterPanel(
                         Modifier.align(panelAt),
-                        color, width, density, smoothing, straight, levelHighlight, myColors.listFor(tool),
-                        setColor = { color = it }, setWidth = { width = it }, setDensity = { density = it }, setSmoothing = { smoothing = it },
+                        color, width, density, straight, levelHighlight, myColors.listFor(tool),
+                        setColor = { color = it }, setWidth = { width = it }, setDensity = { density = it },
                         setStraight = { straight = it },
                         setLevel = { levelHighlight = it; resumePrefs.edit().putBoolean("levelHighlight", it).apply() },
                         addColor = { myColors.add(tool, it) }, forgetColor = { deletingColor = it }, moreColors = { picking = true; options = false }, close = { options = false },

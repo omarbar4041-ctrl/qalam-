@@ -407,7 +407,6 @@ private val english: Map<String, String> by lazy {
         put("مستشعر الصباعين", "Two-finger sensor")
         put("انزلاق بعد الزوم", "Glide after zoom")
         put("حساسية كتابة عالية", "High writing sensitivity")
-        put("قلم أسرع (تجريبي)", "Faster pen (trial)")
         put("مسح الفاضي يرجّع القلم", "Erasing empty space returns to the pen")
         put("صفحات PDF الجديدة لانهائية", "New PDF pages are endless")
         put("صفحات الدفاتر الجديدة A4", "New notebook pages are A4")

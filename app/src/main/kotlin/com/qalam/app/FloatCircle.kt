@@ -42,7 +42,6 @@ class FloatState(context: Context) {
 
     private val toolColors = map("toolColors") { it.toInt() }
     private val toolWidths = map("toolWidths") { it.toFloat() }
-    private val toolSmooth = map("toolSmooth") { it.toFloat() }
     private val toolDensity = map("toolDensity") { it.toFloat() }
     private val toolStyles = map("toolStyles") { it.toFloat() }
 
@@ -98,7 +97,6 @@ class FloatState(context: Context) {
         val density = toolDensity[tool] ?: prefs.getFloat("density", 0.35f)
         pen.color = if (tool == Tool.HIGHLIGHTER) color.copy(alpha = density).toArgb() else color.toArgb()
         pen.width = width
-        pen.smoothing = toolSmooth[tool] ?: 0.3f
         pen.style = toolStyles[tool]?.toInt() ?: LINE_SOLID
         pen.erasing = erasing
         pen.partial = partial

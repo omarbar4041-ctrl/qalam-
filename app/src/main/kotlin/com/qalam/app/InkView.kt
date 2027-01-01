@@ -17,7 +17,6 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
-import androidx.input.motionprediction.MotionEventPredictor
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -142,14 +141,8 @@ class InkView(
     /** Solid, dashed or dotted; the highlighter is always solid. */
     var lineStyle = 0
     private val liveStyle get() = if (liveTool == Tool.HIGHLIGHTER) 0 else lineStyle
-    var smoothing = 0.3f
-    /** Every touch of the pen leaves ink at once, however light or short: no smoothing lag, and a light press counts as a firm one. */
-    var sensitive = false
     /** A touch that changed the zoom stops the moment the fingers are lifted; plain scrolling always glides. On: it glides after zooming too. */
     var glide = false
-    /** Trial: the device's own motion prediction draws the line closer to the pen. Only ever drawn, never saved. */
-    var fastPen = false
-    private val motionPredictor by lazy { MotionEventPredictor.newInstance(this) }
 
     /** Two fingers are told apart: travelling together scrolls without zooming. */
     var sense = true
@@ -601,7 +594,6 @@ class InkView(
         penIsFinger = true
         gestureSpecial = Special.NONE
         livePoints.clear()
-        predicted = null
         lastRaw = null
         handX = e.getX(i)
         handY = e.getY(i)
@@ -1237,8 +1229,6 @@ class InkView(
     private var penIsFinger = false
     private val livePoints = ArrayList<Point>()
     private var liveTool = Tool.INK
-    private var smoother = Smoother(0f)
-    private var predicted: Point? = null
     private var lastRaw: Point? = null
     private var rawBefore: Point? = null
     private var lastTime = 0L
@@ -1510,7 +1500,6 @@ class InkView(
             renderer.step = 3f
             renderer.live = true
             renderer.stroke(canvas, liveTool, color, penWidth, shown(), liveStyle)
-            predicted?.let { if (liveTool != Tool.HIGHLIGHTER && liveStyle == 0) renderer.tip(canvas, color, penWidth, livePoints.last(), it) }
             renderer.step = 1.5f
             renderer.live = false
             canvas.restore()
@@ -2027,7 +2016,6 @@ class InkView(
         return Point(
             (x - offX) / scale, (y - offY) / scale,
             if (penIsFinger) 0.5f
-            else if (sensitive) 0.5f + 0.5f * kotlin.math.sqrt(pressure.coerceIn(0f, 1f))
             else pressure.coerceIn(0f, 1f),
             tilt.coerceIn(0f, 1f),
         )
@@ -2063,7 +2051,6 @@ class InkView(
         if (cacheDirty) renderCache()
         invalidate()
         livePoints.clear()
-        predicted = null
         lastRaw = null
         gesturePoints.clear()
         gestureSpecial = Special.NONE
@@ -2095,8 +2082,6 @@ class InkView(
             liveTool = tool
             rawBefore = null
             lastRaw = null
-            // the lag allowed is the same on the screen at any zoom, so zoomed-out small writing keeps its shape
-            smoother = Smoother(if (sensitive) 0f else smoothing, maxLag = 1.5f / zoom.coerceAtLeast(1f))
         }
         addSample(point(e, index), e.eventTime)
     }
@@ -2122,17 +2107,8 @@ class InkView(
             if (grip >= 0) Selection.bounds(selected)?.let { dragGrip(p, it) }
             if ((moving || grip >= 0) && gesturePoints.size > 1 && hypot(p.x - gesturePoints[0].x, p.y - gesturePoints[0].y) > px(3f)) lift()
         } else {
-            // where the pen turns back, the tip it reached is kept as it is: smoothing would shorten
-            // small strokes written against each other until they are lost
-            val tip = lastRaw
-            val before = rawBefore
-            if (tip != null && before != null && livePoints.isNotEmpty() &&
-                (tip.x - before.x) * (p.x - tip.x) + (tip.y - before.y) * (p.y - tip.y) < 0f &&
-                hypot(tip.x - before.x, tip.y - before.y) * scale > 1.5f && hypot(p.x - tip.x, p.y - tip.y) * scale > 1.5f
-            ) livePoints.add(tip)
-            rawBefore = lastRaw
-            val smooth = smoother.add(p)
-            livePoints.add(smooth)
+            // exactly what the pen did: nothing is smoothed, guessed or added
+            livePoints.add(p)
             val anchor = holdAnchor
             if (anchor == null || hypot(p.x - anchor.x, p.y - anchor.y) * scale > 8f) {
                 // resting the pen before scratching must not count against its speed
@@ -2140,41 +2116,9 @@ class InkView(
                 holdAnchor = p
                 holdAt = time
             }
-            // at touch-down the direction is only noise, so predict once the pen has really moved
-            val first = livePoints[0]
-            // the stretch ahead stays a small part of the mark, or it pulls small letters out of shape while writing
-            val mark = hypot(
-                livePoints.maxOf { it.x } - livePoints.minOf { it.x }, livePoints.maxOf { it.y } - livePoints.minOf { it.y },
-            )
-            predicted = if (livePoints.size < 5 || hypot(p.x - first.x, p.y - first.y) < 10f / scale) null
-            else lastRaw?.let { Predictor.predict(it, lastTime, p, time, maxDistance = minOf(9f / zoom, mark * 0.08f)) }
         }
         lastRaw = p
         lastTime = time
-    }
-
-    /** Replaces the short straight guess with the predictor's, unless it turns back or leaps. */
-    private fun predictAhead() {
-        if (predicted == null) return
-        val ahead = motionPredictor.predict() ?: return
-        val i = ahead.findPointerIndex(penId)
-        val now = lastRaw
-        val before = rawBefore
-        if (i >= 0 && now != null && before != null) {
-            val p = point(ahead, i)
-            val dx = p.x - now.x
-            val dy = p.y - now.y
-            val far = hypot(dx, dy)
-            if (far > 0f && dx * (now.x - before.x) + dy * (now.y - before.y) > 0f) {
-                val mark = hypot(
-                    livePoints.maxOf { it.x } - livePoints.minOf { it.x }, livePoints.maxOf { it.y } - livePoints.minOf { it.y },
-                )
-                // small letters get a short reach, long lines a longer one
-                val k = minOf(1f, minOf(22f / zoom, mark * 0.15f) / far)
-                predicted = p.copy(x = now.x + dx * k, y = now.y + dy * k)
-            }
-        }
-        ahead.recycle()
     }
 
     private fun region(y: Float) = when {
@@ -2309,7 +2253,6 @@ class InkView(
         styleSession = null
         eraseSession = null
         livePoints.clear()
-        predicted = null
         holdAnchor = null
         if (pendingBg) { pendingBg = false; cacheDirty = true }
         val added = appended
@@ -2572,7 +2515,6 @@ class InkView(
             return true
         }
         tracker?.addMovement(e)
-        if (fastPen) motionPredictor.record(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -2660,10 +2602,7 @@ class InkView(
                         // only a touch that starts at the circle is shut out; a touch that leaps across
                         // the screen is another contact, so the line ends where it was
                         if (jumped(point(e, i), e.eventTime)) finishPen(cancelled = false)
-                        else {
-                            addSample(point(e, i), e.eventTime)
-                            if (fastPen) predictAhead()
-                        }
+                        else addSample(point(e, i), e.eventTime)
                         invalidate()
                     }
                 } else if (gesture && special != Special.TYPE && e.pointerCount == 1 && maxFingers == 1 && isHand(e, 0)) {

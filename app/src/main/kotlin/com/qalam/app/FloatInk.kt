@@ -17,7 +17,6 @@ class FloatPen {
     var tool = Tool.TEACHER
     var color = 0
     var width = 2f
-    var smoothing = 0.3f
     var style = LINE_SOLID
     var erasing = false
     var partial = false
@@ -89,7 +88,6 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
     private var dirty = true
 
     private val points = ArrayList<Point>()
-    private var smoother = Smoother(0f)
     private var lastRaw: Point? = null
     private var rawBefore: Point? = null
     private var erase: EraseSession? = null
@@ -152,7 +150,6 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
         val rubbing = pen.erasing || e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
         erase = if (rubbing && !pen.eraseArea) EraseSession(page, pen.partial, false, pen.filter) else null
         restyle = if (!rubbing && pen.restyling) StyleSession(page, pen.styleColor, pen.styleWidth) else null
-        smoother = Smoother(pen.smoothing)
         add(point(e, i), e.eventTime)
     }
 
@@ -170,15 +167,7 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
         } else if (change != null) {
             if (change.touch(from, p, 10f * dp / k)) dirty = true
         } else {
-            // where the pen turns back, the tip it reached is kept, so small strokes are not smoothed away
-            val tip = lastRaw
-            val before = rawBefore
-            if (tip != null && before != null &&
-                (tip.x - before.x) * (p.x - tip.x) + (tip.y - before.y) * (p.y - tip.y) < 0f &&
-                hypot(tip.x - before.x, tip.y - before.y) * k > 1.5f && hypot(p.x - tip.x, p.y - tip.y) * k > 1.5f
-            ) points.add(tip)
-            rawBefore = lastRaw
-            points.add(if (pen.shaping || pen.erasing) p else smoother.add(p))
+            points.add(p)
             val anchor = holdAnchor
             if (anchor == null || hypot(p.x - anchor.x, p.y - anchor.y) * k > 8f) {
                 if (anchor != null && moveStart == 0L) moveStart = lastTime
