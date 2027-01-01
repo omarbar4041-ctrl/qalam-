@@ -9,7 +9,7 @@ import java.util.zip.ZipOutputStream
 
 /** All notebooks and snippets in one zip file. */
 object Backup {
-    private val folders = listOf("notebooks", "snippets")
+    private val folders = listOf("notebooks", "snippets", "books")
 
     fun write(root: File, out: OutputStream) {
         ZipOutputStream(out.buffered()).use { zip ->
