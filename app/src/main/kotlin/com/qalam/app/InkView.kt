@@ -547,6 +547,60 @@ class InkView(
         if (y > pageH + gap && nextInfo != null) handOver(1, offY + (pageH + gap) * scale)
         else if (y < -gap) prevInfo?.let { handOver(-1, offY - (PAGE_W * it.aspect + gap) * scale) }
     }
+    private val nibbed get() = liveTool == Tool.TEACHER && liveStyle == LINE_SOLID
+
+    private fun drawLive(canvas: Canvas) {
+        if (nibbed) renderer.stroke(canvas, liveTool, color, penWidth, NibPrefs.shape(shown(), penWidth, live = true), LINE_SHAPED)
+        else renderer.stroke(canvas, liveTool, color, penWidth, shown(), liveStyle)
+    }
+
+    /** Writing waiting to be turned into the chosen font once the pen rests. */
+    private val untidied = LinkedHashSet<Long>()
+    private var untidiedPage: Page? = null
+    private val tidyTask = Runnable { tidyWriting() }
+
+    private fun tidyWriting() {
+        val current = page ?: return
+        if (current !== untidiedPage) { untidied.clear(); return }
+        if (busy) { postDelayed(tidyTask, 400); return }
+        val chosen = current.strokes().filter { it.id in untidied }
+        untidied.clear()
+        if (chosen.isEmpty()) return
+        val mark = NibPrefs.font
+        val english = NibPrefs.english
+        // each line of writing is read by itself, so it stays where it was written
+        Handwriting.lines(chosen).forEach { line ->
+            Handwriting.read(line, { toast(L("بننزّل ملف اللغة أول مرة…")) }, if (english) "en-US" else "ar") { words ->
+                replaceWithType(current, line, words?.replace('\n', ' '), mark, english)
+            }
+        }
+    }
+
+    private fun replaceWithType(current: Page, written: List<Stroke>, words: String?, mark: String, english: Boolean) {
+        val still = current.strokes().mapTo(HashSet()) { it.id }
+        if (page !== current || written.any { it.id !in still }) return
+        if (words.isNullOrBlank()) { toast(L("ماقدرتش أقرا الكتابة (أول مرة محتاجة إنترنت)")); return }
+        // the answer can arrive while the next word is being written
+        if (busy) { postDelayed({ replaceWithType(current, written, words, mark, english) }, 300); return }
+        val box = Selection.bounds(written) ?: return
+        var size = ((box.bottom - box.top) * 0.8f).coerceIn(14f, 160f)
+        val marked = mark + words
+        // no wider than a little more than the writing it replaces
+        val wide = TextFonts.measure(marked, size)
+        val room = maxOf(box.right - box.left, 30f) * 1.15f
+        if (wide > room) size = maxOf(14f, size * room / wide)
+        val w = TextFonts.measure(marked, size) + 10f
+        val h = size * 1.4f
+        val left = if (english) box.left else box.right - w
+        val id = current.newId()
+        val typed = Stroke(id, id, Tool.TEXT, written.first().color or (0xFF shl 24), size,
+            listOf(Point(left, box.centerY - h / 2), Point(left + w, box.centerY + h / 2)), marked)
+        val change = Change(written, listOf(typed))
+        current.commit(change)
+        save(Op.Commit(change))
+        refresh()
+    }
+
     private fun shown(): List<Point> =
         if (straightHighlighter && liveTool == Tool.HIGHLIGHTER && livePoints.size > 1) listOf(livePoints.first(), livePoints.last()) else livePoints
     var fingerDraws = false
@@ -1499,7 +1553,7 @@ class InkView(
             canvas.concat(currentMatrix())
             renderer.step = 3f
             renderer.live = true
-            renderer.stroke(canvas, liveTool, color, penWidth, shown(), liveStyle)
+            drawLive(canvas)
             renderer.step = 1.5f
             renderer.live = false
             canvas.restore()
@@ -1533,7 +1587,7 @@ class InkView(
         if (livePoints.isNotEmpty() && eraseSession == null) {
             renderer.step = 3f
             renderer.live = true
-            renderer.stroke(canvas, liveTool, color, penWidth, shown(), liveStyle)
+            drawLive(canvas)
             renderer.step = 1.5f
             renderer.live = false
         }
@@ -2034,6 +2088,7 @@ class InkView(
             e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         val writes = special == Special.NONE || special == Special.SHAPE || special == Special.TEMP_INK
         if (!rubs && writes && underCircle(e.getX(index), e.getY(index))) return
+        removeCallbacks(tidyTask)
         enterNeighbor(e, index)
         holdAnchor = null
         holdAt = SystemClock.uptimeMillis()
@@ -2162,15 +2217,31 @@ class InkView(
     /** The last stroke ran into a neighbouring page, so that page must be drawn again too. */
     private var crossedPages = false
 
+    /** The stroke just finished was straightened into a shape. */
+    private var shaped = false
+
     private fun strokeChange(page: Page): Change {
         var pts = shown().toList()
         if (levelHighlighter && liveTool == Tool.HIGHLIGHTER) pts = Shapes.level(pts)
+        shaped = false
         if (shapeFix > 0 && liveTool != Tool.HIGHLIGHTER && liveTool != Tool.TEXT && pts.size >= 6) {
             val size = maxOf(pts.maxOf { it.x } - pts.minOf { it.x }, pts.maxOf { it.y } - pts.minOf { it.y })
-            val held = SystemClock.uptimeMillis() - holdAt >= 500
-            if ((shapeFix == 1 && held && size >= 20f) || (shapeFix == 2 && size >= 60f)) {
-                pts = Shapes.recognize(pts, lineRatio = 0.9f, open = shapeFix == 1)
+            val held = SystemClock.uptimeMillis() - holdAt >= 450
+            // resting the pen asks for a shape, so a rougher drawing is accepted than when every drawing is read
+            if ((shapeFix == 1 && held && size >= 40f) || (shapeFix == 2 && size >= 60f)) {
+                val found = Shapes.recognize(pts, lineRatio = 0.9f, open = shapeFix == 1, tolerance = if (shapeFix == 1) 0.065f else 0.05f)
+                if (found !== pts) {
+                    val corners = page.strokes().filter { it.tool != Tool.HIGHLIGHTER && !it.isBox && it.points.size <= 11 }
+                        .flatMap { it.points }
+                    pts = ShapeMore.join(found, corners, 16f * resources.displayMetrics.density / scale)
+                    shaped = true
+                }
             }
+        }
+        var style = liveStyle
+        if (!shaped && nibbed) {
+            pts = NibPrefs.shape(pts, penWidth)
+            style = LINE_SHAPED
         }
         val parts = splitAtPages(pts)
         val placeable = parts.size > 1 && parts.all { (dir, _) ->
@@ -2179,21 +2250,21 @@ class InkView(
         val mine = ArrayList<Stroke>()
         if (!placeable) {
             val id = page.newId()
-            mine.add(Stroke(id, id, liveTool, color, penWidth, pts, style = liveStyle))
+            mine.add(Stroke(id, id, liveTool, color, penWidth, pts, style = style))
             return Change(emptyList(), mine)
         }
         crossedPages = true
         for ((dir, run) in parts) {
             if (dir == 0) {
                 val id = page.newId()
-                mine.add(Stroke(id, id, liveTool, color, penWidth, run, style = liveStyle))
+                mine.add(Stroke(id, id, liveTool, color, penWidth, run, style = style))
                 continue
             }
             val target = (if (dir > 0) nextInfo else prevInfo)!!
             val nb = nbCache[nbKey(target)]!!
             val dy = if (dir > 0) -(pageH + gap) else PAGE_W * target.aspect + gap
             val sid = nb.page.newId()
-            val ch = Change(emptyList(), listOf(Stroke(sid, sid, liveTool, color, penWidth, run.map { it.copy(y = it.y + dy) }, style = liveStyle)))
+            val ch = Change(emptyList(), listOf(Stroke(sid, sid, liveTool, color, penWidth, run.map { it.copy(y = it.y + dy) }, style = style)))
             nb.page.commit(ch)
             val j = Journal(library.journalFile(notebook, target.id))
             io.execute { runCatching { j.append(Op.Commit(ch)) } }
@@ -2256,6 +2327,12 @@ class InkView(
         holdAnchor = null
         if (pendingBg) { pendingBg = false; cacheDirty = true }
         val added = appended
+        if (added != null && NibPrefs.beautify && !shaped && added.tool != Tool.HIGHLIGHTER) {
+            if (untidiedPage !== current) { untidied.clear(); untidiedPage = current }
+            untidied.add(added.id)
+        }
+        // an eraser or a cancelled touch must not leave earlier writing waiting for ever
+        if (untidied.isNotEmpty()) postDelayed(tidyTask, 1500)
         if (erased) onErased()
         if (missed) onEraseMiss()
         val upToDate = session != null && !cancelled && !cacheDirty

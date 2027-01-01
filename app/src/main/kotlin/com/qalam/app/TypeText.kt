@@ -28,8 +28,25 @@ object TextFonts {
     private val kinds = listOf(Tool.TEACHER, Tool.BALLPOINT, Tool.CALLIGRAPHY, Tool.RUQAA, Tool.THULUTH)
     private var faces: Map<Tool, Typeface> = emptyMap()
 
+    // the handwriting fonts follow the pens' marks, well apart from them
+    private const val HAND = 16
+    private val handFiles = listOf(
+        "ArefRuqaa-Regular", "PlaypenSansArabic", "Marhey", "Mirza-Regular", "Amiri-Regular",
+        "MsMadi-Regular", "Damion-Regular", "Courgette-Regular", "PatrickHand-Regular",
+    )
+    private var hands: List<Typeface> = emptyList()
+    private fun hand(i: Int) = (MARK + HAND + i).toChar().toString()
+
+    /** Name and stored mark of every handwriting font. */
+    val arabicFonts = listOf("رقعة" to hand(0), "يدوي" to hand(1), "مرح" to hand(2), "ميرزا" to hand(3), "نسخ" to hand(4))
+    val englishFonts = listOf("Ms Madi" to hand(5), "Damion" to hand(6), "Courgette" to hand(7), "Patrick Hand" to hand(8))
+
+    /** The typeface behind a stored mark. */
+    fun face(mark: String): Typeface = read(mark).first
+
     fun load(context: Context) {
         if (faces.isNotEmpty()) return
+        hands = handFiles.map { runCatching { Typeface.createFromAsset(context.assets, "fonts/$it.ttf") }.getOrDefault(Typeface.DEFAULT) }
         val amiri = runCatching { Typeface.createFromAsset(context.assets, "fonts/Amiri-Regular.ttf") }.getOrDefault(Typeface.SERIF)
         val ruqaa = runCatching { Typeface.createFromAsset(context.assets, "fonts/ArefRuqaa-Regular.ttf") }.getOrDefault(Typeface.SERIF)
         faces = mapOf(
@@ -42,6 +59,8 @@ object TextFonts {
 
     /** The typeface of a stored text and the words themselves. */
     fun read(stored: String): Pair<Typeface, String> {
+        val mine = stored.firstOrNull()?.let { hands.getOrNull(it.code - MARK - HAND) }
+        if (mine != null) return mine to stored.substring(1)
         val kind = stored.firstOrNull()?.let { kinds.getOrNull(it.code - MARK) } ?: return Typeface.DEFAULT to stored
         return (faces[kind] ?: Typeface.DEFAULT) to stored.substring(1)
     }

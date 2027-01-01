@@ -5,6 +5,8 @@ data class Point(val x: Float, val y: Float, val pressure: Float = 0.5f, val til
 const val LINE_SOLID = 0
 const val LINE_DASHED = 1
 const val LINE_DOTTED = 2
+/** A solid line whose thickness at each point, as a share of the size, is its pressure (see [Nib]). */
+const val LINE_SHAPED = 4
 
 enum class Tool { INK, BALLPOINT, PENCIL, CALLIGRAPHY, HIGHLIGHTER, TEXT, COVER, TEACHER, IMAGE, RUQAA, THULUTH, PATCH }
 

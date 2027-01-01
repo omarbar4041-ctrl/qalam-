@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TextFonts.load(this)
+        NibPrefs.load(this)
         getSharedPreferences("qalam", MODE_PRIVATE).edit().remove("penBody").remove("penTip").remove("penReach").remove("penPressure").remove("penDown").apply()
         CrashLog.install(this)
         runCatching { useFastestRefreshRate() }
@@ -378,7 +379,13 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     LaunchedEffect(sense) { prefs.edit().putBoolean("sense", sense).apply() }
     var handSize by remember { mutableFloatStateOf(prefs.getFloat("handSize", 36f)) }
     var scribbleLevel by remember { mutableIntStateOf(prefs.getInt("scribbleLevel", 1)) }
-    var shapeFix by remember { mutableIntStateOf(prefs.getInt("shapeFix", 0)) }
+    // shapes by resting the pen are on from 1.30; switching them off afterwards is remembered
+    var shapeFix by remember {
+        val kept = prefs.getInt("shapeFix", 0)
+        val first = !prefs.getBoolean("shapeHold130", false)
+        if (first) prefs.edit().putBoolean("shapeHold130", true).apply()
+        mutableIntStateOf(if (first && kept == 0) 1 else kept)
+    }
     var laserColor by remember { mutableIntStateOf(prefs.getInt("laserColor", 0xFFFF1744.toInt())) }
     var laserSize by remember { mutableFloatStateOf(prefs.getFloat("laserSize", 7f)) }
     var laserTrail by remember { mutableStateOf(prefs.getBoolean("laserTrail", true)) }
@@ -1161,6 +1168,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 // the highlighter's density is stored in each stroke's alpha
                 it.color = if (tool == Tool.HIGHLIGHTER && special == Special.NONE) {
                     color.copy(alpha = density).toArgb()
+                } else if (tool == Tool.TEACHER && special == Special.NONE) {
+                    color.copy(alpha = NibPrefs.opacity).toArgb()
                 } else color.toArgb()
                 it.penWidth = width
                 it.lineStyle = lineStyle()

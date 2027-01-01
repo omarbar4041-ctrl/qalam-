@@ -332,8 +332,10 @@ object Shapes {
      * With [open], a drawing of a few straight strokes (a tick, an L) is straightened too.
      * Anything else is returned unchanged.
      */
-    fun recognize(raw: List<Point>, lineRatio: Float = 0.95f, open: Boolean = false): List<Point> {
+    fun recognize(raw: List<Point>, lineRatio: Float = 0.95f, open: Boolean = false, tolerance: Float = 0.05f): List<Point> {
         if (raw.size < 2) return raw
+        ShapeMore.star(raw)?.let { return it }
+        if (open) ShapeMore.arrow(raw)?.let { return it }
         val a = raw.first()
         val b = raw.last()
         val length = (1 until raw.size).sumOf { hypot(raw[it].x - raw[it - 1].x, raw[it].y - raw[it - 1].y).toDouble() }.toFloat()
@@ -358,6 +360,6 @@ object Shapes {
         var best = candidates.minByOrNull { it.first } ?: return raw
         // four sides that fit a straight, right-angled rectangle well are that rectangle, not a loose quadrilateral
         if (best.second.size == 5 && best.second !== candidates[0].second && rectangleError(raw, box, diag) < 0.035f) best = candidates[0]
-        return if (best.first < 0.05f) best.second else raw
+        return if (best.first < tolerance) best.second else raw
     }
 }

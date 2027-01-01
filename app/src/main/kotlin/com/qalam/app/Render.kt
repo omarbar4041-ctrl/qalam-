@@ -422,11 +422,42 @@ class Renderer {
         paint.pathEffect = null
     }
 
+    /** The platforms pen with its own thickness at every point. A see-through colour is laid as one layer. */
+    private fun shaped(canvas: Canvas, tool: Tool, color: Int, width: Float, points: List<Point>) {
+        val w = if (tool == Tool.TEACHER) width * PenTune.body else width
+        val alpha = Color.alpha(color)
+        val layer = if (alpha < 255) {
+            val m = w * 2
+            canvas.saveLayerAlpha(points.minOf { it.x } - m, points.minOf { it.y } - m,
+                points.maxOf { it.x } + m, points.maxOf { it.y } + m, alpha)
+        } else -1
+        paint.color = color or (0xFF shl 24)
+        if (points.size == 1) {
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(points[0].x, points[0].y, w * points[0].pressure / 2, paint)
+        } else {
+            paint.style = Paint.Style.STROKE
+            val smooth = Curve.smooth(points, minOf(fine, 1f), longest = 40f)
+            for (i in 1 until smooth.size) {
+                val a = smooth[i - 1]
+                val b = smooth[i]
+                paint.strokeWidth = w * (a.pressure + b.pressure) / 2
+                canvas.drawLine(a.x, a.y, b.x, b.y, paint)
+            }
+        }
+        if (layer >= 0) canvas.restoreToCount(layer)
+        paint.color = color
+    }
+
     fun stroke(canvas: Canvas, tool: Tool, color: Int, width: Float, points: List<Point>, style: Int = 0) {
         if (points.isEmpty()) return
         paint.color = color
         if (tool == Tool.HIGHLIGHTER) {
             marker(canvas, color, width, points, if (darkPaper) BlendMode.LIGHTEN else BlendMode.DARKEN)
+            return
+        }
+        if (style == LINE_SHAPED) {
+            shaped(canvas, tool, color, width, points)
             return
         }
         if (style != LINE_SOLID && points.size > 1) {

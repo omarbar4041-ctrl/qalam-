@@ -14,8 +14,8 @@ import com.qalam.app.core.Stroke
  * first time, and after that it works without the internet.
  */
 object Handwriting {
-    fun read(strokes: List<Stroke>, waiting: () -> Unit, done: (String?) -> Unit) {
-        val id = DigitalInkRecognitionModelIdentifier.fromLanguageTag("ar") ?: return done(null)
+    fun read(strokes: List<Stroke>, waiting: () -> Unit, language: String = "ar", done: (String?) -> Unit) {
+        val id = DigitalInkRecognitionModelIdentifier.fromLanguageTag(language) ?: return done(null)
         val model = DigitalInkRecognitionModel.builder(id).build()
         val store = RemoteModelManager.getInstance()
         store.isModelDownloaded(model).addOnSuccessListener { there ->

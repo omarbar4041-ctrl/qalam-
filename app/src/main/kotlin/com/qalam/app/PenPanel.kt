@@ -131,6 +131,8 @@ fun PenPanel(
                     }
                 }
             }
+            if (tool == Tool.TEACHER && style == 0) NibSettings(color, width)
+            BeautifySettings()
             ColorShelf(mine, color.toArgb(), (recent + softSet + deepSet).distinct(), { setColor(Color(it)) }, addColor, forgetColor, moreColors)
     }
     removing?.let { (kind, name) ->
