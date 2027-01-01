@@ -170,6 +170,52 @@ class Library(private val root: File) {
         File(root, id).deleteRecursively()
     }
 
+    /** Deleted notebooks wait here, whole, until restored or [purge]d. */
+    private val bin get() = File(root.absoluteFile.parentFile, root.name + "-trash")
+
+    fun trash(id: String, now: Long = System.currentTimeMillis()) {
+        val from = File(root, id)
+        if (!from.isDirectory) return
+        File(from, "deleted").writeText(now.toString())
+        bin.mkdirs()
+        check(from.renameTo(File(bin, id))) { "Could not delete" }
+    }
+
+    /** Newest first: the notebook and when it was deleted. */
+    fun trashed(): List<Pair<Notebook, Long>> = (bin.listFiles() ?: emptyArray())
+        .mapNotNull { f -> runCatching { read(File(f, "meta"), f.name) to File(f, "deleted").readText().toLong() }.getOrNull() }
+        .sortedByDescending { it.second }
+
+    fun restoreTrashed(id: String) {
+        val to = File(root, id)
+        if (to.exists()) return
+        root.mkdirs()
+        if (File(bin, id).renameTo(to)) File(to, "deleted").delete()
+    }
+
+    fun erase(id: String) {
+        File(bin, id).deleteRecursively()
+    }
+
+    /** Removes for good what was deleted more than [days] days ago. */
+    fun purge(days: Int = 30, now: Long = System.currentTimeMillis()) =
+        trashed().filter { now - it.second > days * 86_400_000L }.forEach { erase(it.first.id) }
+
+    /** Puts a copy of one page in the bin, as a notebook of its own, before the page is removed. */
+    fun trashPage(n: Notebook, index: Int, title: String) {
+        val page = n.pages.getOrNull(index) ?: return
+        val copy = Notebook(newNotebookId(), title.take(200), n.folder, listOf(page))
+        dir(copy.id)
+        // everything the page may point to: its writing, pictures and the file behind it
+        dir(n.id).listFiles().orEmpty().filter { it.isFile }.forEach { f ->
+            val otherPage = n.pages.any { it.id != page.id && journalFile(n.id, it.id).name == f.name }
+            val unusedPdf = f.name == "source.pdf" && page.pdfPage < 0
+            if (!otherPage && !unusedPdf && f.name != "meta" && !f.name.endsWith(".tmp")) f.copyTo(File(dir(copy.id), f.name), overwrite = true)
+        }
+        save(copy)
+        trash(copy.id)
+    }
+
     /** Written to a temporary file first, so a crash leaves the old index intact. */
     fun save(n: Notebook) {
         val tmp = File(dir(n.id), "meta.tmp")

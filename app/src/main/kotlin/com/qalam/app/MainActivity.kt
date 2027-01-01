@@ -1129,10 +1129,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     }
                 }
                 if (wiping) AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { CircularProgressIndicator() })
-                if (confirm) Confirm(L("حذف هذه الصفحة نهائياً؟"), { confirm = false }) {
+                if (confirm) Confirm(L("حذف هذه الصفحة؟ هتلاقيها في المحذوفات 30 يوم.", "Delete this page? It stays in the bin for 30 days."), { confirm = false }) {
                     val gone = index
                     go(if (gone == notebook.pages.lastIndex) gone - 1 else gone)
-                    notebook = library.deletePage(notebook, gone)
+                    // if the copy cannot be made, the page stays
+                    val kept = runCatching { library.trashPage(notebook, gone, notebook.title + L(" - صفحة ", " - page ") + (gone + 1)) }.isSuccess
+                    if (kept) notebook = library.deletePage(notebook, gone)
                     index = index.coerceAtMost(notebook.pages.lastIndex)
                 }
             }

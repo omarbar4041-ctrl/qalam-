@@ -277,6 +277,10 @@ private fun openFile(
 private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     val context = LocalContext.current.applicationContext
     var version by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        io.execute { runCatching { library.purge() } }
+        autoBackup(context)
+    }
     var query by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("") }
@@ -443,6 +447,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
             paper, { paper = it; prefs.edit().putString("newPaper", it.name).apply() },
             { backup("qalam-backup-${java.time.LocalDate.now()}.zip") },
             { restore.launch(arrayOf("application/zip", "application/octet-stream")) },
+            { version++ },
         ) { settings = false }
         if (creating) AlertDialog(
             onDismissRequest = { creating = false },
@@ -489,8 +494,8 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
             )
         }
         deleting?.let { n ->
-            Confirm(L("حذف دفتر «${n.title}» نهائياً؟", "Delete notebook «${n.title}» permanently?"), { deleting = null }) {
-                library.delete(n.id)
+            Confirm(L("حذف دفتر «${n.title}»؟ هتلاقيه في المحذوفات 30 يوم.", "Delete notebook «${n.title}»? It stays in the bin for 30 days."), { deleting = null }) {
+                runCatching { library.trash(n.id) }
                 version++
             }
         }
@@ -635,11 +640,12 @@ private fun LibrarySettings(
     coverSize: Int, setCoverSize: (Int) -> Unit, asList: Boolean, setList: (Boolean) -> Unit,
     sort: Int, setSort: (Int) -> Unit, showContinue: Boolean, setContinue: (Boolean) -> Unit,
     showDetails: Boolean, setDetails: (Boolean) -> Unit, paper: Paper, setPaper: (Paper) -> Unit,
-    backup: () -> Unit, restore: () -> Unit, close: () -> Unit,
+    backup: () -> Unit, restore: () -> Unit, changed: () -> Unit, close: () -> Unit,
 ) {
     var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
     var pdfEndless by remember { mutableStateOf(library.newPdfPageAspect == 0f) }
     var splash by remember { mutableStateOf(prefs.getBoolean("splash", true)) }
+    var bin by remember { mutableStateOf(false) }
     var finger by remember { mutableStateOf(prefs.getBoolean("finger", false)) }
     var aiSettings by remember { mutableStateOf(false) }
     if (aiSettings) AiSettingsDialog(prefs) { aiSettings = false }
@@ -746,5 +752,11 @@ private fun LibrarySettings(
         // the system file picker can save to Google Drive when it is installed
         ActionRow(L("عمل نسخة احتياطية")) { close(); backup() }
         ActionRow(L("استعادة نسخة")) { close(); restore() }
+        var auto by remember { mutableStateOf(prefs.getBoolean("autoBackup", false)) }
+        SwitchRow(L("نسخة تلقائية كل يوم في التنزيلات/Qalam", "Daily automatic copy in Downloads/Qalam"), auto) {
+            auto = it; keep("autoBackup", it); if (it) autoBackup(context, now = true)
+        }
+        ActionRow(L("المحذوفات", "Bin")) { bin = true }
+        if (bin) Bin(library, changed) { bin = false }
     }
 }
