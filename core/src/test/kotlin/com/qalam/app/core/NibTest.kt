@@ -7,15 +7,18 @@ import kotlin.math.*
 class NibTest {
     private val line = (0..20).map { Point(it * 10f, 0f) }
 
-    @Test fun endsAreNarrowerThanTheMiddle() {
+    @Test fun theStartIsNarrowerAndTheEndStaysFull() {
         val out = Nib.shape(line, 5f, 1, 0.6f, 0.59f)
-        assertTrue(out.first().pressure < 0.75f)
-        assertTrue(out.last().pressure < 0.75f)
-        assertEquals(1f, out[out.size / 2].pressure, 0.001f)
+        assertTrue(out.first().pressure < 0.8f)
+        assertEquals(1f, out.last().pressure, 0.001f)
         assertEquals(200f, out.last().x, 0.01f)
     }
 
-    @Test fun theMovingEndIsNotNarrowed() = assertEquals(1f, Nib.shape(line, 5f, 1, 0.6f, 0f, live = true).last().pressure, 0.001f)
+    @Test fun whatIsDrawnDoesNotChangeAsTheLineGrows() {
+        val short = Nib.shape(line.take(8), 5f, 0, 0.6f, 0.59f)
+        val long = Nib.shape(line, 5f, 0, 0.6f, 0.59f)
+        short.forEachIndexed { i, p -> assertEquals(p.pressure, long[i].pressure, 0.001f) }
+    }
 
     @Test fun aDotStaysFull() = assertTrue(Nib.shape(listOf(Point(0f, 0f), Point(2f, 2f)), 5f, 1, 1f, 0f).all { it.pressure == 1f })
 

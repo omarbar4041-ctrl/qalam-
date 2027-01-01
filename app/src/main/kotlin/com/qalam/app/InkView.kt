@@ -550,7 +550,7 @@ class InkView(
     private val nibbed get() = liveTool == Tool.TEACHER && liveStyle == LINE_SOLID
 
     private fun drawLive(canvas: Canvas) {
-        if (nibbed) renderer.stroke(canvas, liveTool, color, penWidth, NibPrefs.shape(shown(), penWidth, live = true), LINE_SHAPED)
+        if (nibbed) renderer.stroke(canvas, liveTool, color, penWidth, NibPrefs.shape(shown(), penWidth), LINE_SHAPED)
         else renderer.stroke(canvas, liveTool, color, penWidth, shown(), liveStyle)
     }
 

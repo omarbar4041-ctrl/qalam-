@@ -299,7 +299,7 @@ class FloatInk(context: Context, private val pen: FloatPen) : View(context) {
                 pen.erasing -> renderer.stroke(canvas, Tool.BALLPOINT, android.graphics.Color.RED, 2f, points)
                 pen.shaping -> Shapes.build(pen.shape, points).forEach { renderer.stroke(canvas, Tool.BALLPOINT, pen.color, pen.width, it) }
                 else -> if (pen.tool == Tool.TEACHER && pen.style == LINE_SOLID)
-                    renderer.stroke(canvas, pen.tool, pen.color, pen.width, NibPrefs.shape(points, pen.width, live = true), LINE_SHAPED)
+                    renderer.stroke(canvas, pen.tool, pen.color, pen.width, NibPrefs.shape(points, pen.width), LINE_SHAPED)
                 else renderer.stroke(canvas, pen.tool, pen.color, pen.width, points, if (pen.tool == Tool.HIGHLIGHTER) 0 else pen.style)
             }
             renderer.live = false

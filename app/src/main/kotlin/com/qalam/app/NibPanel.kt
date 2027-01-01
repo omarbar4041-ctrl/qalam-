@@ -83,8 +83,7 @@ object NibPrefs {
 
     fun pickFont(i: Int) { if (english) englishFont = i else arabicFont = i; keep() }
 
-    fun shape(points: List<Point>, width: Float, live: Boolean = false) =
-        Nib.shape(points, width, stability, sharpen, sensitivity, live)
+    fun shape(points: List<Point>, width: Float) = Nib.shape(points, width, stability, sharpen, sensitivity)
 }
 
 /** A sample line and the four settings of the platforms pen. */
