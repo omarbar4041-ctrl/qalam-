@@ -375,6 +375,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     var tipsOpen by remember { mutableStateOf(false) }
     var sensitive by remember { mutableStateOf(prefs.getBoolean("sensitive", false)) }
     LaunchedEffect(sensitive) { prefs.edit().putBoolean("sensitive", sensitive).apply() }
+    var fastPen by remember { mutableStateOf(prefs.getBoolean("fastPen", false)) }
+    LaunchedEffect(fastPen) { prefs.edit().putBoolean("fastPen", fastPen).apply() }
     var glide by remember { mutableStateOf(prefs.getBoolean("glide", false)) }
     LaunchedEffect(glide) { prefs.edit().putBoolean("glide", glide).apply() }
     var sense by remember { mutableStateOf(prefs.getBoolean("sense", true)) }
@@ -1016,6 +1018,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     SwitchRow(L("مستشعر الصباعين"), sense) { sense = it }
                     SwitchRow(L("انزلاق بعد الزوم"), glide) { glide = it }
                     SwitchRow(L("حساسية كتابة عالية"), sensitive) { sensitive = it }
+                    SwitchRow(L("قلم أسرع (تجريبي)"), fastPen) { fastPen = it }
                     SwitchRow(L("مسح الفاضي يرجّع القلم"), eraseMissReturns) { eraseMissReturns = it }
                     }
                     2 -> {
@@ -1217,6 +1220,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                 it.styleColor = styleColor
                 it.styleWidth = styleWidth
                 it.glide = glide
+                it.fastPen = fastPen
                 it.sense = sense
                 it.gestures = gestures.toMap()
                 it.handSize = handSize

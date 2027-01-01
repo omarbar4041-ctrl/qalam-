@@ -17,6 +17,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import androidx.input.motionprediction.MotionEventPredictor
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -146,6 +147,9 @@ class InkView(
     var sensitive = false
     /** A touch that changed the zoom stops the moment the fingers are lifted; plain scrolling always glides. On: it glides after zooming too. */
     var glide = false
+    /** Trial: the device's own motion prediction draws the line closer to the pen. Only ever drawn, never saved. */
+    var fastPen = false
+    private val motionPredictor by lazy { MotionEventPredictor.newInstance(this) }
 
     /** Two fingers are told apart: travelling together scrolls without zooming. */
     var sense = true
@@ -2149,6 +2153,30 @@ class InkView(
         lastTime = time
     }
 
+    /** Replaces the short straight guess with the predictor's, unless it turns back or leaps. */
+    private fun predictAhead() {
+        if (predicted == null) return
+        val ahead = motionPredictor.predict() ?: return
+        val i = ahead.findPointerIndex(penId)
+        val now = lastRaw
+        val before = rawBefore
+        if (i >= 0 && now != null && before != null) {
+            val p = point(ahead, i)
+            val dx = p.x - now.x
+            val dy = p.y - now.y
+            val far = hypot(dx, dy)
+            if (far > 0f && dx * (now.x - before.x) + dy * (now.y - before.y) > 0f) {
+                val mark = hypot(
+                    livePoints.maxOf { it.x } - livePoints.minOf { it.x }, livePoints.maxOf { it.y } - livePoints.minOf { it.y },
+                )
+                // small letters get a short reach, long lines a longer one
+                val k = minOf(1f, minOf(22f / zoom, mark * 0.15f) / far)
+                predicted = p.copy(x = now.x + dx * k, y = now.y + dy * k)
+            }
+        }
+        ahead.recycle()
+    }
+
     private fun region(y: Float) = when {
         y > pageH + gap / 2 && nextInfo != null -> 1
         y < -gap / 2 && prevInfo != null -> -1
@@ -2544,6 +2572,7 @@ class InkView(
             return true
         }
         tracker?.addMovement(e)
+        if (fastPen) motionPredictor.record(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -2631,7 +2660,10 @@ class InkView(
                         // only a touch that starts at the circle is shut out; a touch that leaps across
                         // the screen is another contact, so the line ends where it was
                         if (jumped(point(e, i), e.eventTime)) finishPen(cancelled = false)
-                        else addSample(point(e, i), e.eventTime)
+                        else {
+                            addSample(point(e, i), e.eventTime)
+                            if (fastPen) predictAhead()
+                        }
                         invalidate()
                     }
                 } else if (gesture && special != Special.TYPE && e.pointerCount == 1 && maxFingers == 1 && isHand(e, 0)) {
