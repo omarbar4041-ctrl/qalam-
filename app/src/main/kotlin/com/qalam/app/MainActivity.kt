@@ -1291,6 +1291,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.onRegion = { value -> hasRegion = value }
                     it.curtain = curtain
                     // dragging the chosen writing over to the other note drops it there
+                    it.canDragOut = split.open
                     it.onDropOut = { x, y ->
                         val from = view
                         val to = split.view
@@ -1433,7 +1434,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     }
                     if (Clip.strokes.isNotEmpty()) act(L("لصق", "Paste")) { it.paste() }
                     if (hasSelection && split.open) {
-                        act(L("انقل للتانية", "Move across")) { from -> split.view?.let { send(from, it, true, false) } }
                         act(L("انسخ للتانية", "Copy across")) { from -> split.view?.let { send(from, it, false, false) } }
                     }
                     if (hasSelection) {

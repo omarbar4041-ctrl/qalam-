@@ -197,7 +197,6 @@ private fun BoxWithConstraintsScope.Pane(
                 Word("↶") { view?.undo() }
                 Word("↷") { view?.redo() }
                 if (picked) {
-                    Word(L("انقل للتانية", "Move across")) { val a = view; val b = main(); if (a != null && b != null) send(a, b, true, true) }
                     Word(L("انسخ للتانية", "Copy across")) { val a = view; val b = main(); if (a != null && b != null) send(a, b, false, true) }
                     Word(L("حذف")) { view?.deleteSelection() }
                 }
@@ -220,6 +219,7 @@ private fun BoxWithConstraintsScope.Pane(
                         }
                         it.onSelection = { value -> picked = value }
                         // dragging the chosen writing over to the open note drops it there
+                        it.canDragOut = true
                         it.onDropOut = { x, y ->
                             val from = state.view
                             val to = main()

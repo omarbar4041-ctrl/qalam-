@@ -922,7 +922,60 @@ class InkView(
         cacheDirty = true
     }
 
+    /** True while another note is open beside this one, so what is dragged may leave the page. */
+    var canDragOut = false
+
+    /** The picture of what is being carried; it lies over the whole screen, so no edge cuts it. */
+    private var ghost: android.graphics.drawable.BitmapDrawable? = null
+    private var ghostLeft = 0f
+    private var ghostTop = 0f
+
+    private fun carry() {
+        val root = rootView
+        var picture = ghost
+        if (picture == null) {
+            val box = Selection.bounds(selected) ?: return
+            val margin = 24f
+            val wide = box.right - box.left + margin * 2
+            val tall = box.bottom - box.top + margin * 2
+            val k = minOf(scale, 1800f / maxOf(wide, tall))
+            val bitmap = Bitmap.createBitmap((wide * k).toInt().coerceAtLeast(1), (tall * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.scale(k, k)
+            canvas.translate(margin - box.left, margin - box.top)
+            selected.sortedBy { it.order }.forEach {
+                if (it.isBox) renderer.box(canvas, it) else renderer.stroke(canvas, it.tool, it.color, it.width, it.points, it.style)
+            }
+            ghostLeft = box.left - margin
+            ghostTop = box.top - margin
+            picture = android.graphics.drawable.BitmapDrawable(resources, bitmap).apply { alpha = 235 }
+            ghost = picture
+            root.overlay.add(picture)
+        }
+        val here = IntArray(2)
+        getLocationInWindow(here)
+        val left = here[0] + offX + (ghostLeft + moveX) * scale
+        val top = here[1] + offY + (ghostTop + moveY) * scale
+        val box = Selection.bounds(selected) ?: return
+        val wide = (box.right - box.left + 48f) * scale
+        val tall = (box.bottom - box.top + 48f) * scale
+        // lifted off the page: a touch larger while it is in the hand
+        picture.setBounds((left - wide * 0.02f).toInt(), (top - tall * 0.02f).toInt(), (left + wide * 1.02f).toInt(), (top + tall * 1.02f).toInt())
+        root.invalidate()
+    }
+
+    private fun putDown() {
+        ghost?.let { rootView.overlay.remove(it); rootView.invalidate() }
+        ghost = null
+    }
+
+    override fun onDetachedFromWindow() {
+        putDown()
+        super.onDetachedFromWindow()
+    }
+
     private fun resetDrag() {
+        putDown()
         if (lifted.isNotEmpty()) { lifted = emptySet(); cacheDirty = true }
         moving = false
         grip = -1
@@ -2198,6 +2251,7 @@ class InkView(
             if (styleSession?.touch(lastRaw ?: p, p, 10f * resources.displayMetrics.density / scale) == true) version++
             if (gestureSpecial == Special.SPOTLIGHT) spot = p
             if (moving) { moveX = p.x - gesturePoints[0].x; moveY = p.y - gesturePoints[0].y }
+            if (moving && canDragOut && lifted.isNotEmpty()) carry()
             if (grip >= 0) Selection.bounds(selected)?.let { dragGrip(p, it) }
             if ((moving || grip >= 0) && gesturePoints.size > 1 && hypot(p.x - gesturePoints[0].x, p.y - gesturePoints[0].y) > px(3f)) lift()
         } else {
