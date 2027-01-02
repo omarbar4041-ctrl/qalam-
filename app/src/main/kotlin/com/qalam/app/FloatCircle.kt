@@ -188,18 +188,18 @@ fun FloatCircle(
                         TextButton({ forget = null }) { Text(L("إلغاء")) }
                     } else when (state.panel) {
                         "eraser" -> {
-                            FlyKey("eraser", if (state.partial) L("يمسح جزء") else L("يمسح الخط كله"), !state.eraseArea) {
+                            FlyKey("eraser", if (state.partial) L("مسح جزء") else L("مسح الخط كاملاً"), !state.eraseArea) {
                                 if (state.eraseArea) state.eraseArea = false else {
                                     state.partial = !state.partial
                                     state.prefs.edit().putBoolean("partial", state.partial).apply()
                                 }
                             }
-                            FlyKey("eraseArea", L("امسح بالتحويط"), state.eraseArea) { state.eraseArea = true }
+                            FlyKey("eraseArea", L("المسح بالتحديد"), state.eraseArea) { state.eraseArea = true }
                             FlyKey("scribble", L("المسح بالشخبطة"), state.scribble) {
                                 state.scribble = !state.scribble
                                 state.prefs.edit().putBoolean("scribble", state.scribble).apply()
                             }
-                            FlyKey("trash", L("امسح الصفحة")) { clear() }
+                            FlyKey("trash", L("مسح الصفحة")) { clear() }
                             if (!state.eraseArea) FlySize(state.eraserSize, ERASER_SIZES, false) { state.eraserSize = it }
                         }
                         "shape" -> ShapeStrip(state.shapeGroup, state.shape, state.allShapes, { state.shape = it }, { group ->
@@ -225,7 +225,7 @@ fun FloatCircle(
                                 if (words.isEmpty()) Text(L("اكتب هنا", "Type here"), color = Color.Gray)
                                 BasicTextField(words, { words = it }, Modifier.fillMaxWidth(), cursorBrush = SolidColor(Color.Black))
                             }
-                            TextButton({ type(words); state.panel = ""; close() }) { Text(L("ضيف", "Add")) }
+                            TextButton({ type(words); state.panel = ""; close() }) { Text(L("إضافة", "Add")) }
                         }
                     }
                 }

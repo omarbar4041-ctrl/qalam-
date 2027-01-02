@@ -34,23 +34,23 @@ fun AiSettingsDialog(prefs: SharedPreferences, close: () -> Unit) {
         title = { Text(L("الذكاء الاصطناعي")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                Text(L("التطبيق مجاني. الذكاء بيشتغل بمفتاحك إنت، والحساب عند الخدمة اللي تختارها."))
+                Text(L("التطبيق مجاني، ويعمل الذكاء الاصطناعي بمفتاحك الخاص."))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(provider == Ai.CLAUDE, { provider = Ai.CLAUDE }, { Text("Claude") })
-                    FilterChip(provider == Ai.GEMINI, { provider = Ai.GEMINI }, { Text(L("Gemini (فيه حد مجاني)")) })
+                    FilterChip(provider == Ai.GEMINI, { provider = Ai.GEMINI }, { Text(L("Gemini (له حد مجاني)")) })
                 }
                 Text(
-                    if (provider == Ai.GEMINI) L("المفتاح بتاخده من aistudio.google.com/apikey")
-                    else L("المفتاح بتاخده من console.anthropic.com، وبيتحاسب على الاستخدام"),
+                    if (provider == Ai.GEMINI) L("احصل على المفتاح من aistudio.google.com/apikey")
+                    else L("احصل على المفتاح من console.anthropic.com (مدفوع حسب الاستخدام)"),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), label = { Text(L("مفتاح API")) },
                     singleLine = true, visualTransformation = PasswordVisualTransformation())
                 OutlinedTextField(model, { model = it.trim() }, Modifier.fillMaxWidth(),
-                    label = { Text(L("الموديل (فاضي = ${Ai.defaultModel(provider)})", "Model (empty = ${Ai.defaultModel(provider)})")) }, singleLine = true)
-                SwitchRow(L("اسمح للذكاء بتنفيذ أوامر تغيير التصميم"), execute) { execute = it }
+                    label = { Text(L("النموذج (الافتراضي: ${Ai.defaultModel(provider)})", "Model (empty = ${Ai.defaultModel(provider)})")) }, singleLine = true)
+                SwitchRow(L("السماح للذكاء الاصطناعي بتغيير التصميم"), execute) { execute = it }
                 Text(
-                    L("تنبيه: لما تطلب تلخيص أو شرح، الصفحة (صورة أو نص) بتتبعت للخدمة دي. المفتاح محفوظ على جهازك بس."),
+                    L("تنبيه: تُرسل الصفحة إلى الخدمة عند طلب التلخيص أو الشرح. المفتاح محفوظ على جهازك فقط."),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -99,7 +99,7 @@ fun AiDialog(
                     Ai.ask(Ai.config(prefs), Ai.SYSTEM, full, pages.map(Ai::jpeg)).getOrThrow()
                 }
             }
-            result.onSuccess { answer = it }.onFailure { failure = it.message ?: L("حصلت مشكلة") }
+            result.onSuccess { answer = it }.onFailure { failure = it.message ?: L("حدثت مشكلة") }
             busy = false
         }
     }
@@ -110,24 +110,24 @@ fun AiDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 if (!ready) {
-                    Text(L("لازم تحط مفتاح الخدمة الأول."))
+                    Text(L("أضف مفتاح الخدمة أولاً."))
                     Button({ settings = true }) { Text(L("إعدادات الذكاء")) }
                 } else {
                     if (canAll) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(!all, { all = false }, { Text(L("الصفحة الحالية")) })
                         FilterChip(all, { all = true }, { Text(L("الملف كله (أول 8 صفحات)")) })
                     }
-                    SwitchRow(L("ابعت محتوى الملف مع الطلب"), withContent) { withContent = it }
+                    SwitchRow(L("إرفاق محتوى الملف مع الطلب"), withContent) { withContent = it }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip({ run(L("لخّص المحتوى ده في نقاط واضحة ومختصرة.")) }, { Text(L("لخّص")) })
-                        AssistChip({ run(L("اشرح المحتوى ده بشكل مبسط كأنك بتشرح لطالب.")) }, { Text(L("اشرح ببساطة")) })
-                        AssistChip({ run(L("اعمل 5 أسئلة مراجعة من المحتوى ده مع إجاباتها.")) }, { Text(L("أسئلة مراجعة")) })
+                        AssistChip({ run(L("لخّص هذا المحتوى في نقاط واضحة ومختصرة.")) }, { Text(L("لخّص")) })
+                        AssistChip({ run(L("اشرح هذا المحتوى ببساطة كأنك تشرح لطالب.")) }, { Text(L("اشرح ببساطة")) })
+                        AssistChip({ run(L("ضع 5 أسئلة مراجعة من هذا المحتوى مع إجاباتها.")) }, { Text(L("أسئلة مراجعة")) })
                     }
-                    OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text(L("اطلب أي حاجة (اكتب، عدّل، ترجم...)")) }, minLines = 2)
+                    OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text(L("اكتب طلبك (كتابة، تعديل، ترجمة…)")) }, minLines = 2)
                     Button({ run(prompt) }, enabled = !busy && prompt.isNotBlank()) { Text(L("إرسال")) }
                     if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp)
-                        Text(L("بفكر..."))
+                        Text(L("جارٍ التفكير…"))
                     }
                     if (failure.isNotBlank()) Text(failure, color = MaterialTheme.colorScheme.error)
                     if (answer.isNotBlank()) {
@@ -136,8 +136,8 @@ fun AiDialog(
                             TextButton({
                                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                                     .setPrimaryClip(ClipData.newPlainText("qalam", answer))
-                                Toast.makeText(context, L("اتنسخ"), Toast.LENGTH_SHORT).show()
-                            }) { Text(L("انسخ")) }
+                                Toast.makeText(context, L("تم النسخ"), Toast.LENGTH_SHORT).show()
+                            }) { Text(L("نسخ")) }
                             if (insert != null) TextButton({ insert(answer); close() }) { Text(L("أضف للصفحة")) }
                         }
                     }
@@ -162,8 +162,8 @@ fun AiCommandBox(prefs: SharedPreferences, doc: String, apply: (JSONObject) -> U
     var request by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-        Text(L("اطلب تغيير التصميم بالكلام"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(request, { request = it }, Modifier.fillMaxWidth(), label = { Text(L("مثلاً: خليه ليلي بتصميم نيون")) })
+        Text(L("تغيير التصميم بالأوامر"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(request, { request = it }, Modifier.fillMaxWidth(), label = { Text(L("مثال: الوضع الليلي بتصميم نيون")) })
         Button({
             busy = true
             scope.launch {
@@ -174,13 +174,13 @@ fun AiCommandBox(prefs: SharedPreferences, doc: String, apply: (JSONObject) -> U
                 busy = false
                 result.onSuccess { text ->
                     val json = Ai.json(text)
-                    if (json == null) Toast.makeText(context, L("ما فهمتش الرد، جرّب تصيغ الطلب بشكل تاني"), Toast.LENGTH_LONG).show()
+                    if (json == null) Toast.makeText(context, L("تعذر فهم الرد. أعد صياغة الطلب."), Toast.LENGTH_LONG).show()
                     else {
                         runCatching { apply(json) }.onFailure { Toast.makeText(context, L("تعذر تنفيذ الطلب"), Toast.LENGTH_LONG).show() }
                         json.optString("say").takeIf { it.isNotBlank() }?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                     }
-                }.onFailure { Toast.makeText(context, it.message ?: L("حصلت مشكلة"), Toast.LENGTH_LONG).show() }
+                }.onFailure { Toast.makeText(context, it.message ?: L("حدثت مشكلة"), Toast.LENGTH_LONG).show() }
             }
-        }, enabled = !busy && request.isNotBlank()) { Text(if (busy) L("بنفّذ...") else L("نفّذ")) }
+        }, enabled = !busy && request.isNotBlank()) { Text(if (busy) L("جارٍ التنفيذ…") else L("نفّذ")) }
     }
 }

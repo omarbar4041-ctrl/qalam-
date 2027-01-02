@@ -75,7 +75,7 @@ fun EyeDropper(take: (Int) -> Unit, cancel: () -> Unit) {
     }
     if (failed) {
         LaunchedEffect(Unit) {
-            android.widget.Toast.makeText(activity, L("ماقدرتش آخد اللون من الشاشة", "Could not read the screen"), android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(activity, L("تعذر التقاط اللون", "Could not read the screen"), android.widget.Toast.LENGTH_SHORT).show()
             cancel()
         }
         return
@@ -125,7 +125,7 @@ fun EyeDropper(take: (Int) -> Unit, cancel: () -> Unit) {
                         .background(Color(0xEE111111), RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(L("المس اللون اللي عايزه", "Touch the colour you want"), color = Color.White)
+                    Text(L("المس اللون المطلوب", "Touch the colour you want"), color = Color.White)
                     Text(L("إلغاء"), Modifier.clickable(onClick = cancel).padding(start = 16.dp, top = 8.dp, bottom = 8.dp), color = Color(0xFF8AB4FF))
                 }
                 // the colour under the finger, held above it where it can be seen

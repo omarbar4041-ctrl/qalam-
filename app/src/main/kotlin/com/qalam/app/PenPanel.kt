@@ -109,7 +109,7 @@ fun PenPanel(
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(line.copy(alpha = 0.12f)))
-            if (anyRemoved) TextButton(onClick = restore) { Text(L("رجّع الأقلام المحذوفة"), color = Pick) }
+            if (anyRemoved) TextButton(onClick = restore) { Text(L("استعادة الأقلام المحذوفة"), color = Pick) }
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Step("−") { setWidth(stepped(width, -1)) }
@@ -139,7 +139,7 @@ fun PenPanel(
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(L("حذف «$name»؟", "Delete «${L(name)}»?")) },
-            text = { Text(L("ترجع في أي وقت بزر «رجّع الأقلام المحذوفة».")) },
+            text = { Text(L("يمكن استعادتها بزر «استعادة الأقلام المحذوفة».")) },
             confirmButton = { TextButton({ remove(kind); removing = null }) { Text(L("حذف")) } },
             dismissButton = { TextButton({ removing = null }) { Text(L("إلغاء")) } },
         )

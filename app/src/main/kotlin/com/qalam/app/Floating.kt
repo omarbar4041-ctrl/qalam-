@@ -107,7 +107,7 @@ fun PageNav(
                 Alignment.Center,
             ) { Text("${index + 1}/$count", color = BarContent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
             NavKey(Icons.next, L("التالية"), index < count - 1, next)
-            Box(Modifier.size(38.dp).then(grip).semantics { contentDescription = L("حرّك شريط الصفحات") }, Alignment.Center) { GripDots(upright = upright) }
+            Box(Modifier.size(38.dp).then(grip).semantics { contentDescription = L("تحريك شريط الصفحات") }, Alignment.Center) { GripDots(upright = upright) }
         }
         // the one holder keeps the grip alive while the bar turns from lying to standing
         Box(

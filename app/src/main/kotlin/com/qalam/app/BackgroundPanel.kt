@@ -180,6 +180,6 @@ private fun Colours(info: PageInfo, change: ((PageInfo) -> PageInfo) -> Unit, al
             FilterChip(!info.grid, { change { it.copy(grid = false) } }, { Text(L("بدون")) })
             FilterChip(info.grid, { change { it.copy(grid = true) } }, { Text(L("▦ مربعات")) })
         }
-        OutlinedButton({ change { it.copy(fill = 0, fillType = 0) } }, Modifier.fillMaxWidth()) { Text(L("رجّع اللون الأصلي")) }
+        OutlinedButton({ change { it.copy(fill = 0, fillType = 0) } }, Modifier.fillMaxWidth()) { Text(L("استعادة اللون الأصلي")) }
         Button(all, Modifier.fillMaxWidth()) { Text(L("تطبيق على كافة الصفحات")) }
     }

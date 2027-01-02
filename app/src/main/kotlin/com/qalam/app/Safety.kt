@@ -27,7 +27,7 @@ internal fun Bin(library: Library, changed: () -> Unit, close: () -> Unit) {
         onDismissRequest = close,
         title = { Text(L("المحذوفات", "Bin")) },
         text = {
-            if (items.isEmpty()) Text(L("فاضية. المحذوف بيفضل هنا 30 يوم.", "Empty. Deleted things stay here for 30 days."))
+            if (items.isEmpty()) Text(L("فارغة. تبقى المحذوفات 30 يوماً.", "Empty. Deleted things stay here for 30 days."))
             LazyColumn {
                 items(items) { (n, _) ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -90,8 +90,8 @@ internal fun autoBackup(context: Context, now: Boolean = false) {
         }
         copying.set(false)
         app.mainExecutor.execute {
-            val text = if (result.isSuccess) L("اتعملت نسخة احتياطية في التنزيلات/Qalam", "Backup saved in Downloads/Qalam")
-            else L("تعذر عمل النسخة الاحتياطية، راجع المساحة", "Could not back up; check free space")
+            val text = if (result.isSuccess) L("حُفظت نسخة احتياطية في التنزيلات/Qalam", "Backup saved in Downloads/Qalam")
+            else L("تعذر النسخ الاحتياطي، تحقق من المساحة", "Could not back up; check free space")
             if (now || result.isFailure) Toast.makeText(app, text, Toast.LENGTH_LONG).show()
         }
     }.start()

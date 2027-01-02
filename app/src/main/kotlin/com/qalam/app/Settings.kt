@@ -100,7 +100,7 @@ fun ScreenRateSection() {
         }
     }
     SectionTitle(L("معدل تحديث الشاشة"))
-    Text(L("المعدل دلوقتي: $now هرتز — أقصى ما يعرضه الجهاز للتطبيق: $most هرتز", "Current rate: $now Hz — the most the device gives the app: $most Hz"), Modifier.padding(vertical = 6.dp))
+    Text(L("المعدل الحالي: $now هرتز — الأقصى: $most هرتز", "Current rate: $now Hz — the most the device gives the app: $most Hz"), Modifier.padding(vertical = 6.dp))
     ActionRow(L("فتح إعدادات شاشة الهاتف")) {
         runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)) }
     }
@@ -245,7 +245,7 @@ fun GesturesDialog(on: Map<Gesture, Int>, set: (Gesture, Int) -> Unit, close: ()
     title = { Text(L("الإيماءات")) },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text(L("اختار لكل حاجة بكام صباع"), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
+            Text(L("حدد عدد الأصابع لكل إيماءة"), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
             Gesture.entries.forEach { g ->
                 Text(L(g.title), style = MaterialTheme.typography.titleSmall)
                 Text(L(g.help), style = MaterialTheme.typography.bodySmall)

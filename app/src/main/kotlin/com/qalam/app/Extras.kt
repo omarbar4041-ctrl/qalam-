@@ -79,21 +79,21 @@ fun PictureMenu(open: Boolean, close: () -> Unit) {
             .setGalleryImportAllowed(true).setPageLimit(1)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL).build()
-        val failed = { toast(context, L("الماسح مش متاح على الجهاز ده. استخدم CamScanner", "The scanner is not available here. Use CamScanner")) }
+        val failed = { toast(context, L("الماسح غير متاح على هذا الجهاز. استخدم CamScanner", "The scanner is not available here. Use CamScanner")) }
         GmsDocumentScanning.getClient(options).getStartScanIntent(activity)
             .addOnSuccessListener { scanned.launch(IntentSenderRequest.Builder(it).build()) }
             .addOnFailureListener { failed() }
     }
     DropdownMenu(open, close) {
-        DropdownMenuItem({ Text(L("صوّر وقص (ماسح مستندات)", "Scan and crop")) }, { close(); scan() })
-        DropdownMenuItem({ Text(L("صوّر بـ CamScanner", "Use CamScanner")) }, {
+        DropdownMenuItem({ Text(L("تصوير وقص (ماسح مستندات)", "Scan and crop")) }, { close(); scan() })
+        DropdownMenuItem({ Text(L("التصوير بـ CamScanner", "Use CamScanner")) }, {
             close()
             val app = context.packageManager.getLaunchIntentForPackage(CAMSCANNER)
             if (app != null) {
-                toast(context, L("صوّر، وبعدها: مشاركة ← صورة ← قلم", "Scan, then Share → Image → Qalam"))
+                toast(context, L("بعد التصوير: مشاركة ← صورة ← قلم", "Scan, then Share → Image → Qalam"))
                 context.startActivity(app)
             } else runCatching {
-                toast(context, L("نزّل CamScanner الأول", "Install CamScanner first"))
+                toast(context, L("ثبّت CamScanner أولاً", "Install CamScanner first"))
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$CAMSCANNER")))
             }
         })
@@ -125,7 +125,7 @@ fun AppsDialog(close: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(L("افتح تطبيق", "Open an app")) },
+        title = { Text(L("فتح تطبيق", "Open an app")) },
         text = {
             LazyColumn(Modifier.heightIn(max = 380.dp)) {
                 items(apps) { (label, name) ->
@@ -192,7 +192,7 @@ object WebWindows {
                 Text("‹", Modifier.clickable { win.web?.let { if (it.canGoBack()) it.goBack() } }.padding(horizontal = 10.dp), color = Color.Black, style = MaterialTheme.typography.titleLarge)
                 var typed by remember { mutableStateOf("") }
                 Box(Modifier.weight(1f).background(Color.White, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
-                    if (typed.isEmpty()) Text(L("اكتب موقع أو ابحث", "Address or search"), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    if (typed.isEmpty()) Text(L("اكتب عنوان موقع أو ابحث", "Address or search"), color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                     BasicTextField(
                         typed, { typed = it }, Modifier.fillMaxWidth(), singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),

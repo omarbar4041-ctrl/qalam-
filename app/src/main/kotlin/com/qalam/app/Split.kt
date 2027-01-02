@@ -104,7 +104,7 @@ fun SplitPicker(library: Library, mainId: String, close: () -> Unit, choose: (St
     val notes = remember { library.list().filter { it.id != mainId && !library.isHtml(it.id) } }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(L("افتح ملاحظة جنب دي", "Open a note beside this one")) },
+        title = { Text(L("فتح ملاحظة بجانب هذه", "Open a note beside this one")) },
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 Text(

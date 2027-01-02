@@ -64,13 +64,13 @@ fun checkForUpdate(context: Context) {
     val app = context.applicationContext
     fun say(text: String) = Toast.makeText(app, text, Toast.LENGTH_LONG).show()
     if (phase is Phase.Downloading || phase == Phase.Installing) return
-    say(L("بدوّر على تحديث..."))
+    say(L("جارٍ البحث عن تحديث…"))
     thread {
         val answer = newer(app)
         app.mainExecutor.execute {
             answer.onSuccess { release ->
-                if (release == null) say(L("إنت على آخر نسخة (${versionName(app)})", "You have the latest version (${versionName(app)})")) else found = release
-            }.onFailure { say(L("معرفتش أوصل للتحديثات. اتأكد إن النت شغال وجرّب تاني.")) }
+                if (release == null) say(L("لديك أحدث إصدار (${versionName(app)})", "You have the latest version (${versionName(app)})")) else found = release
+            }.onFailure { say(L("تعذر الوصول إلى التحديثات. تحقق من الاتصال ثم أعد المحاولة.")) }
         }
     }
 }
@@ -129,7 +129,7 @@ class UpdateReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
             PackageInstaller.STATUS_FAILURE_ABORTED -> phase = Phase.Idle
-            else -> phase = Phase.Failed(L("تعذر تثبيت التحديث. جرّب تاني بعد شوية."))
+            else -> phase = Phase.Failed(L("تعذر تثبيت التحديث. أعد المحاولة لاحقاً."))
         }
     }
 }

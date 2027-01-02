@@ -570,7 +570,7 @@ class InkView(
         val english = NibPrefs.english
         // each line of writing is read by itself, so it stays where it was written
         Handwriting.lines(chosen).forEach { line ->
-            Handwriting.read(line, { toast(L("بننزّل ملف اللغة أول مرة…")) }, if (english) "en-US" else "ar") { words ->
+            Handwriting.read(line, { toast(L("جارٍ تنزيل ملف اللغة…")) }, if (english) "en-US" else "ar") { words ->
                 replaceWithType(current, line, words?.replace('\n', ' '), mark, english)
             }
         }
@@ -579,7 +579,7 @@ class InkView(
     private fun replaceWithType(current: Page, written: List<Stroke>, words: String?, mark: String, english: Boolean) {
         val still = current.strokes().mapTo(HashSet()) { it.id }
         if (page !== current || written.any { it.id !in still }) return
-        if (words.isNullOrBlank()) { toast(L("ماقدرتش أقرا الكتابة (أول مرة محتاجة إنترنت)")); return }
+        if (words.isNullOrBlank()) { toast(L("تعذرت قراءة الكتابة (يلزم الإنترنت في المرة الأولى)")); return }
         // the answer can arrive while the next word is being written
         if (busy) { postDelayed({ replaceWithType(current, written, words, mark, english) }, 300); return }
         val box = Selection.bounds(written) ?: return
@@ -672,12 +672,12 @@ class InkView(
     private fun write(picked: List<Stroke>) {
         val current = page ?: return
         val chosen = picked.filter { !it.isBox && it.tool != Tool.HIGHLIGHTER }
-        if (chosen.isEmpty()) { toast(L("حوّط على الكتابة اللي عايز تحوّلها")); return }
-        Handwriting.read(chosen, { toast(L("بننزّل ملف اللغة أول مرة…")) }) { words ->
+        if (chosen.isEmpty()) { toast(L("أحط الكتابة المراد تحويلها")); return }
+        Handwriting.read(chosen, { toast(L("جارٍ تنزيل ملف اللغة…")) }) { words ->
             // the page may have been turned or the writing changed while it was being read
             val still = current.strokes().mapTo(HashSet()) { it.id }
             if (page !== current || chosen.any { it.id !in still }) return@read
-            if (words == null) { toast(L("ماقدرتش أقرا الكتابة (أول مرة محتاجة إنترنت)")); return@read }
+            if (words == null) { toast(L("تعذرت قراءة الكتابة (يلزم الإنترنت في المرة الأولى)")); return@read }
             val box = Selection.bounds(chosen) ?: return@read
             val rows = words.count { it == '\n' } + 1
             val size = ((box.bottom - box.top) / rows / 1.4f).coerceIn(16f, 60f)
@@ -1129,7 +1129,7 @@ class InkView(
         val needsPatch = backdrop != null || current.strokes().any { it.tool == Tool.IMAGE && it.reach.intersects(box) }
         val patch = if (!needsPatch) null else hideBackground(current, area, box)
         val change = Change(cut.removed, cut.added + listOfNotNull(patch))
-        if (change.isEmpty) { toast(L("المنطقة فاضية، مفيش حاجة تتحذف")); return }
+        if (change.isEmpty) { toast(L("المنطقة فارغة")); return }
         current.commit(change)
         save(Op.Commit(change))
         clearSelection()
@@ -1203,7 +1203,7 @@ class InkView(
         clearSelection()
         selected = current.strokes().filter { it.tool != Tool.PATCH && !it.isFill && pickKind.allows(it) }
         onSelection(selected.isNotEmpty())
-        if (selected.isEmpty()) toast(L("مفيش حاجة تتحدد", "Nothing to select"))
+        if (selected.isEmpty()) toast(L("لا يوجد ما يُحدَّد", "Nothing to select"))
         invalidate()
     }
 
@@ -1215,7 +1215,7 @@ class InkView(
         Clip.strokes = selected.toList()
         Clip.pictures = selected.filter { it.tool == Tool.IMAGE }.associate { it.text to java.io.File(library.dir(notebook), it.text) }
         if (cut) deleteSelection()
-        toast(if (cut) L("اتقص، افتح الصفحة اللي عايزها ودوس لصق", "Cut: open a page and press Paste") else L("اتنسخ، افتح الصفحة اللي عايزها ودوس لصق", "Copied: open a page and press Paste"))
+        toast(if (cut) L("تم القص. افتح الصفحة المطلوبة واضغط «لصق».", "Cut: open a page and press Paste") else L("تم النسخ. افتح الصفحة المطلوبة واضغط «لصق».", "Copied: open a page and press Paste"))
     }
 
     fun paste() {

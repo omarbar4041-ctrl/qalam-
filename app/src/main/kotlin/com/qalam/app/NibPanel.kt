@@ -125,7 +125,7 @@ fun NibSettings(color: Color, width: Float) {
 fun BeautifySettings() {
     val context = androidx.compose.ui.platform.LocalContext.current
     remember { TextFonts.load(context); NibPrefs.load(context) }
-    SwitchRow(L("تحسين الخط وأنا بكتب", "Tidy my handwriting as I write"), NibPrefs.beautify) { NibPrefs.tidy(on = it) }
+    SwitchRow(L("تحسين الخط أثناء الكتابة", "Tidy my handwriting as I write"), NibPrefs.beautify) { NibPrefs.tidy(on = it) }
     if (!NibPrefs.beautify) return
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(!NibPrefs.english, { NibPrefs.tidy(inEnglish = false) }, { Text("عربي") })
@@ -141,6 +141,6 @@ fun BeautifySettings() {
             })
         }
     }
-    Text(L("اكتب وسيب القلم ثانية ونص. أول مرة محتاجة إنترنت. زرار التراجع يرجّع خط إيدك.",
+    Text(L("يتحول الخط بعد التوقف ثانية ونصف. يلزم الإنترنت أول مرة، والتراجع يعيد خطك.",
         "Write, then pause. The first time needs the internet. Undo brings your handwriting back."), fontSize = 11.sp)
 }

@@ -263,7 +263,7 @@ fun ColorDialog(colors: MyColors, current: Color, tool: Tool?, close: () -> Unit
                 Text(L("حذف هذا اللون من ألواني"))
             }
         }
-        TextButton(onClick = { colors.reset(tool) }) { Text(L("رجّع الألوان الأساسية")) }
+        TextButton(onClick = { colors.reset(tool) }) { Text(L("استعادة الألوان الأساسية")) }
     }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -290,7 +290,7 @@ fun ColorDialog(colors: MyColors, current: Color, tool: Tool?, close: () -> Unit
                     Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp)
                         .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(3.dp)))
                     Text(if (setName.isEmpty()) L("الألوان") else L("ألوان $setName", "$setName colours"), style = MaterialTheme.typography.titleLarge)
-                    Button(onClick = { dropping = true }, Modifier.fillMaxWidth()) { Text(L("💧 خد لون من الشاشة", "💧 Pick a colour from the screen")) }
+                    Button(onClick = { dropping = true }, Modifier.fillMaxWidth()) { Text(L("💧 التقاط لون من الشاشة", "💧 Pick a colour from the screen")) }
                     if (wide) Row(Modifier.weight(1f, fill = false), Arrangement.spacedBy(20.dp)) {
                         Scrolling(Modifier.weight(1f)) { square() }
                         Scrolling(Modifier.weight(1f)) { amounts(); saved() }

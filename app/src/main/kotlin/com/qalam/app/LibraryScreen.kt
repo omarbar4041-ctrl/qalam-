@@ -172,7 +172,7 @@ private fun AppBody() {
     // a shared picture waits for a notebook to be opened
     val waiting = Pictures.pending
     LaunchedEffect(waiting) {
-        if (waiting != null && open == null) Toast.makeText(context, L("افتح الدفتر اللي عايز الصورة تتحط فيه", "Open the notebook for the picture"), Toast.LENGTH_LONG).show()
+        if (waiting != null && open == null) Toast.makeText(context, L("افتح الدفتر المراد إضافة الصورة إليه", "Open the notebook for the picture"), Toast.LENGTH_LONG).show()
     }
     if (current == null) {
         LibraryScreen(library) { if (loading == null) loading = it }
@@ -188,7 +188,7 @@ private fun AppBody() {
         // touching outside, or back, stays in the file
         onDismissRequest = { asking = false; leaving = false },
         title = { Text(L("حفظ التعديلات؟", "Save the changes?")) },
-        text = { Text(L("الملف الأصلي على جهازك مش بيتغير. «إلغاء» بيرجّع الملف زي ما كان لما فتحته.", "The original file on your device is not changed. “Discard” returns the file to how it was when you opened it.")) },
+        text = { Text(L("ملفك الأصلي لا يتغير. «إلغاء» يعيد الملف إلى حالته عند فتحه.", "The original file on your device is not changed. “Discard” returns the file to how it was when you opened it.")) },
         confirmButton = { Button({ val visit = session; io.execute { visit?.keep() }; close() }) { Text(L("حفظ التعديلات", "Save changes")) } },
         dismissButton = {
             TextButton({
@@ -500,7 +500,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
             )
         }
         deleting?.let { n ->
-            Confirm(L("حذف دفتر «${n.title}»؟ هتلاقيه في المحذوفات 30 يوم.", "Delete notebook «${n.title}»? It stays in the bin for 30 days."), { deleting = null }) {
+            Confirm(L("حذف دفتر «${n.title}»؟ يبقى في المحذوفات 30 يوماً.", "Delete notebook «${n.title}»? It stays in the bin for 30 days."), { deleting = null }) {
                 runCatching { library.trash(n.id) }
                 version++
             }
@@ -575,7 +575,7 @@ private fun ContinueCard(library: Library, n: Notebook, look: Look, p: Palette, 
     ) {
         CoverBox(image, look, p, Modifier.width(96.dp), library.isHtml(n.id))
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-            Text(L("تابع من حيث وقفت"), color = text.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
+            Text(L("متابعة العمل"), color = text.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
             Text(n.title, color = text, fontWeight = FontWeight.Black, fontFamily = look.font, maxLines = 2, style = MaterialTheme.typography.headlineSmall)
             Text(
                 android.text.format.DateUtils.getRelativeTimeSpanString(library.modified(n)).toString() + L(" · ${n.pages.size} صفحة", " · ${n.pages.size} pages"),
@@ -703,7 +703,7 @@ private fun LibrarySettings(
             }
         }
         SwitchRow(L("الوضع الليلي"), Ui.night) { Ui.night = it; keep("night", it) }
-        SwitchRow(L("الشاشة متتقفلش"), Ui.awake) { Ui.awake = it; keep("awake", it) }
+        SwitchRow(L("إبقاء الشاشة مضاءة"), Ui.awake) { Ui.awake = it; keep("awake", it) }
         PartTitle(L("طريقة العرض"))
         Pick(listOf(L("شبكة"), L("قائمة")), if (asList) 1 else 0) { setList(it == 1) }
         if (!asList) {
@@ -712,7 +712,7 @@ private fun LibrarySettings(
         }
         Text(L("الترتيب"), Modifier.padding(top = 8.dp))
         Pick(listOf(L("الأحدث"), L("الاسم"), L("عدد الصفحات")), sort, setSort)
-        SwitchRow(L("بطاقة «تابع من حيث وقفت»"), showContinue, setContinue)
+        SwitchRow(L("بطاقة «متابعة العمل»"), showContinue, setContinue)
         SwitchRow(L("إظهار عدد الصفحات والمجلد"), showDetails, setDetails)
         PartTitle(L("دفاتر وصفحات جديدة"))
         SwitchRow(L("صفحات الدفاتر العادية A4 (وإلا لانهائية)"), a4) {

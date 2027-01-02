@@ -64,13 +64,13 @@ fun WritingSheet(
             @Composable
             fun Word(text: String, click: () -> Unit) =
                 Text(text, Modifier.clickable(onClick = click).padding(horizontal = 12.dp, vertical = 6.dp), color = Color(0xFF232744))
-            Word(L("✕ اقفل"), close)
+            Word(L("✕ إغلاق"), close)
             Box(Modifier.weight(1f), Alignment.Center) {
                 Box(Modifier.size(60.dp, 6.dp).background(Color(0xFF9AA0B5), RoundedCornerShape(3.dp)))
             }
             Word(L("تراجع"), undo)
             Word(L("إعادة"), redo)
-            Word(L("امسح الورقة"), clear)
+            Word(L("مسح الورقة"), clear)
         }
         AndroidView(
             modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),

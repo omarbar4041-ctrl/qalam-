@@ -260,7 +260,7 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
                             Choice(L("تراجع"), false) { web?.undo() }
                             Choice(L("إعادة"), false) { web?.redo() }
                         }
-                        Choice(L("امسح الكتابة"), false) { asking = true }
+                        Choice(L("مسح الكتابة"), false) { asking = true }
                         Choice(L("الكتابة بالإصبع"), finger) { finger = !finger }
                         Choice(L("✦ ذكاء"), false) { ai = true }
                         Choice(L("ملء الشاشة"), false) { full = true }
@@ -314,5 +314,5 @@ fun HtmlReader(library: Library, notebook: Notebook, onBack: () -> Unit) {
         },
         insert = null, close = { ai = false },
     )
-    if (asking) Confirm(L("مسح كل الكتابة فوق هذا الملف؟ (التراجع يرجّعها)"), { asking = false }) { web?.clearInk() }
+    if (asking) Confirm(L("مسح كل الكتابة على هذا الملف؟ يمكن التراجع."), { asking = false }) { web?.clearInk() }
 }

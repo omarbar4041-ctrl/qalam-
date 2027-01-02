@@ -92,5 +92,5 @@ fun HighlighterPanel(
             }
         }
     }
-    BarSwitch(L("عدّل الميل البسيط على السطر"), level, setLevel)
+    BarSwitch(L("تعديل الميل البسيط"), level, setLevel)
 }

@@ -28,7 +28,7 @@ const val GROUP_TABLE = 3
 const val GROUP_AUTO = 4
 
 private val groups = listOf(
-    listOf(Triple(Shape.RECT, "rect", L("مربع")), Triple(Shape.CIRCLE, "circle", L("دايرة")), Triple(Shape.TRIANGLE, "triangle", L("مثلث"))),
+    listOf(Triple(Shape.RECT, "rect", L("مربع")), Triple(Shape.CIRCLE, "circle", L("دائرة")), Triple(Shape.TRIANGLE, "triangle", L("مثلث"))),
     listOf(Triple(Shape.AXES, "axes1", L("محورين")), Triple(Shape.QUADS, "quads", L("أربع أرباع")), Triple(Shape.NUMBER_LINE, "numbers", L("خط الأعداد"))),
     listOf(Triple(Shape.CUBE, "box3d", L("متوازي مستطيلات")), Triple(Shape.CONE, "cone", L("مخروط")), Triple(Shape.TETRA, "tetra", L("هرم"))),
     emptyList(),
@@ -52,11 +52,11 @@ fun ShapeStrip(group: Int, shape: Shape, open: Boolean, pickShape: (Shape) -> Un
     }
     if (open) {
         Divider()
-        listOf("shapes2d" to L("أشكال"), "axes" to L("محاور"), "cube" to L("مجسمات"), "table" to L("جدول"), "auto" to L("تعرّف على الرسمة"), "arrow" to L("أسهم وإخفاء"))
+        listOf("shapes2d" to L("أشكال"), "axes" to L("محاور"), "cube" to L("مجسمات"), "table" to L("جدول"), "auto" to L("التعرف على الرسم"), "arrow" to L("أسهم وإخفاء"))
             .forEachIndexed { i, (art, name) -> FlyKey(art, name, on = group == i) { pickGroup(i) } }
         Divider()
     }
-    FlyKey(if (open) "less" else "more", if (open) L("أقل") else L("أنواع أكتر")) { toggle() }
+    FlyKey(if (open) "less" else "more", if (open) L("أقل") else L("أنواع أكثر")) { toggle() }
 }
 
 @Composable

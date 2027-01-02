@@ -159,11 +159,11 @@ fun TipsDialog(tips: TipSettings, close: () -> Unit) {
         learning = false
         if (right >= TOUCHES * 2 * 17 / 20) {
             tips.learn(ends.first, ends.second, measure)
-            message = L("تم التعرف على السنّين: $right من ${TOUCHES * 2} لمسة اتفرقت صح.", "Two tips recognized: $right of ${TOUCHES * 2} touches were told apart correctly.")
+            message = L("تم تعريف السنّين: $right من ${TOUCHES * 2} لمسة صحيحة.", "Two tips recognized: $right of ${TOUCHES * 2} touches were told apart correctly.")
         } else {
             tips.on = false
-            message = L("شاشة الجهاز ده بتدّي نفس الأرقام للسنّين، فمفيش طريقة يتفرقوا بيها لوحدهم. ") +
-                L("استخدم «زر التبديل السريع» تحت: ضغطة واحدة تنقلك من قلم السنّ للتاني.\n$numbers", "Use the «quick switch button» below: one press moves you from one tip's pen to the other.\n$numbers")
+            message = L("شاشة هذا الجهاز لا تميز بين السنّين تلقائياً. ") +
+                L("استخدم «زر التبديل السريع» بالأسفل للتبديل بينهما.\n$numbers", "Use the «quick switch button» below: one press moves you from one tip's pen to the other.\n$numbers")
         }
     }
     fun touched(values: FloatArray) {

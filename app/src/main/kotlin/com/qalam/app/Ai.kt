@@ -43,7 +43,7 @@ object Ai {
 
     /** Blocking: call it away from the main thread. */
     fun ask(config: Config, system: String, text: String, images: List<ByteArray> = emptyList()): Result<String> = runCatching {
-        require(config.key.isNotBlank()) { L("حط مفتاح الذكاء الاصطناعي في الإعدادات") }
+        require(config.key.isNotBlank()) { L("أضف مفتاح الذكاء الاصطناعي في الإعدادات") }
         val claude = config.provider == CLAUDE
         val url = if (claude) "https://api.anthropic.com/v1/messages"
         else "https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent"
@@ -84,8 +84,8 @@ object Ai {
         if (code !in 200..299) {
             val reason = runCatching { JSONObject(answer).getJSONObject("error").getString("message") }.getOrDefault(answer.take(200))
             error(when (code) {
-                401, 403 -> L("المفتاح مرفوض. اتأكد إنه صح. ($reason)", "The key was rejected. Check that it is correct. ($reason)")
-                429 -> L("وصلت للحد المسموح. استنى شوية وجرّب. ($reason)", "You reached the limit. Wait a bit and try again. ($reason)")
+                401, 403 -> L("المفتاح مرفوض. تحقق من صحته. ($reason)", "The key was rejected. Check that it is correct. ($reason)")
+                429 -> L("بلغت الحد المسموح. حاول لاحقاً. ($reason)", "You reached the limit. Wait a bit and try again. ($reason)")
                 else -> L("فشل الطلب ($code): $reason", "Request failed ($code): $reason")
             })
         }
@@ -98,7 +98,7 @@ object Ai {
             val parts = json.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
             for (i in 0 until parts.length()) parts.getJSONObject(i).optString("text").let(out::append)
         }
-        out.toString().trim().ifBlank { error(L("الرد جه فاضي")) }
+        out.toString().trim().ifBlank { error(L("وصل رد فارغ")) }
     }
 
     /** The JSON object in an answer that may have words around it. */

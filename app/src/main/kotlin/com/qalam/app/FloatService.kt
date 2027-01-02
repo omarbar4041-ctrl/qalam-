@@ -78,8 +78,8 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         val stop = PendingIntent.getService(this, 0, Intent(this, FloatService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val note = Notification.Builder(this, "float")
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle(L("دائرة قلم شغالة", "Qalam circle is on"))
-            .setContentText(L("اضغط لإغلاقها", "Press to close it"))
+            .setContentTitle(L("دائرة قلم تعمل", "Qalam circle is on"))
+            .setContentText(L("اضغط للإغلاق", "Press to close it"))
             .setContentIntent(stop)
             .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(7, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -322,7 +322,7 @@ class FloatService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         /** Starts the circle and steps out of قلم; asks first for the permission to show over other apps. */
         fun open(activity: Activity) {
             if (!Settings.canDrawOverlays(activity)) {
-                Toast.makeText(activity, L("فعّل «الظهور فوق التطبيقات» لقلم، وارجع دوس الزر تاني", "Allow Qalam to show over other apps, then press again"), Toast.LENGTH_LONG).show()
+                Toast.makeText(activity, L("فعّل «الظهور فوق التطبيقات» ثم اضغط الزر مجدداً", "Allow Qalam to show over other apps, then press again"), Toast.LENGTH_LONG).show()
                 runCatching {
                     activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")))
                 }

@@ -51,10 +51,10 @@ fun CrashReport() {
     val text = report ?: return
     AlertDialog(
         onDismissRequest = { CrashLog.clear(context); report = null },
-        title = { Text(L("التطبيق وقف المرة اللي فاتت")) },
+        title = { Text(L("توقف التطبيق في المرة السابقة")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(L("دوس «نسخ» وابعت النص ده لـClaude عشان يعرف السبب بالظبط ويصلّحه."))
+                Text(L("اضغط «نسخ» وأرسل النص إلى Claude لإصلاح السبب."))
                 Text(text.take(1800), Modifier.padding(top = 10.dp), fontSize = 11.sp)
             }
         },
