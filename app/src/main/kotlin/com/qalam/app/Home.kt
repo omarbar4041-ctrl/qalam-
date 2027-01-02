@@ -98,7 +98,7 @@ private fun FileMenu(actions: FileActions) = Box {
     Box(
         Modifier.size(40.dp).clip(CircleShape).clickable { open = true },
         Alignment.Center,
-    ) { Icon(Icons.more, L("خيارات الملف", "File options"), Modifier.size(22.dp)) }
+    ) { Icon(Icons.dots, L("خيارات الملف", "File options"), Modifier.size(24.dp)) }
     DropdownMenu(open, { open = false }) {
         @Composable
         fun item(icon: ImageVector, name: String, run: () -> Unit) = DropdownMenuItem(
