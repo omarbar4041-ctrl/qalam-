@@ -8,17 +8,19 @@ import android.content.pm.PackageInstaller
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.widget.Toast
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import java.net.HttpURLConnection
@@ -167,49 +169,62 @@ fun UpdatePrompt() {
     // the progress stays in the middle of the screen until the install ends, so it is clear nothing is lost
     when (val p = phase) {
         Phase.Idle -> Unit
-        is Phase.Failed -> AlertDialog(
-            onDismissRequest = { phase = Phase.Idle },
-            title = { Text(L("التحديث ما كملش")) },
-            text = { Text(p.text) },
-            confirmButton = { TextButton({ phase = Phase.Idle }) { Text(L("تمام")) } },
-        )
-        else -> AlertDialog(
-            onDismissRequest = {},
-            title = { Text(if (p is Phase.Downloading) L("جاري تنزيل التحديث") else L("جاري التثبيت")) },
-            text = {
-                Column {
-                    if (p is Phase.Downloading && p.percent >= 0) {
-                        LinearProgressIndicator(progress = { p.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(10.dp))
-                        Text("${p.percent}%")
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(10.dp))
-                        Text(if (p is Phase.Downloading) L("استنى شوية...") else L("التطبيق هيقفل ويفتح تاني. دفاترك محفوظة."))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(L("الشاشة هتفضل منوّرة. متقفلش التطبيق ولا تخرج منه لحد ما يخلص."))
-                }
-            },
-            confirmButton = {},
-        )
+        is Phase.Failed -> UpdateCard({ phase = Phase.Idle }, "!", L("لم يكتمل التحديث"), p.text) {
+            MainButton(L("حسناً")) { phase = Phase.Idle }
+        }
+        else -> {
+            val percent = (p as? Phase.Downloading)?.percent ?: -1
+            UpdateCard(
+                {}, null,
+                if (p is Phase.Downloading) L("جارٍ تنزيل التحديث") else L("جارٍ التثبيت"),
+                L("يُرجى إبقاء التطبيق مفتوحاً. ملاحظاتك محفوظة."),
+                percent,
+            ) {}
+        }
     }
     val release = found ?: return
-    AlertDialog(
-        onDismissRequest = { found = null },
-        title = { Text(L("فيه تحديث جديد")) },
-        text = { Text(L("دفاترك هتفضل زي ما هي. التطبيق ممكن يقفل بعد التثبيت، افتحه تاني.")) },
-        confirmButton = {
-            TextButton({
-                found = null
-                phase = Phase.Downloading(0)
-                thread {
-                    runCatching { install(context, release.url) }.onFailure {
-                        phase = Phase.Failed(L("تعذر تنزيل التحديث. اتأكد إن النت شغال وجرّب تاني."))
-                    }
+    UpdateCard({ found = null }, "↓", L("يتوفر تحديث جديد"), L("تبقى ملاحظاتك كما هي. قد يُغلق التطبيق بعد التثبيت.")) {
+        TextButton({ found = null }) { Text(L("لاحقاً")) }
+        MainButton(L("تحديث الآن")) {
+            found = null
+            phase = Phase.Downloading(0)
+            thread {
+                runCatching { install(context, release.url) }.onFailure {
+                    phase = Phase.Failed(L("تعذر تنزيل التحديث. تحقق من الاتصال بالإنترنت ثم أعد المحاولة."))
                 }
-            }) { Text(L("حدّث")) }
-        },
-        dismissButton = { TextButton({ found = null }) { Text(L("بعدين")) } },
-    )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainButton(label: String, press: () -> Unit) = Button(press, shape = RoundedCornerShape(24.dp)) { Text(label) }
+
+/** The update window: a round sign or the progress ring, a title, one line, and the buttons. */
+@Composable
+private fun UpdateCard(
+    dismiss: () -> Unit, sign: String?, title: String, line: String, percent: Int = -1,
+    buttons: @Composable RowScope.() -> Unit,
+) = Dialog(dismiss) {
+    Surface(shape = RoundedCornerShape(28.dp), color = BarColor, contentColor = BarContent, shadowElevation = 10.dp) {
+        Column(Modifier.widthIn(max = 340.dp).fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(104.dp), Alignment.Center) {
+                if (sign != null) Box(Modifier.size(84.dp).background(Accent.copy(alpha = 0.12f), CircleShape), Alignment.Center) {
+                    Text(sign, color = Accent, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                } else if (percent >= 0) {
+                    CircularProgressIndicator(
+                        progress = { percent / 100f }, modifier = Modifier.fillMaxSize(), color = Accent,
+                        strokeWidth = 8.dp, trackColor = Accent.copy(alpha = 0.14f),
+                    )
+                    Text("$percent%", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                } else CircularProgressIndicator(Modifier.fillMaxSize(), color = Accent, strokeWidth = 8.dp)
+            }
+            Spacer(Modifier.height(20.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text(line, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = buttons)
+        }
+    }
 }

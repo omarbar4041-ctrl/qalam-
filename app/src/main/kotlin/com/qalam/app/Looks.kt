@@ -66,7 +66,7 @@ val looks = listOf(
         p("بنفسجي", 0xFFB967FF, 0xFF01CDFE, 0xFF0C0618, 0xFF170B2E, PALE),
     )),
     Look(Style.MINIMAL, "بسيط", 10, FontFamily.Default, listOf(
-        p("أبيض وأسود", 0xFF111111, 0xFF555555, 0xFFFFFFFF, 0xFFFFFFFF),
+        p("أبيض وأسود", 0xFF2E7D74, 0xFF3F8F86, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF111111),
         p("رملي", 0xFF7A5C3E, 0xFFB08D6A, 0xFFF6F1E9, 0xFFF6F1E9),
         p("أزرق", 0xFF2451B7, 0xFF5B7FD6, 0xFFF5F7FC, 0xFFF5F7FC),
         p("أسود", 0xFFFFFFFF, 0xFFBBBBBB, 0xFF000000, 0xFF000000, PALE),

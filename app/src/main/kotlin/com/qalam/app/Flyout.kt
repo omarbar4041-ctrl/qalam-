@@ -60,7 +60,7 @@ fun Flyout(upright: Boolean, content: @Composable () -> Unit) {
 @Composable
 fun FlyKey(id: String, name: String, on: Boolean = false, soft: Boolean = false, faded: Boolean = false, press: () -> Unit) = Box(
     Modifier.padding(1.dp).size(34.dp).clip(RoundedCornerShape(9.dp))
-        .background(if (on) Color(0xFF3B7CF6) else if (soft) BarContent.copy(alpha = 0.12f) else Color.Transparent)
+        .background(if (on) Color(0xFF2E7D74) else if (soft) BarContent.copy(alpha = 0.12f) else Color.Transparent)
         .clickable(onClick = press).semantics { contentDescription = name },
     Alignment.Center,
 ) {
@@ -101,7 +101,7 @@ fun FlySize(value: Float, range: ClosedFloatingPointRange<Float>, upright: Boole
             val at = if (upright) androidx.compose.ui.geometry.Offset(size.width / 2, size.height * part) else androidx.compose.ui.geometry.Offset(size.width * part, size.height / 2)
             val round = androidx.compose.ui.graphics.StrokeCap.Round
             drawLine(Color(0x33888888), from, end, wide, round)
-            drawLine(Color(0xFF3B7CF6), from, at, wide, round)
+            drawLine(Color(0xFF2E7D74), from, at, wide, round)
             drawCircle(Color.White, 7.dp.toPx(), at)
             drawCircle(Color(0x66888888), 7.dp.toPx(), at, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
         }

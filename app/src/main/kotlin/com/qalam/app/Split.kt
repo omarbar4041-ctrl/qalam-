@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -89,7 +90,7 @@ object Moves {
 /** Sends what is chosen in one note to the other. With [move] it leaves the first, but only once it has arrived. */
 fun send(from: InkView, to: InkView, move: Boolean, fromSecond: Boolean, drop: Pair<Float, Float>? = null): Boolean {
     val (strokes, pictures) = from.picked() ?: return false
-    if (!to.receive(strokes, pictures, drop)) return false
+    if (!to.receive(strokes, pictures, drop, from.onScreenScale)) return false
     if (move) {
         val removed = from.removePicked()
         if (fromSecond && removed != null) Moves.add(removed.first, removed.second)
@@ -162,7 +163,7 @@ private fun BoxWithConstraintsScope.Pane(
     ) {
         @Composable
         fun Edge() = Box(
-            Modifier.width(16.dp).fillMaxHeight().background(Color(0xFFE3E5EE)).pointerInput(full, state.onRight) {
+            Modifier.width(30.dp).fillMaxHeight().background(Color(0xFFE3E5EE)).pointerInput(full, state.onRight) {
                 detectHorizontalDragGestures(onDragEnd = { state.keepSize() }) { c, d ->
                     c.consume()
                     // the edge faces the open note: pulling it that way widens this one
@@ -170,7 +171,16 @@ private fun BoxWithConstraintsScope.Pane(
                 }
             },
             Alignment.Center,
-        ) { Box(Modifier.size(5.dp, 48.dp).background(Color(0xFF8D92A8), RoundedCornerShape(3.dp))) }
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(5.dp, 34.dp).background(Color(0xFF8D92A8), RoundedCornerShape(3.dp)))
+                Box(
+                    Modifier.size(28.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape).clickable { state.swap() },
+                    Alignment.Center,
+                ) { Text("⇆", color = Color(0xFF111111), fontSize = 16.sp) }
+                Box(Modifier.size(5.dp, 34.dp).background(Color(0xFF8D92A8), RoundedCornerShape(3.dp)))
+            }
+        }
 
         // a row runs from the right in Arabic, so the first child is the one on the right
         val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
@@ -183,7 +193,6 @@ private fun BoxWithConstraintsScope.Pane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Word("✕") { state.show(null) }
-                Word("⇆ " + L("بدّل", "Swap")) { state.swap() }
                 Text(note.title + " ▾", Modifier.clickable(onClick = change).padding(8.dp).widthIn(max = 140.dp),
                     color = Color(0xFF232744), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Word("‹", index > 0) { index-- }
@@ -197,7 +206,7 @@ private fun BoxWithConstraintsScope.Pane(
                 Word("↶") { view?.undo() }
                 Word("↷") { view?.redo() }
                 if (picked) {
-                    Word(L("انسخ للتانية", "Copy across")) { val a = view; val b = main(); if (a != null && b != null) send(a, b, false, true) }
+                    Word(L("انقل إلى الأخرى", "Move across")) { val a = view; val b = main(); if (a != null && b != null) send(a, b, true, true) }
                     Word(L("حذف")) { view?.deleteSelection() }
                 }
             }
@@ -220,10 +229,11 @@ private fun BoxWithConstraintsScope.Pane(
                         it.onSelection = { value -> picked = value }
                         // dragging the chosen writing over to the open note drops it there
                         it.canDragOut = true
+                        it.onSelectionDone = { main()?.onSelectionDone?.invoke() }
                         it.onDropOut = { x, y ->
                             val from = state.view
                             val to = main()
-                            from != null && to != null && to.contains(x, y) && send(from, to, true, true, x to y)
+                            from != null && to != null && to.contains(x, y) && send(from, to, false, true, x to y)
                         }
                     },
                 )

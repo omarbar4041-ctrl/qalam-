@@ -13,14 +13,14 @@ object Nib {
      * the pressure change the thickness. The thickness of a point depends only on what came before it, so
      * what is drawn never changes: not while the line grows, and not when the pen lifts.
      */
-    fun shape(raw: List<Point>, width: Float, stability: Int, sharpen: Float, sensitivity: Float): List<Point> {
-        if (raw.size < 2) return raw.map { it.copy(pressure = 1f) }
+    fun shape(raw: List<Point>, width: Float, stability: Int, sharpen: Float, sensitivity: Float, done: Boolean = true): List<Point> {
+        if (raw.size < 2) return raw.map { it.copy(pressure = if (done) 1f else 1f - sharpen.coerceIn(0f, 1f) * 0.4f) }
         val steady = if (stability <= 0) raw else Curve.faithful(raw, stability, 40f)
         val along = FloatArray(steady.size)
         for (i in 1 until steady.size) along[i] = along[i - 1] + hypot(steady[i].x - steady[i - 1].x, steady[i].y - steady[i - 1].y)
         val tip = width * 2.5f
         // a dot stays full
-        val narrow = if (along.last() < width * 0.6f) 0f else sharpen.coerceIn(0f, 1f) * 0.4f
+        val narrow = if (done && along.last() < width * 0.6f) 0f else sharpen.coerceIn(0f, 1f) * 0.4f
 
         fun factor(at: Float, pressure: Float): Float {
             val press = 1f + (pressure - 0.5f).coerceIn(-0.5f, 0.5f) * sensitivity.coerceIn(0f, 1f) * 0.6f

@@ -550,7 +550,7 @@ class InkView(
     private val nibbed get() = liveTool == Tool.TEACHER && liveStyle == LINE_SOLID
 
     private fun drawLive(canvas: Canvas) {
-        if (nibbed) renderer.stroke(canvas, liveTool, color, penWidth, NibPrefs.shape(shown(), penWidth), LINE_SHAPED)
+        if (nibbed) renderer.stroke(canvas, liveTool, color, penWidth, NibPrefs.shape(shown(), penWidth, done = false), LINE_SHAPED)
         else renderer.stroke(canvas, liveTool, color, penWidth, shown(), liveStyle)
     }
 
@@ -1222,6 +1222,9 @@ class InkView(
         receive(Clip.strokes, Clip.pictures, null)
     }
 
+    /** Screen pixels for one page unit. */
+    val onScreenScale get() = scale
+
     /** What is chosen, with the files of its pictures; null when nothing is. */
     fun picked(): Pair<List<Stroke>, Map<String, java.io.File>>? = if (selected.isEmpty()) null else
         selected.toList() to selected.filter { it.tool == Tool.IMAGE }.associate { it.text to java.io.File(library.dir(notebook), it.text) }
@@ -1243,7 +1246,7 @@ class InkView(
     }
 
     /** Puts strokes on this page, centred on the screen point [at] or on the middle of what is seen. */
-    fun receive(strokes: List<Stroke>, pictures: Map<String, java.io.File>, at: Pair<Float, Float>?): Boolean {
+    fun receive(strokes: List<Stroke>, pictures: Map<String, java.io.File>, at: Pair<Float, Float>?, sourceScale: Float = 0f): Boolean {
         val current = page ?: return false
         if (busy || strokes.isEmpty() || (placeholder != null && current === placeholder)) return false
         val box = Selection.bounds(strokes) ?: return false
@@ -1254,7 +1257,13 @@ class InkView(
             file.copyTo(java.io.File(library.dir(notebook), to))
             names[name] = to
         }
-        val coming = strokes.mapNotNull { if (it.tool != Tool.IMAGE) it else names[it.text]?.let { n -> it.copy(text = n) } }
+        // it keeps the size it had on the screen, whatever the zoom of each note
+        val k = if (sourceScale > 0f && scale > 0f) sourceScale / scale else 1f
+        val coming = strokes.mapNotNull { if (it.tool != Tool.IMAGE) it else names[it.text]?.let { n -> it.copy(text = n) } }.map {
+            it.copy(width = it.width * k, points = it.points.map { p ->
+                p.copy(x = box.centerX + (p.x - box.centerX) * k, y = box.centerY + (p.y - box.centerY) * k)
+            })
+        }
         // nothing may be left behind: a picture that could not be copied stops the whole transfer
         if (coming.size != strokes.size) { toast(L("تعذر نقل الصورة", "Could not copy the picture")); return false }
         var x = centerX()
@@ -1276,6 +1285,9 @@ class InkView(
 
     /** Told where on the screen the chosen writing was let go outside this page; true when it was taken there. */
     var onDropOut: ((Float, Float) -> Boolean)? = null
+
+    /** A tap on an empty place with the selection tool: the hand is done choosing. */
+    var onSelectionDone: () -> Unit = {}
 
     /** A turned or mirrored copy of a picture's file; the old one stays for undo. */
     private fun turned(s: Stroke, matrix: Matrix): String = runCatching {
@@ -2321,7 +2333,7 @@ class InkView(
             val size = maxOf(pts.maxOf { it.x } - pts.minOf { it.x }, pts.maxOf { it.y } - pts.minOf { it.y })
             val held = SystemClock.uptimeMillis() - holdAt >= 450
             // resting the pen asks for a shape, so a rougher drawing is accepted than when every drawing is read
-            if ((shapeFix == 1 && held && size >= 40f) || (shapeFix == 2 && size >= 60f)) {
+            if ((shapeFix == 1 && held && size * scale >= 90f * resources.displayMetrics.density) || (shapeFix == 2 && size >= 60f)) {
                 val found = Shapes.recognize(pts, lineRatio = 0.9f, open = shapeFix == 1, tolerance = if (shapeFix == 1) 0.065f else 0.05f)
                 if (found !== pts) {
                     val corners = page.strokes().filter { it.tool != Tool.HIGHLIGHTER && !it.isBox && it.points.size <= 11 }
@@ -2540,6 +2552,8 @@ class InkView(
                     region.maxOf { it.y } - region.minOf { it.y } > 12f
                 this.region = if (region.size >= 3 && wide) Selection.simplify(region) else null
                 onRegion(this.region != null)
+                val tapped = points.all { hypot(it.x - points[0].x, it.y - points[0].y) * scale < 10f * resources.displayMetrics.density }
+                if (tapped && selected.isEmpty()) post { onSelectionDone() }
             }
             Special.SHAPE -> {
                 val dashed = Shapes.hidden(shape, points)

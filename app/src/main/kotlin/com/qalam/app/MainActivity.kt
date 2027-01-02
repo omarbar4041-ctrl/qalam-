@@ -83,6 +83,11 @@ class MainActivity : ComponentActivity() {
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
         Lang.english = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("english", false)
+        // the white design arrived in 1.34: it is chosen once, and any later choice is kept
+        getSharedPreferences("qalam", MODE_PRIVATE).let { p ->
+            if (!p.getBoolean("white134", false)) p.edit().putBoolean("white134", true).putInt("look", 4)
+                .putInt("lookColor4", 0).putBoolean("night", false).putBoolean("mono", false).apply()
+        }
         Ui.night = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("night", false)
         Ui.mono = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("mono", false)
         Ui.awake = getSharedPreferences("qalam", MODE_PRIVATE).getBoolean("awake", false)
@@ -488,6 +493,14 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
     val toolStyles = remember { loadMap("toolStyles") }
     fun lineStyle() = toolStyles[tool]?.toInt() ?: 0
     var backgrounds by remember { mutableStateOf(false) }
+    val download = rememberDownloader(library)
+    // writing must be seen: black ink turns white on dark paper, and back
+    val darkSheet = info.pdfPage < 0 && isDark(paperColorOf(info))
+    LaunchedEffect(darkSheet) {
+        val now = color.toArgb()
+        if (darkSheet && isDark(now) && android.graphics.Color.alpha(now) == 255) color = Color.White
+        else if (!darkSheet && now == android.graphics.Color.WHITE) color = Color(0xFF111111)
+    }
     var navOn by remember { mutableStateOf(prefs.getBoolean("pageNav", true)) }
     var knobOn by remember { mutableStateOf(prefs.getBoolean("knob", true)) }
     // the bar as a straight strip along the whole edge, and the page keys inside it
@@ -969,7 +982,6 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     }
                     ActionRow(L("تدوير تلقائي"), close { activity?.let { Turn.free(it) } })
                     SwitchRow(L("الوضع الليلي"), Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
-                    SwitchRow(L("شريط أبيض بأيقونات سوداء"), Ui.mono) { Ui.mono = it; prefs.edit().putBoolean("mono", it).apply() }
                     SwitchRow(L("دائرة الأقلام والألوان"), bubbleOn) { bubbleOn = it }
                     val circleContext = LocalContext.current
                     CircleLook.load(circleContext)
@@ -1034,15 +1046,12 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                         library.newPageAspect = if (on) 1.4142f else 0f
                         prefs.edit().putBoolean("a4", on).apply()
                     }
-                    if (info.pdfPage < 0) ActionRow(L("خلفية الصفحة"), close { backgrounds = true })
-                    if (info.pdfPage < 0 && info.paper != Paper.BLACKBOARD && info.paper != Paper.GREENBOARD) {
-                        Text(L("لون ورق هذه الصفحة"), Modifier.padding(top = 4.dp))
-                        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-                            Tints.names.forEachIndexed { i, name ->
-                                Choice(L(name), info.tint == i && info.fill == 0 && info.bg.isEmpty()) { notebook = library.setLook(notebook, index, false) { it.copy(tint = i, fill = 0, bg = "") } }
-                            }
-                        }
-                        ActionRow(L("اللون على كل الصفحات"), close { notebook = library.setLook(notebook, index, true) { it.copy(tint = info.tint, fill = 0, bg = "") } })
+                    if (info.pdfPage < 0) {
+                        SectionTitle(L("ورق هذه الصفحة"))
+                        PaperPicker(info.paper, Sheets.of(info)) { p, c -> notebook = library.setLook(notebook, index, false) { Sheets.dress(it, p, c) } }
+                        ActionRow(L("تطبيق هذا الورق على كل الصفحات"), close {
+                            notebook = library.setLook(notebook, index, true) { it.copy(paper = info.paper, tint = info.tint, fill = info.fill, fillType = info.fillType, bg = info.bg, grid = info.grid) }
+                        })
                     }
                     ActionRow(L("الفهرس"), close { showIndex = true })
                     ActionRow(L("ترتيب الصفحات"), close { showPages = true })
@@ -1050,10 +1059,8 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     if (info.pdfPage < 0 && info.aspect > 0f) ActionRow(L("اجعل الصفحة لانهائية"), close {
                         notebook = library.setAspect(notebook, index, 0f)
                     })
-                    ActionRow(L("صفحة سبورة جديدة"), close {
-                        addAndOpen(Paper.BLACKBOARD, 0)
-                    })
                     SectionTitle(L("التصدير"))
+                    ActionRow(L("تنزيل بصيغ أخرى"), close { download(notebook) })
                     ActionRow(L("PDF للدفتر كله"), close { exportPdf("${notebook.title}.pdf") })
                     ActionRow(L("PDF من صفحة لصفحة"), close { showRange = true })
                     ActionRow(L("الصفحة صورة"), close { exportPng("${notebook.title}-${index + 1}.png") })
@@ -1292,12 +1299,15 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     it.curtain = curtain
                     // dragging the chosen writing over to the other note drops it there
                     it.canDragOut = split.open
+                    it.onSelectionDone = { special = Special.NONE; erasing = false }
                     it.onDropOut = { x, y ->
                         val from = view
                         val to = split.view
-                        from != null && to != null && to.contains(x, y) && send(from, to, true, false, x to y)
+                        from != null && to != null && to.contains(x, y) && send(from, to, false, false, x to y)
                     }
-                    it.onTapAway = if (sheetOn && !presenting) ({ sheetOn = false; sheet = null }) else null
+                    // a tap on an empty place closes whatever is open beside the bar
+                    it.onTapAway = if (sheetOn && !presenting) ({ sheetOn = false; sheet = null })
+                    else if (fly != null || styleOpen) ({ fly = null; styleOpen = false; tableOpen = false }) else null
                 },
             )
             }
@@ -1434,7 +1444,7 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     }
                     if (Clip.strokes.isNotEmpty()) act(L("لصق", "Paste")) { it.paste() }
                     if (hasSelection && split.open) {
-                        act(L("انسخ للتانية", "Copy across")) { from -> split.view?.let { send(from, it, false, false) } }
+                        act(L("انقل إلى الأخرى", "Move across")) { from -> split.view?.let { send(from, it, true, false) } }
                     }
                     if (hasSelection) {
                         act(L("تكرار", "Duplicate")) { it.duplicateSelection() }
@@ -1685,7 +1695,7 @@ internal fun ToolIcon(
 ) = Box(
     Modifier.padding(1.dp).size(33.dp)
         .clip(RoundedCornerShape(9.dp))
-        .background(if (!selected) Color.Transparent else if (Ui.mono) Color(0xFF111111) else Color(0xFF3B7CF6))
+        .background(if (!selected) Color.Transparent else if (Ui.mono) Color(0xFF111111) else Color(0xFF2E7D74))
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     contentAlignment = Alignment.Center,
 ) {

@@ -117,7 +117,7 @@ fun TablePicker(modifier: Modifier, style: Int, setStyle: (Int) -> Unit, make: (
                 val chosen = 10 - x <= columns && y < rows
                 val at = Offset(x * step + 1.dp.toPx(), y * step + 1.dp.toPx())
                 val cell = Size(step - 2.dp.toPx(), step - 2.dp.toPx())
-                if (chosen) drawRect(Color(0xFF3B7CF6), at, cell, style = Stroke(1.5.dp.toPx()))
+                if (chosen) drawRect(Color(0xFF2E7D74), at, cell, style = Stroke(1.5.dp.toPx()))
                 else drawRect(Color(0x22888888), at, cell)
             }
         }

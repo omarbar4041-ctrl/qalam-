@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.sp
  */
 
 /** What marks the chosen thing, the same square the toolbar puts behind the chosen tool. */
-val Pick: Color get() = if (Ui.mono) Color(0xFF111111) else Color(0xFF3B7CF6)
+val Pick: Color get() = if (Ui.mono) Color(0xFF111111) else Color(0xFF2E7D74)
 
 @Composable
 fun BarCard(modifier: Modifier, width: Dp, title: String, close: () -> Unit, extra: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = Surface(

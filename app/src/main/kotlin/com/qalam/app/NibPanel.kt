@@ -32,7 +32,7 @@ import kotlin.math.sin
 /** The settings of the platforms pen and of tidying handwriting into a font. */
 object NibPrefs {
     private var prefs: SharedPreferences? = null
-    var stability by mutableStateOf(1)
+    var stability by mutableStateOf(0)
         private set
     var sharpen by mutableStateOf(0.60f)
         private set
@@ -55,7 +55,7 @@ object NibPrefs {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("qalam", Context.MODE_PRIVATE)
         prefs = p
-        stability = p.getInt("nibStability", 1)
+        stability = p.getInt("steadyHand", 0)
         sharpen = p.getFloat("nibSharpen", 0.60f)
         sensitivity = p.getFloat("nibSense", 0.59f)
         opacity = p.getFloat("nibOpacity", 1f)
@@ -66,7 +66,7 @@ object NibPrefs {
     }
 
     private fun keep() {
-        prefs?.edit()?.putInt("nibStability", stability)?.putFloat("nibSharpen", sharpen)?.putFloat("nibSense", sensitivity)
+        prefs?.edit()?.putInt("steadyHand", stability)?.putFloat("nibSharpen", sharpen)?.putFloat("nibSense", sensitivity)
             ?.putFloat("nibOpacity", opacity)?.putBoolean("beautify", beautify)?.putBoolean("beautifyEnglish", english)
             ?.putInt("beautifyArabicFont", arabicFont)?.putInt("beautifyEnglishFont", englishFont)?.apply()
     }
@@ -83,7 +83,7 @@ object NibPrefs {
 
     fun pickFont(i: Int) { if (english) englishFont = i else arabicFont = i; keep() }
 
-    fun shape(points: List<Point>, width: Float) = Nib.shape(points, width, stability, sharpen, sensitivity)
+    fun shape(points: List<Point>, width: Float, done: Boolean = true) = Nib.shape(points, width, stability, sharpen, sensitivity, done)
 }
 
 /** A sample line and the four settings of the platforms pen. */
@@ -117,7 +117,7 @@ fun NibSettings(color: Color, width: Float) {
     row(L("شحذ الرؤوس", "Sharp tips"), percent(NibPrefs.sharpen), NibPrefs.sharpen, 0f..1f, 0) { NibPrefs.nib(sharpen = it) }
     row(L("الحساسية", "Sensitivity"), percent(NibPrefs.sensitivity), NibPrefs.sensitivity, 0f..1f, 0) { NibPrefs.nib(sensitivity = it) }
     row(L("التركيز", "Opacity"), percent(NibPrefs.opacity), NibPrefs.opacity, 0.1f..1f, 0) { NibPrefs.nib(opacity = it) }
-    TextButton({ NibPrefs.nib(1, 0.60f, 0.59f, 1f) }) { Text(L("إعادة ضبط", "Reset"), color = Pick) }
+    TextButton({ NibPrefs.nib(0, 0.60f, 0.59f, 1f) }) { Text(L("إعادة ضبط", "Reset"), color = Pick) }
 }
 
 /** The switch that turns handwriting into a chosen font while writing, with the fonts to choose from. */

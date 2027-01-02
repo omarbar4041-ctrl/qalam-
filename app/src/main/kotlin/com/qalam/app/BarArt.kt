@@ -45,7 +45,7 @@ object BarArt {
     /** The pictures inside the little strips that open beside a tool, all in the same hand. */
     fun small(id: String, line: Color, on: Boolean): ImageVector {
         val ink = if (on) Color.White else line
-        val blue = if (on) Color.White else Color(0xFF3B7CF6)
+        val blue = if (on) Color.White else Color(0xFF2E7D74)
         return art("s|$id|${line.toArgb()}|$on", if (!Ui.mono) null else if (on) Color.White else Color(0xFF111111)) {
             when (id) {
                 "eraser" -> { fill(Color(0xFFE3E5EC), "M7 3 L17 3 L17 9 L7 9 Z"); fill(Sun, "M6 9 L18 9 L18 21 L6 21 Z"); fill(Orange, "M9.5 9 L14.5 9 L14.5 21 L9.5 21 Z") }
@@ -106,8 +106,8 @@ object BarArt {
                 fill(Sun, "M6 9 L18 9 L18 22 L6 22 Z"); fill(Orange, "M9.5 9 L14.5 9 L14.5 22 L9.5 22 Z")
             }
             "recognise" -> art(key) {
-                line(if (on) Color.White else Color(0xFF3B7CF6), "M3 8 L3 3 L8 3 M16 3 L21 3 L21 8 M21 16 L21 21 L16 21 M8 21 L3 21 L3 16", 2f)
-                line(if (on) Color.White else Color(0xFF3B7CF6), "M7 7 L14 7 L14 14 L7 14 Z M14 10 C19 10 19 18 14 18 C10 18 9 15 10 14", 1.4f)
+                line(if (on) Color.White else Color(0xFF2E7D74), "M3 8 L3 3 L8 3 M16 3 L21 3 L21 8 M21 16 L21 21 L16 21 M8 21 L3 21 L3 16", 2f)
+                line(if (on) Color.White else Color(0xFF2E7D74), "M7 7 L14 7 L14 14 L7 14 Z M14 10 C19 10 19 18 14 18 C10 18 9 15 10 14", 1.4f)
             }
             "shapes" -> art(key) {
                 fill(Red, "M11 11 L21 11 L21 21 L11 21 Z"); fill(Sun, "M8 3 C11 3 13 5 13 8 C13 11 11 13 8 13 C5 13 3 11 3 8 C3 5 5 3 8 3 Z")

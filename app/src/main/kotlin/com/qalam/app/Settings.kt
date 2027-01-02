@@ -32,31 +32,13 @@ import com.qalam.app.core.*
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** A small card: a title, four short tabs and plain rows. */
+/** All the parts of the notebook's settings, one under the other, each with its name. */
 @Composable
-fun SettingsDialog(close: () -> Unit, content: @Composable ColumnScope.(Int) -> Unit) = androidx.compose.ui.window.Dialog(close) {
-    var tab by remember { mutableIntStateOf(0) }
-    Surface(Modifier.widthIn(max = 280.dp), shape = RoundedCornerShape(16.dp), color = BarColor, contentColor = BarContent, shadowElevation = 6.dp) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(L("الإعدادات"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                Text("✕", Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = close).padding(8.dp))
-            }
-            Row(Modifier.fillMaxWidth().background(BarContent.copy(alpha = 0.06f), RoundedCornerShape(9.dp)).padding(2.dp)) {
-                listOf(L("الشاشة"), L("الكتابة"), L("الصفحات"), L("الأدوات")).forEachIndexed { i, name ->
-                    Text(
-                        name,
-                        Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                            .background(if (tab == i) Color(0xFF3B7CF6) else Color.Transparent)
-                            .clickable { tab = i }.padding(vertical = 5.dp),
-                        color = if (tab == i) Color.White else BarContent,
-                        textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                    )
-                }
-            }
-            CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodySmall) {
-                key(tab) { Column(Modifier.weight(1f, fill = false).padding(top = 4.dp).heightIn(max = 300.dp).verticalScroll(rememberScrollState())) { content(tab) } }
-            }
+fun SettingsDialog(close: () -> Unit, content: @Composable ColumnScope.(Int) -> Unit) = SettingsDrawer(close) {
+    CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium) {
+        listOf(L("الشاشة"), L("الكتابة"), L("الصفحات والورق"), L("الأدوات")).forEachIndexed { i, name ->
+            PartTitle(name)
+            content(i)
         }
     }
 }
@@ -70,7 +52,7 @@ fun ToolChips(all: List<Pair<String, String>>, on: (String) -> Boolean, flip: (S
             Text(
                 name,
                 Modifier.clip(RoundedCornerShape(14.dp))
-                    .background(if (on(id)) Color(0xFF3B7CF6).copy(alpha = 0.18f) else BarContent.copy(alpha = 0.06f))
+                    .background(if (on(id)) Color(0xFF2E7D74).copy(alpha = 0.18f) else BarContent.copy(alpha = 0.06f))
                     .clickable { flip(id) }.padding(horizontal = 10.dp, vertical = 6.dp),
                 color = BarContent.copy(alpha = if (on(id)) 1f else 0.45f),
                 style = MaterialTheme.typography.labelMedium,
@@ -80,7 +62,7 @@ fun ToolChips(all: List<Pair<String, String>>, on: (String) -> Boolean, flip: (S
 
 @Composable
 fun SectionTitle(text: String) = Text(
-    text, Modifier.padding(top = 6.dp, bottom = 2.dp), color = Color(0xFF3B7CF6),
+    text, Modifier.padding(top = 6.dp, bottom = 2.dp), color = Color(0xFF2E7D74),
     style = MaterialTheme.typography.labelLarge,
 )
 
@@ -117,7 +99,7 @@ fun ScreenRateSection() {
             kotlinx.coroutines.delay(1000)
         }
     }
-    SectionTitle(L("الشاشة"))
+    SectionTitle(L("معدل تحديث الشاشة"))
     Text(L("المعدل دلوقتي: $now هرتز — أقصى ما يعرضه الجهاز للتطبيق: $most هرتز", "Current rate: $now Hz — the most the device gives the app: $most Hz"), Modifier.padding(vertical = 6.dp))
     ActionRow(L("فتح إعدادات شاشة الهاتف")) {
         runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)) }
@@ -273,7 +255,7 @@ fun GesturesDialog(on: Map<Gesture, Int>, set: (Gesture, Int) -> Unit, close: ()
                         Text(
                             if (count == 0) L("إيقاف") else "$count",
                             Modifier.clip(RoundedCornerShape(12.dp))
-                                .background(if (chosen) Color(0xFF3B7CF6) else BarContent.copy(alpha = 0.08f))
+                                .background(if (chosen) Color(0xFF2E7D74) else BarContent.copy(alpha = 0.08f))
                                 .clickable { set(g, count) }.padding(horizontal = 14.dp, vertical = 7.dp),
                             color = if (chosen) Color.White else MaterialTheme.colorScheme.onSurface,
                         )

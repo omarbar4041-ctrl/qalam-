@@ -521,7 +521,7 @@ class Renderer {
         }
         if (tool == Tool.BALLPOINT) {
             // one path of constant width: no joints and no pressure, like a real ballpoint
-            val smooth = Curve.smooth(points, fine, longest = 24f)
+            val smooth = Curve.smooth(points, fine, longest = 40f)
             val path = Path().apply {
                 moveTo(smooth[0].x, smooth[0].y)
                 for (i in 1 until smooth.size) lineTo(smooth[i].x, smooth[i].y)
@@ -658,6 +658,13 @@ object Pdf {
     }
 
     fun exportImage(library: Library, notebook: String, info: PageInfo, out: OutputStream) {
+        val bitmap = pageImage(library, notebook, info)
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.recycle()
+    }
+
+    /** One page with its writing, as a picture. */
+    fun pageImage(library: Library, notebook: String, info: PageInfo): Bitmap {
         val strokes = Journal(library.journalFile(notebook, info.id)).load().strokes()
         val frame = frameOf(info, strokes)
         val k = minOf(2000f / frame.width(), 12000f / frame.height())
@@ -667,7 +674,6 @@ object Pdf {
         canvas.translate(-frame.left, -frame.top)
         Renderer().apply { images = images(library, notebook); view = frame }
             .page(canvas, info, background(library, notebook, info), strokes)
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        bitmap.recycle()
+        return bitmap
     }
 }

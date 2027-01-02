@@ -33,11 +33,6 @@ import com.qalam.app.core.*
 import java.io.File
 import java.io.OutputStream
 
-private val paperNames = mapOf(
-    Paper.WHITE to "أبيض", Paper.LINED to "مسطر", Paper.GRID to "مربعات",
-    Paper.CALLIGRAPHY to "خط عربي", Paper.BLACKBOARD to "سبورة سوداء", Paper.GREENBOARD to "سبورة خضراء",
-)
-
 @Composable
 fun Confirm(text: String, dismiss: () -> Unit, action: () -> Unit) = AlertDialog(
     onDismissRequest = dismiss,
@@ -213,8 +208,8 @@ private fun AppBody() {
     )
 }
 
-/** Which files the app can take in. */
-private val fileTypes = arrayOf("application/pdf", "text/html", "application/xhtml+xml", "audio/*")
+/** Every file may be chosen; what cannot be opened says so. */
+private val fileTypes = arrayOf("*/*")
 private val audioNames = listOf("mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "amr", "3gp", "weba")
 
 private fun displayName(context: android.content.Context, uri: Uri): String? = runCatching {
@@ -236,17 +231,28 @@ private fun openFile(
         // a PDF says so in its first bytes; names and reported types are not always right
         val start = ByteArray(1024)
         val n = temp.inputStream().use { it.read(start) }.coerceAtLeast(0)
-        val pdf = "%PDF" in String(start, 0, n, Charsets.ISO_8859_1)
+        var pdf = "%PDF" in String(start, 0, n, Charsets.ISO_8859_1)
         val name = displayName(context, uri)
         val type = context.contentResolver.getType(uri).orEmpty()
         val extension = name?.substringAfterLast('.', "")?.lowercase().orEmpty()
-        val sound = if (pdf) null else Media.audioExtension(start, n)
+        val html = type in listOf("text/html", "application/xhtml+xml") || extension in listOf("html", "htm", "xhtml")
+        val office = Import.kindOf(extension, type)
+        val sound = if (pdf || html || office != null) null else Media.audioExtension(start, n)
             ?: (extension.takeIf { it in audioNames } ?: (if (type.startsWith("audio/")) "m4a" else null))
-        if (!pdf && sound == null) require(
-            type in listOf("text/html", "application/xhtml+xml") || extension in listOf("html", "htm", "xhtml"),
-        ) { L("الصيغة دي مش مدعومة") }
+        // pictures, text and office files are turned into pages of a PDF, then written on like any PDF
+        if (!pdf && !html && sound == null) {
+            require(office != null) { L("صيغة الملف غير مدعومة") }
+            val made = File.createTempFile("made", ".pdf", context.cacheDir)
+            try {
+                Import.toPdf(office, temp, made)
+                made.copyTo(temp, overwrite = true)
+            } finally {
+                made.delete()
+            }
+            pdf = true
+        }
         val called = title.ifBlank {
-            name?.replace(Regex("\\.(pdf|html|htm|xhtml|${audioNames.joinToString("|")})$", RegexOption.IGNORE_CASE), "")?.ifBlank { null } ?: L("ملف")
+            name?.replace(Regex("\\.(pdf|html|htm|xhtml|${(audioNames + Import.names).joinToString("|")})$", RegexOption.IGNORE_CASE), "")?.ifBlank { null } ?: L("ملف")
         }
         if (sound != null) {
             // a sound file becomes a notebook for writing while listening
@@ -290,6 +296,8 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     var paper by remember { mutableStateOf(runCatching { Paper.valueOf(prefs.getString("newPaper", "WHITE")!!) }.getOrDefault(Paper.WHITE)) }
     var deleting by remember { mutableStateOf<Notebook?>(null) }
     var tint by remember { mutableIntStateOf(library.newTint) }
+    var sheet by remember { mutableIntStateOf(prefs.getInt("newSheet", library.newTint)) }
+    val download = rememberDownloader(library)
     var renaming by remember { mutableStateOf<Notebook?>(null) }
     var newName by remember { mutableStateOf("") }
     val notebooks = remember(version, query) { library.search(query) }
@@ -337,8 +345,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
     var sort by remember { mutableIntStateOf(prefs.getInt("sort", 0)) }
     var showContinue by remember { mutableStateOf(prefs.getBoolean("showContinue", true)) }
     var showDetails by remember { mutableStateOf(prefs.getBoolean("showDetails", true)) }
-    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val palette = look.palettes[colorAt].let { if (systemDark || Ui.night) it.atNight() else it }
+    val palette = look.palettes[colorAt].let { if (Ui.night) it.atNight() else it }
 
     // 0 everything (where the app opens), 1 PDF files, 2 notes, 3 interactive pages
     val web = remember(version, notebooks) { notebooks.filter { library.isHtml(it.id) }.map { it.id }.toSet() }
@@ -432,7 +439,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                             }
                         }
                         items(sorted, key = { it.id }) { n ->
-                            NotebookCard(library, n, look, palette, asList, showDetails, { onOpen(n) }, { deleting = n }, { renaming = n; newName = n.title })
+                            NotebookCard(library, n, look, palette, asList, showDetails, { onOpen(n) }, { deleting = n }, { renaming = n; newName = n.title }, { download(n) })
                         }
                     }
                 }
@@ -446,8 +453,7 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
             sort, { sort = it; prefs.edit().putInt("sort", it).apply() },
             showContinue, { showContinue = it; prefs.edit().putBoolean("showContinue", it).apply() },
             showDetails, { showDetails = it; prefs.edit().putBoolean("showDetails", it).apply() },
-            paper, { paper = it; prefs.edit().putString("newPaper", it.name).apply() },
-            { backup("qalam-backup-${java.time.LocalDate.now()}.zip") },
+                        { backup("qalam-backup-${java.time.LocalDate.now()}.zip") },
             { restore.launch(arrayOf("application/zip", "application/octet-stream")) },
             { version++ },
         ) { settings = false }
@@ -458,24 +464,22 @@ private fun LibraryScreen(library: Library, onOpen: (Notebook) -> Unit) {
                 Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(title, { title = it }, label = { Text(L("اسم الدفتر")) }, singleLine = true)
                     OutlinedTextField(folder, { folder = it }, label = { Text(L("المجلد (الصف أو الفرع)")) }, singleLine = true)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                        paperNames.forEach { (p, name) -> FilterChip(paper == p, { paper = p }, { Text(L(name)) }) }
-                    }
-                    Text(L("لون الورق"))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                        Tints.names.forEachIndexed { i, name ->
-                            FilterChip(tint == i, { tint = i; library.newTint = i; prefs.edit().putInt("newTint", i).apply() }, { Text(L(name)) })
-                        }
+                    PaperPicker(paper, sheet) { p, c ->
+                        paper = p; sheet = c
+                        tint = Sheets.tintOf(c); library.newTint = tint
+                        prefs.edit().putString("newPaper", p.name).putInt("newSheet", c).putInt("newTint", tint).apply()
                     }
                     OutlinedButton(onClick = { creating = false; importPdf.launch(fileTypes) }) {
-                        Text(L("أو استيراد PDF / HTML"))
+                        Text(L("أو استيراد ملف"))
                     }
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     creating = false
-                    onOpen(library.create(title.ifBlank { L("دفتر جديد") }, folder.trim(), paper))
+                    val made = library.create(title.ifBlank { L("دفتر جديد") }, folder.trim(), paper)
+                    val fill = Sheets.fillOf(sheet)
+                    onOpen(if (fill == 0) made else library.setLook(made, 0, true) { it.copy(fill = fill, tint = 0) })
                 }) { Text(L("إنشاء")) }
             },
             dismissButton = { TextButton(onClick = { creating = false }) { Text(L("إلغاء")) } },
@@ -600,7 +604,7 @@ private fun NewCard(look: Look, p: Palette, asList: Boolean, label: String, onCl
 @Composable
 private fun NotebookCard(
     library: Library, n: Notebook, look: Look, p: Palette, asList: Boolean, details: Boolean,
-    open: () -> Unit, delete: () -> Unit, rename: () -> Unit,
+    open: () -> Unit, delete: () -> Unit, rename: () -> Unit, save: () -> Unit,
 ) {
     val image by rememberCover(library, n)
     val web = library.isHtml(n.id)
@@ -621,6 +625,7 @@ private fun NotebookCard(
             name()
             if (details) small(Modifier)
         }
+        TextButton(onClick = save) { Text(L("تنزيل")) }
         TextButton(onClick = rename) { Text(L("تسمية")) }
         TextButton(onClick = delete) { Text(L("حذف")) }
     } else Column {
@@ -628,6 +633,9 @@ private fun NotebookCard(
         Box(Modifier.padding(top = 14.dp)) { name() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (details) small(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            TextButton(onClick = save) { Text(L("تنزيل")) }
             TextButton(onClick = rename) { Text(L("تسمية")) }
             TextButton(onClick = delete) { Text(L("حذف")) }
         }
@@ -641,7 +649,7 @@ private fun LibrarySettings(
     lookAt: Int, setLook: (Int) -> Unit, colorAt: Int, setColor: (Int) -> Unit,
     coverSize: Int, setCoverSize: (Int) -> Unit, asList: Boolean, setList: (Boolean) -> Unit,
     sort: Int, setSort: (Int) -> Unit, showContinue: Boolean, setContinue: (Boolean) -> Unit,
-    showDetails: Boolean, setDetails: (Boolean) -> Unit, paper: Paper, setPaper: (Paper) -> Unit,
+    showDetails: Boolean, setDetails: (Boolean) -> Unit,
     backup: () -> Unit, restore: () -> Unit, changed: () -> Unit, close: () -> Unit,
 ) {
     var a4 by remember { mutableStateOf(library.newPageAspect > 0f) }
@@ -657,10 +665,10 @@ private fun LibrarySettings(
     fun Pick(names: List<String>, at: Int, set: (Int) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         names.forEachIndexed { i, name -> FilterChip(at == i, { set(i) }, { Text(L(name)) }) }
     }
-    SettingsDialog(close) {
-        SectionTitle("اللغة · Language")
+    SettingsDrawer(close) {
+        PartTitle("اللغة · Language")
         Pick(listOf("عربي", "English"), if (Lang.english) 1 else 0) { Lang.english = it == 1; keep("english", it == 1) }
-        SectionTitle(L("التصميم"))
+        PartTitle(L("التصميم"))
         looks.indices.chunked(2).forEach { pair ->
             Row(Modifier.padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
                 pair.forEach { i ->
@@ -696,7 +704,7 @@ private fun LibrarySettings(
         }
         SwitchRow(L("الوضع الليلي"), Ui.night) { Ui.night = it; keep("night", it) }
         SwitchRow(L("الشاشة متتقفلش"), Ui.awake) { Ui.awake = it; keep("awake", it) }
-        SectionTitle(L("طريقة العرض"))
+        PartTitle(L("طريقة العرض"))
         Pick(listOf(L("شبكة"), L("قائمة")), if (asList) 1 else 0) { setList(it == 1) }
         if (!asList) {
             Text(L("حجم الغلاف"), Modifier.padding(top = 8.dp))
@@ -706,12 +714,7 @@ private fun LibrarySettings(
         Pick(listOf(L("الأحدث"), L("الاسم"), L("عدد الصفحات")), sort, setSort)
         SwitchRow(L("بطاقة «تابع من حيث وقفت»"), showContinue, setContinue)
         SwitchRow(L("إظهار عدد الصفحات والمجلد"), showDetails, setDetails)
-        SectionTitle(L("دفاتر وصفحات جديدة"))
-        Text(L("ورق الدفتر الجديد"))
-        Pick(paperNames.values.map { L(it) }, paperNames.keys.indexOf(paper)) { setPaper(paperNames.keys.elementAt(it)) }
-        Text(L("لون الورق الجديد (ملمس ورق وليس لوناً سادة)"), Modifier.padding(top = 8.dp))
-        var tintAt by remember { mutableIntStateOf(library.newTint) }
-        Pick(Tints.names.map { L(it) }, tintAt) { tintAt = it; library.newTint = it; keepInt("newTint", it) }
+        PartTitle(L("دفاتر وصفحات جديدة"))
         SwitchRow(L("صفحات الدفاتر العادية A4 (وإلا لانهائية)"), a4) {
             a4 = it
             library.newPageAspect = if (it) 1.4142f else 0f
@@ -722,11 +725,10 @@ private fun LibrarySettings(
             library.newPdfPageAspect = if (it) 0f else 1.4142f
             keep("pdfInf", it)
         }
-        SectionTitle(L("عام"))
+        PartTitle(L("عام"))
         SwitchRow(L("الكتابة بالإصبع"), finger) { finger = it; keep("finger", it) }
         SwitchRow(L("شعار البداية عند فتح التطبيق"), splash) { splash = it; keep("splash", it) }
-        SwitchRow(L("شريط الكتابة بالتصميم الجديد (كبسولات عايمة)"), !Ui.classic) { Ui.classic = !it; keep("classic", !it) }
-        SectionTitle(L("الذكاء الاصطناعي"))
+        PartTitle(L("الذكاء الاصطناعي"))
         ActionRow(L("إعدادات الذكاء الاصطناعي (المفتاح والخيارات)")) { aiSettings = true }
         AiCommandBox(
             prefs,
@@ -747,10 +749,10 @@ private fun LibrarySettings(
             if (o.has("newBar")) { Ui.classic = !o.getBoolean("newBar"); keep("classic", Ui.classic) }
         }
         ScreenRateSection()
-        SectionTitle(L("التحديثات"))
+        PartTitle(L("التحديثات"))
         val context = LocalContext.current.applicationContext
         ActionRow(L("البحث عن تحديثات (نسختك ${versionName(context)})", "Check for updates (your version ${versionName(context)})")) { close(); checkForUpdate(context) }
-        SectionTitle(L("النسخ الاحتياطي"))
+        PartTitle(L("النسخ الاحتياطي"))
         // the system file picker can save to Google Drive when it is installed
         ActionRow(L("عمل نسخة احتياطية")) { close(); backup() }
         ActionRow(L("استعادة نسخة")) { close(); restore() }
