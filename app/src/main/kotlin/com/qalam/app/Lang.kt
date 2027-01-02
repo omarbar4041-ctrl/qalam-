@@ -87,6 +87,7 @@ private val english: Map<String, String> by lazy {
         put("مسطر", "Lined")
         put("خط عربي", "Arabic script")
         put("مربعات", "Squares")
+        put("منقّط", "Dotted")
         put("كريمي", "Cream")
         put("رملي قديم", "Old sand")
         put("نعناعي", "Mint")

@@ -20,7 +20,6 @@ object Icons {
         strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
     ).build()
 
-    val share = icon("share", "M12 4 L12 15 M7.5 8.5 L12 4 L16.5 8.5 M6 12 L4.5 12 L4.5 20 L19.5 20 L19.5 12 L18 12")
     val search = icon("search", "M10.5 4 C14.1 4 17 6.9 17 10.5 C17 14.1 14.1 17 10.5 17 C6.9 17 4 14.1 4 10.5 C4 6.9 6.9 4 10.5 4 Z M15.5 15.5 L20.5 20.5")
     val bringIn = icon("import", "M12 4 L12 15 M7.5 11 L12 15.5 L16.5 11 M4.5 15 L4.5 19.5 L19.5 19.5 L19.5 15")
     val more = icon("more", "M12 5 L12 5.1 M12 12 L12 12.1 M12 19 L12 19.1")
