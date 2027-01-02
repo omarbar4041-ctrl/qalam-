@@ -7,7 +7,7 @@ import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-enum class Paper { WHITE, LINED, GRID, CALLIGRAPHY, BLACKBOARD, GREENBOARD }
+enum class Paper { WHITE, LINED, GRID, CALLIGRAPHY, BLACKBOARD, GREENBOARD, DOTS }
 
 /** [aspect] is height / width. [pdfPage] is -1 when the page has no PDF behind it. */
 data class PageInfo(
@@ -109,6 +109,15 @@ class Library(private val root: File) {
         pages.add(to, pages.removeAt(from))
         return n.copy(pages = pages).also(::save)
     }
+
+    /** A second copy of a whole notebook, with everything in it. */
+    fun duplicate(n: Notebook, title: String): Notebook {
+        val id = newNotebookId()
+        File(root, n.id).copyRecursively(File(root, id), overwrite = true)
+        return n.copy(id = id, title = title).also(::save)
+    }
+
+    fun moveToFolder(n: Notebook, folder: String) = n.copy(folder = folder.trim()).also(::save)
 
     /** Any name the person wants; only its length is limited, to fit the file. */
     fun rename(n: Notebook, title: String): Notebook {

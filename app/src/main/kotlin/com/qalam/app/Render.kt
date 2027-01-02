@@ -325,6 +325,11 @@ class Renderer {
                 Paper.LINED -> lines(50f)
                 Paper.CALLIGRAPHY -> { lines(80f); paint.color = Color.rgb(235, 200, 200); lines(80f, 50f) }
                 Paper.GRID -> { lines(40f); lines(40f, vertical = true) }
+                Paper.DOTS -> {
+                    val across = Backdrops.thinned(r.right - r.left, 40f)
+                    val down = Backdrops.thinned(r.bottom - r.top, 40f)
+                    dots(canvas, r, across, down, dark = isDark(paperColorOf(info)))
+                }
                 else -> {}
             }
             return
@@ -334,6 +339,7 @@ class Renderer {
             while (y < h) { canvas.drawLine(0f, y, PAGE_W, y, paint); y += gap }
         }
         when (info.paper) {
+            Paper.DOTS -> dots(canvas, RectF(1f, 1f, PAGE_W - 1f, h), 40f, 40f, dark = isDark(paperColorOf(info)))
             Paper.LINED -> rows(50f)
             Paper.CALLIGRAPHY -> { rows(80f); paint.color = Color.rgb(235, 200, 200); var y = 130f
                 while (y < h) { canvas.drawLine(0f, y, PAGE_W, y, paint); y += 80f } }
@@ -344,6 +350,19 @@ class Renderer {
             }
             else -> {}
         }
+    }
+
+    /** A dot at every step of a square net. */
+    private fun dots(canvas: Canvas, r: RectF, across: Float, down: Float, dark: Boolean) {
+        paint.style = Paint.Style.FILL
+        paint.color = if (dark) Color.rgb(120, 125, 135) else Color.rgb(168, 180, 198)
+        var y = Math.ceil((r.top / down).toDouble()).toFloat() * down
+        while (y < r.bottom) {
+            var x = Math.ceil((r.left / across).toDouble()).toFloat() * across
+            while (x < r.right) { canvas.drawCircle(x, y, 1.8f, paint); x += across }
+            y += down
+        }
+        paint.style = Paint.Style.STROKE
     }
 
     private fun gradient(canvas: Canvas, r: RectF, color: Int, type: Int) {

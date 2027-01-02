@@ -110,6 +110,8 @@ fun PenPanel(
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(line.copy(alpha = 0.12f)))
             if (anyRemoved) TextButton(onClick = restore) { Text(L("استعادة الأقلام المحذوفة"), color = Pick) }
+            // the same choice of font for whichever pen is chosen
+            BeautifySettings()
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Step("−") { setWidth(stepped(width, -1)) }
@@ -132,7 +134,6 @@ fun PenPanel(
                 }
             }
             if (tool == Tool.TEACHER && style == 0) NibSettings(color, width)
-            BeautifySettings()
             ColorShelf(mine, color.toArgb(), (recent + softSet + deepSet).distinct(), { setColor(Color(it)) }, addColor, forgetColor, moreColors)
     }
     removing?.let { (kind, name) ->

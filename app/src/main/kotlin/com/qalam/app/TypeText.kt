@@ -33,13 +33,25 @@ object TextFonts {
     private val handFiles = listOf(
         "ArefRuqaa-Regular", "PlaypenSansArabic", "Marhey", "Mirza-Regular", "Amiri-Regular",
         "MsMadi-Regular", "Damion-Regular", "Courgette-Regular", "PatrickHand-Regular",
+        // added later: their places in this list are stored with the writing, so new ones only go at the end
+        "Cairo", "Lalezar", "ReemKufi", "Lateef", "Harmattan", "Katibeh", "Rakkas", "ElMessiri", "Tajawal", "Kufam", "Vibes", "Gulzar",
+        "Caveat", "IndieFlower", "Kalam", "ShadowsIntoLight", "DancingScript", "GreatVibes", "ArchitectsDaughter", "Pacifico",
     )
     private var hands: List<Typeface> = emptyList()
     private fun hand(i: Int) = (MARK + HAND + i).toChar().toString()
 
     /** Name and stored mark of every handwriting font. */
-    val arabicFonts = listOf("رقعة" to hand(0), "يدوي" to hand(1), "مرح" to hand(2), "ميرزا" to hand(3), "نسخ" to hand(4))
-    val englishFonts = listOf("Ms Madi" to hand(5), "Damion" to hand(6), "Courgette" to hand(7), "Patrick Hand" to hand(8))
+    val arabicFonts = listOf(
+        "رقعة" to hand(0), "يدوي" to hand(1), "مرح" to hand(2), "ميرزا" to hand(3), "نسخ" to hand(4),
+        "القاهرة" to hand(9), "لاله زار" to hand(10), "كوفي" to hand(11), "لطيف" to hand(12), "هرمتان" to hand(13),
+        "كتيبة" to hand(14), "رقّاص" to hand(15), "المسيري" to hand(16), "تجوال" to hand(17), "كوفام" to hand(18),
+        "أنيق" to hand(19), "نستعليق" to hand(20),
+    )
+    val englishFonts = listOf(
+        "Ms Madi" to hand(5), "Damion" to hand(6), "Courgette" to hand(7), "Patrick Hand" to hand(8),
+        "Caveat" to hand(21), "Indie Flower" to hand(22), "Kalam" to hand(23), "Shadows" to hand(24),
+        "Dancing Script" to hand(25), "Great Vibes" to hand(26), "Architect" to hand(27), "Pacifico" to hand(28),
+    )
 
     /** The typeface behind a stored mark. */
     fun face(mark: String): Typeface = read(mark).first

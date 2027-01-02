@@ -106,3 +106,6 @@ marhey: Copyright 2022 The Marhey Project Authors (https://github.com/namelatype
 playpensansarabic: Copyright 2023 The Playpen Sans Project Authors (https://github.com/TypeTogether/Playpen-Sans)
 
 mirza: Copyright 2015 The Mirza Project Authors (https://github.com/Tarobish/Mirza)
+
+
+The other fonts in this folder are also from Google Fonts (github.com/google/fonts, ofl/), each under the SIL Open Font License 1.1 above.

@@ -20,6 +20,15 @@ object Icons {
         strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
     ).build()
 
+    val share = icon("share", "M12 4 L12 15 M7.5 8.5 L12 4 L16.5 8.5 M6 12 L4.5 12 L4.5 20 L19.5 20 L19.5 12 L18 12")
+    val search = icon("search", "M10.5 4 C14.1 4 17 6.9 17 10.5 C17 14.1 14.1 17 10.5 17 C6.9 17 4 14.1 4 10.5 C4 6.9 6.9 4 10.5 4 Z M15.5 15.5 L20.5 20.5")
+    val bringIn = icon("import", "M12 4 L12 15 M7.5 11 L12 15.5 L16.5 11 M4.5 15 L4.5 19.5 L19.5 19.5 L19.5 15")
+    val more = icon("more", "M12 5 L12 5.1 M12 12 L12 12.1 M12 19 L12 19.1")
+    val tiles = icon("tiles", "M4 4 L10 4 L10 10 L4 10 Z M14 4 L20 4 L20 10 L14 10 Z M4 14 L10 14 L10 20 L4 20 Z M14 14 L20 14 L20 20 L14 20 Z")
+    val rows = icon("rows", "M4 6 L20 6 M4 12 L20 12 M4 18 L20 18")
+    val bin = icon("bin", "M5 7 L19 7 M9 7 L9 4.5 L15 4.5 L15 7 M7 7 L8 20 L16 20 L17 7")
+    val copy = icon("copy", "M8 8 L19 8 L19 20 L8 20 Z M5 16 L5 4 L16 4")
+    val note = icon("note", "M5 4 L15 4 M5 4 L5 20 L19 20 L19 11 M9.5 14.5 L19.5 4.5")
     val ink = icon("ink", "M8.5 3 L15.5 3 L15.5 6.5 L8.5 6.5 Z M8.5 6.5 C7.5 9 6 11 6 13 L12 21.5 L18 13 C18 11 16.5 9 15.5 6.5 M12 21.5 L12 14.5 M12 11.6 C13.9 11.6 13.9 14.4 12 14.4 C10.1 14.4 10.1 11.6 12 11.6 Z")
     val ballpoint = icon("ballpoint", "M16 3 L21 8 L10 19 L5 14 Z M5 14 L3 21 L10 19")
     val pencil = icon("pencil", "M8 3 L16 3 L16 16 L8 16 Z M8 16 L12 22 L16 16 M8 7 L16 7")

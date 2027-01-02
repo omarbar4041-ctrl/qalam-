@@ -136,7 +136,7 @@ fun BeautifySettings() {
     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
         fonts.forEachIndexed { i, (name, mark) ->
             FilterChip(i == chosen, { NibPrefs.pickFont(i) }, {
-                Text(if (NibPrefs.english) name else "خط جميل", fontSize = 19.sp,
+                Text(name, fontSize = 19.sp,
                     style = TextStyle(fontFamily = FontFamily(TextFonts.face(mark))))
             })
         }

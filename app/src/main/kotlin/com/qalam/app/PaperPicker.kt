@@ -44,7 +44,7 @@ object Sheets {
         info.copy(paper = paper, tint = tintOf(at), fill = fillOf(at), fillType = 0, bg = "", grid = false)
 }
 
-private val rulings = listOf(Paper.WHITE to "فارغة", Paper.LINED to "مسطّرة", Paper.GRID to "مربعات", Paper.CALLIGRAPHY to "خط عربي")
+private val rulings = listOf(Paper.WHITE to "فارغة", Paper.LINED to "مسطّرة", Paper.GRID to "مربعات", Paper.DOTS to "منقّط", Paper.CALLIGRAPHY to "خط عربي")
 
 @Composable
 private fun Sample(paper: Paper, color: Int, on: Boolean, width: Int, name: String, pick: () -> Unit) {
@@ -57,7 +57,14 @@ private fun Sample(paper: Paper, color: Int, on: Boolean, width: Int, name: Stri
         drawRect(Color(color))
         val thin = 1.dp.toPx()
         val step = size.height / if (paper == Paper.GRID) 7f else 6f
-        if (paper != Paper.WHITE) {
+        if (paper == Paper.DOTS) {
+            var y = step
+            while (y < size.height - 1) {
+                var x = step
+                while (x < size.width - 1) { drawCircle(line, thin * 0.9f, Offset(x, y)); x += step }
+                y += step
+            }
+        } else if (paper != Paper.WHITE) {
             var y = step
             while (y < size.height - 1) {
                 drawLine(line, Offset(0f, y), Offset(size.width, y), thin)

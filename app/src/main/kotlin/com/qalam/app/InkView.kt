@@ -681,7 +681,8 @@ class InkView(
             val box = Selection.bounds(chosen) ?: return@read
             val rows = words.count { it == '\n' } + 1
             val size = ((box.bottom - box.top) / rows / 1.4f).coerceIn(16f, 60f)
-            val marked = TextFonts.mark(Tool.BALLPOINT, words)
+            // in the font chosen for tidying handwriting
+            val marked = NibPrefs.font + words
             val w = TextFonts.measure(marked, size) + 20f
             val h = rows * size * 1.4f
             val id = current.newId()

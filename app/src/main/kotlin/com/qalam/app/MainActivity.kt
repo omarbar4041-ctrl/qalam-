@@ -112,6 +112,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         Ui.classic = true
+        // switches that no longer exist go back to their usual value
+        getSharedPreferences("qalam", MODE_PRIVATE).let { p ->
+            if (!p.getBoolean("plain135", false)) {
+                p.edit().putBoolean("plain135", true).putBoolean("hold60", false).putBoolean("twoBubbles", false)
+                    .putBoolean("barEdge", false).putBoolean("navInBar", false).putBoolean("toolsLtr", false)
+                    .putBoolean("flipL", true).putBoolean("flipR", true).putBoolean("linkHidden", true)
+                    .putBoolean("bubbleOnePen", true).apply()
+                CircleLook.choose(this, false)
+            }
+        }
         requestedOrientation = Turn.wanted(this)
         // not again after the screen is rebuilt, or when reopened from the recent apps list
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Incoming.take(intent)
@@ -227,12 +237,18 @@ class MainActivity : ComponentActivity() {
 /** A PDF another app asked قلم to open, waiting to be imported. */
 object Incoming {
     var pdf by mutableStateOf<Uri?>(null)
+    var link by mutableStateOf<String?>(null)
 
     @Suppress("DEPRECATION")
     fun take(intent: Intent) {
         // a picture shared to قلم (from CamScanner, the gallery...) goes onto the open page
         if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
             Pictures.pending = intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri ?: return
+            return
+        }
+        // Drive and browsers often share a link instead of the file: it is fetched
+        if (intent.action == Intent.ACTION_SEND && intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) == null) {
+            link = Links.first(intent.getStringExtra(Intent.EXTRA_TEXT)) ?: return
             return
         }
         pdf = when (intent.action) {
@@ -976,72 +992,48 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     when (tab) {
                     0 -> {
                     SwitchRow(L("إبقاء الشاشة مضاءة"), Ui.awake) { Ui.awake = it; prefs.edit().putBoolean("awake", it).apply() }
-                    SwitchRow(L("60 هرتز أثناء مشاركة الشاشة"), hold60) {
-                        hold60 = it
-                        prefs.edit().putBoolean("hold60", it).apply()
-                    }
-                    ActionRow(L("تدوير تلقائي"), close { activity?.let { Turn.free(it) } })
+                    ActionRow(L("تدوير الشاشة تلقائياً", "Rotate automatically"), close { activity?.let { Turn.free(it) } })
                     SwitchRow(L("الوضع الليلي"), Ui.night) { Ui.night = it; prefs.edit().putBoolean("night", it).apply() }
-                    SwitchRow(L("دائرة الأقلام والألوان"), bubbleOn) { bubbleOn = it }
-                    val circleContext = LocalContext.current
-                    CircleLook.load(circleContext)
-                    SwitchRow(L("التصميم القديم للدائرة"), CircleLook.classic) { CircleLook.choose(circleContext, it) }
-                    SwitchRow(L("دائرتان (أقلام وألوان)"), twoBubbles) {
-                        twoBubbles = it
-                        bubbleSlot = 0
-                        prefs.edit().putBoolean("twoBubbles", it).apply()
-                    }
-                    SwitchRow(L("الأقلام بأيقونة واحدة في الدائرة"), bubbleOnePen) {
-                        bubbleOnePen = it
-                        resumePrefs.edit().putBoolean("bubbleOnePen", it).apply()
-                    }
-                    SwitchRow(L("شريط بطول الطرف بدون حواف دائرية"), barEdge) { barEdge = it }
-                    SwitchRow(L("أدوات الشريط من الشمال لليمين"), toolsLtr) { toolsLtr = it }
-                    SwitchRow(L("شريط الصفحات"), navOn) { navOn = it }
-                    if (navOn) SwitchRow(L("أزرار الصفحات داخل الشريط الأساسي"), navInBar) { navInBar = it }
-                    SwitchRow(L("مقبض السكرول"), knobOn) { knobOn = it }
-                    SwitchRow(L("أشرطة التحريك الجانبية"), flipOn) { flipOn = it }
-                    if (flipOn) {
-                        SwitchRow(L("الشريط الأيسر"), flipLeft) { flipLeft = it }
-                        SwitchRow(L("الشريط الأيمن"), flipRight) { flipRight = it }
-                    }
-                    SwitchRow(L("مؤشر القراءة"), pointerOn) { pointerOn = it }
-                    ActionRow(L("إخفاء كل الأدوات (اسحب من أعلى للرجوع)"), close { quiet = true })
-                    ActionRow(L("علامة «مهم»"), close { markMode = true })
-                    ActionRow(L("ملاحظتان متجاورتان", "Two notes side by side"), close { picking2 = true })
-                    ActionRow(L("ترتيب أدوات الشريط"), close { arranging = true })
-                    ScreenRateSection()
+                    SwitchRow(L("زر الأقلام العائم", "Floating pens button"), bubbleOn) { bubbleOn = it }
+                    SwitchRow(L("التنقل بين الصفحات", "Page arrows"), navOn) { navOn = it }
+                    SwitchRow(L("مقبض التمرير السريع", "Fast scroll handle"), knobOn) { knobOn = it }
+                    SwitchRow(L("التمرير من حافتي الشاشة", "Scroll from the screen edges"), flipOn) { flipOn = it }
+                    SwitchRow(L("مسطرة القراءة", "Reading guide"), pointerOn) { pointerOn = it }
+                    ActionRow(L("ملء الشاشة (اسحب من أعلى للرجوع)", "Full screen (swipe down to return)"), close { quiet = true })
+                    ActionRow(L("وضع علامة «مهم» على الصفحة", "Mark as important"), close { markMode = true })
+                    ActionRow(L("عرض ملاحظتين معاً", "Two notes side by side"), close { picking2 = true })
+                    ActionRow(L("ترتيب الأدوات", "Arrange tools"), close { arranging = true })
                     }
                     1 -> {
                     SwitchRow(L("الكتابة بالإصبع"), finger) { finger = it }
-                    ActionRow(L("القلم ذو السنّين"), close { tipsOpen = true })
-                    Text(L("المسح بالشخبطة"), Modifier.padding(top = 8.dp))
+                    ActionRow(L("القلم ذو الطرفين", "Two-ended pen"), close { tipsOpen = true })
+                    Text(L("المسح بالخربشة فوق الكتابة", "Scribble to erase"), Modifier.padding(top = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                         Choice(L("إيقاف"), !scribble) { scribble = false }
                         listOf(L("قليلة"), L("متوسطة"), L("عالية")).forEachIndexed { i, name ->
                             Choice(name, scribble && scribbleLevel == i) { scribble = true; scribbleLevel = i }
                         }
                     }
-                    Text(L("تصحيح الأشكال"), Modifier.padding(top = 8.dp))
+                    Text(L("ضبط الأشكال المرسومة", "Tidy drawn shapes"), Modifier.padding(top = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                         listOf(L("إيقاف"), L("بالتثبيت"), L("تلقائي")).forEachIndexed { i, name ->
                             Choice(name, shapeFix == i) { shapeFix = i }
                         }
                     }
-                    ActionRow(L("الإيماءات"), close { gesturesOpen = true })
-                    SwitchRow(L("المسح بظهر اليد"), hand) { hand = it }
-                    SwitchRow(L("استشعار الإصبعين"), sense) { sense = it }
-                    SwitchRow(L("انزلاق بعد الزوم"), glide) { glide = it }
-                    SwitchRow(L("العودة للقلم عند المسح الفارغ"), eraseMissReturns) { eraseMissReturns = it }
+                    ActionRow(L("إيماءات اللمس", "Touch gestures"), close { gesturesOpen = true })
+                    SwitchRow(L("المسح بظهر اليد", "Erase with the back of the hand"), hand) { hand = it }
+                    SwitchRow(L("منع التكبير غير المقصود", "Ignore accidental zoom"), sense) { sense = it }
+                    SwitchRow(L("استمرار الحركة بعد التكبير", "Keep gliding after zoom"), glide) { glide = it }
+                    SwitchRow(L("العودة إلى القلم بعد المسح", "Return to the pen after erasing"), eraseMissReturns) { eraseMissReturns = it }
                     }
                     2 -> {
                     ActionRow(L("تسمية الملف (${notebook.title})", "Rename file (${notebook.title})"), close { newName = notebook.title; naming = true })
-                    SwitchRow(L("صفحات PDF الجديدة لانهائية"), pdfInf) { on ->
+                    SwitchRow(L("صفحات بلا حدود في ملفات PDF", "Endless pages in PDF files"), pdfInf) { on ->
                         pdfInf = on
                         library.newPdfPageAspect = if (on) 0f else 1.4142f
                         prefs.edit().putBoolean("pdfInf", on).apply()
                     }
-                    SwitchRow(L("صفحات الدفاتر الجديدة A4"), a4) { on ->
+                    SwitchRow(L("صفحات الدفاتر بمقاس A4", "A4 pages in notebooks"), a4) { on ->
                         a4 = on
                         library.newPageAspect = if (on) 1.4142f else 0f
                         prefs.edit().putBoolean("a4", on).apply()
@@ -1070,25 +1062,17 @@ fun Editor(library: Library, start: Notebook, onBack: () -> Unit) {
                     })
                     }
                     else -> {
-                    SwitchRow(L("الحذف والإضافة على الشريط والدائرة معاً"), linked) { link(it) }
-                    SectionTitle(L("أدوات الشريط (اضغط للإخفاء)"))
+                    SectionTitle(L("الأدوات الظاهرة (اضغط للإخفاء)", "Tools shown (tap to hide)"))
                     ToolChips(listOf(
-                        "PEN" to L("القلم"), "STYLE" to L("زر A"), "LASER" to L("ليزر"),
+                        "PEN" to L("القلم"), "STYLE" to L("تنسيق الكتابة", "Restyle writing"), "LASER" to L("ليزر"),
                         "HIGHLIGHTER" to L("هايلايتر"), "ERASER" to L("ممحاة"), "FINGER" to L("الكتابة بالإصبع"), "SNIP" to L("قص لصفحة جديدة"), "TIDY" to L("PDF مرتّب"), "KEYBOARD" to L("الكتابة بالكيبورد"), "NAME" to L("اسم الملف على الشريط"),
                         "LASSO" to L("تحديد"), "SHAPE" to L("أشكال"), "UNDO" to L("تراجع"), "REDO" to L("إعادة"),
                         "BG" to L("خلفية الصفحة"), "PICTURE" to L("تصوير", "Photo"), "WEB" to L("موقع أو تطبيق", "Website or app"), "FLOAT" to L("الدائرة خارج التطبيق", "Circle outside"), "SHEET" to L("ستارة الكتابة"), "MOVE" to L("تحريك الشريط"), "COLORS" to L("الألوان"),
                         "LOCK" to L("قفل الزوم"), "ROTATE" to L("تدوير الشاشة"), "AI" to L("الذكاء الاصطناعي"), "SETTINGS" to L("زر الإعدادات"),), { it !in hidden }) { id -> if (id in hidden) hidden.remove(id) else hidden.add(id) }
-                    if (!linked) {
-                        SectionTitle(L("أدوات الدائرة (اضغط للإخفاء)"))
-                        ToolChips(listOf(
-                            "FINGER" to L("الكتابة بالإصبع"), "ERASER" to L("ممحاة"), "SHAPE" to L("أشكال"), "KEYBOARD" to L("الكتابة بالكيبورد"),
-                            "STYLE" to L("زر A"), "HIGHLIGHTER" to L("هايلايتر"),
-                        ), { it !in dotHidden }) { id -> if (id in dotHidden) dotHidden.remove(id) else dotHidden.add(id) }
-                    }
                     SectionTitle(L("الذكاء الاصطناعي"))
                     ActionRow(L("إعدادات الذكاء الاصطناعي"), close { aiSettings = true })
                     SectionTitle(L("التحديثات"))
-                    ActionRow(L("البحث عن تحديثات (نسختك ${versionName(appContext)})", "Check for updates (your version ${versionName(appContext)})"), close { checkForUpdate(appContext) })
+                    ActionRow(L("البحث عن تحديث", "Check for updates"), close { checkForUpdate(appContext) })
                     }
                     }
                 }
